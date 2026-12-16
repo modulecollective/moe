@@ -11,12 +11,15 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
+	mdpkg "github.com/modulecollective/moe/internal/md"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/rundiff"
 	"github.com/modulecollective/moe/internal/rundiff/rundifftest"
+	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
 // diffServer serves run alpha/fix-it with the rundifftest fixture as its
@@ -610,10 +613,14 @@ func TestStageHeaderCountsEveryTab(t *testing.T) {
 // TestDiffPageMergedRunIsNotUnstarted: once a pushed run's branch is
 // inside the default branch the diff is empty, and the page says the run
 // merged rather than that nothing has changed yet; a merged run with no
-// pins says its diff is not available.
+// pins says its diff is not available. Both point at the recorded PR, in
+// a new tab.
 func TestDiffPageMergedRunIsNotUnstarted(t *testing.T) {
+	const pr = "https://github.com/o/r/pull/9"
+	prLink := `The PR is the record: <a href="` + pr + `"` + mdpkg.ExternalAttrs + `>` + pr + `</a>.`
 	src := rundifftest.Repo(t)
 	s, root := diffServerFor(t, src)
+	trailerstest.CommitTrailer(t, root, "push: fix-it", "MoE-Run: fix-it\nMoE-Project: alpha\nMoE-PR: "+pr, time.Time{})
 	gittest.Run(t, src.Dir, "checkout", "-q", "main")
 	gittest.Run(t, src.Dir, "merge", "-q", "--ff-only", rundifftest.Branch)
 	gittest.Run(t, src.Dir, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -630,11 +637,17 @@ func TestDiffPageMergedRunIsNotUnstarted(t *testing.T) {
 	if !strings.Contains(page, "<code>moe/r</code> has merged into <code>main</code>") || strings.Contains(page, "No changes yet") {
 		t.Fatalf("pushed run\n%s", page)
 	}
+	if !strings.Contains(page, prLink) || strings.Count(page, mdpkg.ExternalAttrs) != 1 {
+		t.Errorf("merged fallback: want one new-tab PR link %q\n%s", prLink, page)
+	}
 	// A merged run with no pins shipped before MoE kept a run's diff.
 	md.Status = run.StatusMerged
 	writeRunJSON(t, root, md)
 	page = getOK(t, s, diffPage)
 	if !strings.Contains(page, "The diff is not available: this run shipped before MoE kept a run&#39;s diff.") || strings.Contains(page, "has merged into") {
 		t.Fatalf("merged run\n%s", page)
+	}
+	if !strings.Contains(page, prLink) || strings.Count(page, mdpkg.ExternalAttrs) != 1 {
+		t.Errorf("unavailable fallback: want one new-tab PR link %q\n%s", prLink, page)
 	}
 }

@@ -152,7 +152,7 @@ func (s *server) handleLoreEntry(w http.ResponseWriter, r *http.Request) {
 			{Label: name},
 		},
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
-		Body: template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(loreImageBase), HeadingIDs: true})),
+		Body: template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(loreImageBase), HeadingIDs: true, Origin: requestOrigin(r)})),
 	}
 	s.renderDoc(w, r, vm)
 }
@@ -358,7 +358,7 @@ func (s *server) handleKnowledge(w http.ResponseWriter, r *http.Request) {
 	}
 	if src := readFileString(filepath.Join(s.knowledgeDir(projectID), "index.md")); src != "" {
 		_, body := splitFrontmatter(src)
-		vm.Index = template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(knowledgeImageBase(projectID)), HeadingIDs: true}))
+		vm.Index = template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(knowledgeImageBase(projectID)), HeadingIDs: true, Origin: requestOrigin(r)}))
 		vm.HasIndex = true
 	}
 
@@ -416,7 +416,7 @@ func (s *server) handleKnowledgeTopic(w http.ResponseWriter, r *http.Request) {
 			crumb{Label: topic},
 		),
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
-		Body: template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(topicImageBase(projectID)), HeadingIDs: true})),
+		Body: template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(topicImageBase(projectID)), HeadingIDs: true, Origin: requestOrigin(r)})),
 	}
 	s.renderDoc(w, r, vm)
 }
@@ -448,7 +448,7 @@ func (s *server) handleTwinDoc(w http.ResponseWriter, r *http.Request) {
 			crumb{Label: doc},
 		),
 		Meta: s.gatherFileMeta(time.Now().UTC(), rel),
-		Body: template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(twinImageBase(projectID)), HeadingIDs: true})),
+		Body: template.HTML(md.RenderWith(body, md.Options{Resolve: resolve, Image: imageURL(twinImageBase(projectID)), HeadingIDs: true, Origin: requestOrigin(r)})),
 	}
 	s.renderDoc(w, r, vm)
 }

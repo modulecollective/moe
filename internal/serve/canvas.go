@@ -91,7 +91,7 @@ func (s *server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	refs := s.canvasReferenceResolver(projectID)
 	vm.Comments = s.canvasComments(projectID, slug, stage, file, checkout)
 	vm.Tabs.withStageCount(vm.Comments)
-	body, raw, mod, err := readCanvas(checkout, projectID, slug, stage, file, refs, imageURL(canvasImageBase(projectID, slug, stage)))
+	body, raw, mod, err := readCanvas(checkout, projectID, slug, stage, file, requestOrigin(r), refs, imageURL(canvasImageBase(projectID, slug, stage)))
 	if err == nil {
 		if s.opts.CanvasGate != nil {
 			gate := s.opts.CanvasGate(stage, file, raw)
@@ -106,7 +106,7 @@ func (s *server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err == nil && stage == dash.IntentDocID {
-		body, mod, err = withIntentStatus(checkout, projectID, slug, body, mod, refs)
+		body, mod, err = withIntentStatus(checkout, projectID, slug, requestOrigin(r), body, mod, refs)
 	}
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -197,8 +197,9 @@ func (s *server) canvasNames(checkout, projectID, slug, stage string) []string {
 // Each block carries its source lines (md.Options.Anchored) and the file
 // its name as data-canvas-file ("" for a file-form canvas), which is the
 // address a comment is written against. image is the md.Options.Image
-// hook for the stage's canvas directory.
-func readCanvas(checkout, projectID, slug, stage, file string, refs func(md.Reference) string, image func(string) string) (template.HTML, string, time.Time, error) {
+// hook for the stage's canvas directory, and origin the page's own
+// (md.Options.Origin).
+func readCanvas(checkout, projectID, slug, stage, file, origin string, refs func(md.Reference) string, image func(string) string) (template.HTML, string, time.Time, error) {
 	files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage)
 	if err != nil {
 		return "", "", time.Time{}, err
@@ -208,7 +209,7 @@ func readCanvas(checkout, projectID, slug, stage, file string, refs func(md.Refe
 			continue
 		}
 		attr := template.HTMLEscapeString(f.Name)
-		return template.HTML("<div class=\"canvas-file\" data-canvas-file=\"" + attr + "\">\n" + md.RenderWith(string(f.Body), md.Options{Reference: refs, Image: image, Anchored: true, HeadingIDs: true}) + "</div>\n"), string(f.Body), f.ModTime, nil
+		return template.HTML("<div class=\"canvas-file\" data-canvas-file=\"" + attr + "\">\n" + md.RenderWith(string(f.Body), md.Options{Reference: refs, Image: image, Anchored: true, HeadingIDs: true, Origin: origin}) + "</div>\n"), string(f.Body), f.ModTime, nil
 	}
 	return "", "", time.Time{}, fmt.Errorf("canvas %s %q: %w", stage, file, fs.ErrNotExist)
 }
@@ -220,7 +221,7 @@ func readCanvas(checkout, projectID, slug, stage, file string, refs func(md.Refe
 // status.md renders exactly as its canvas alone. checkout is the one
 // CanvasCheckout returned, so a live session's status is read from the
 // same tree as its canvas, under the same confinement.
-func withIntentStatus(checkout, projectID, slug string, canvas template.HTML, mod time.Time, refs func(md.Reference) string) (template.HTML, time.Time, error) {
+func withIntentStatus(checkout, projectID, slug, origin string, canvas template.HTML, mod time.Time, refs func(md.Reference) string) (template.HTML, time.Time, error) {
 	status, statusMod, err := run.ReadIntentStatus(checkout, projectID, slug)
 	if errors.Is(err, fs.ErrNotExist) {
 		return canvas, mod, nil
@@ -235,7 +236,7 @@ func withIntentStatus(checkout, projectID, slug string, canvas template.HTML, mo
 	b.WriteString("<section class=\"canvas-file\">\n<h2 class=\"canvas-file-label\">Intent <span class=\"meta\">content.md</span></h2>\n")
 	b.WriteString(string(canvas))
 	b.WriteString("\n</section>\n<section class=\"canvas-file\">\n<h2 class=\"canvas-file-label\">Status <span class=\"meta\">status.md</span></h2>\n")
-	b.WriteString(md.RenderWithReferences(status, nil, refs))
+	b.WriteString(md.RenderWith(status, md.Options{Reference: refs, Origin: origin}))
 	b.WriteString("\n</section>\n")
 	return template.HTML(b.String()), mod, nil
 }

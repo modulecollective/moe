@@ -2,7 +2,6 @@ package serve
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -64,8 +63,7 @@ type docketEntryVM struct {
 	URL string
 	// Row is the board row the entry stands in for, so its status,
 	// question and stage still show; nil when the board has none.
-	Row         *dashRowVM
-	QueueDetail string
+	Row *dashRowVM
 }
 
 // docketNotices are the fixed outcomes a post redirects back with.
@@ -126,13 +124,13 @@ func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row) []dash.R
 				if !e.ShowQuotaWait {
 					r.QuotaWait = dash.QuotaWait{}
 				}
-				row := newDashRowVM(now, r)
+				row := newDocketRowVM(now, r)
 				e.Row = &row
 				continue
 			}
-			vm.Others = append(vm.Others, newDashRowVM(now, r))
+			vm.Others = append(vm.Others, newDocketRowVM(now, r))
 		case r.Bucket == dash.BucketCompletedRuns && hasEntry(at, key):
-			row := newDashRowVM(now, r)
+			row := newDocketRowVM(now, r)
 			vm.Entries[at[key]].Row = &row
 		default:
 			out = append(out, r)
@@ -143,17 +141,10 @@ func (vm *docketSectionVM) takeDocketed(now time.Time, rows []dash.Row) []dash.R
 
 // showStates puts each entry's docket state in its row's status where the
 // run has none of its own, giving an entry with no board row one of its own.
+// The ranks and those states are the queue: no entry counts the ones below it.
 func (vm *docketSectionVM) showStates() {
-	var head *docketEntryVM
-	queued := 0
 	for i := range vm.Entries {
 		e := &vm.Entries[i]
-		if e.State != "leaving" && head == nil {
-			head = e
-		}
-		if e.State == "queued" {
-			queued++
-		}
 		if e.State == "riding" {
 			continue
 		}
@@ -164,13 +155,6 @@ func (vm *docketSectionVM) showStates() {
 			continue
 		}
 		e.Row.Parts.Status = docketStatus(e.DocketEntryView)
-	}
-	if queued > 0 && head != nil && head.State == "waiting" {
-		if queued == 1 {
-			head.QueueDetail = "First on the docket · 1 run queued behind it"
-		} else {
-			head.QueueDetail = fmt.Sprintf("First on the docket · %d runs queued behind it", queued)
-		}
 	}
 }
 

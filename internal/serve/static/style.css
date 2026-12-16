@@ -316,6 +316,8 @@ section { margin-top: 1.75rem; }
   .row .row-badges { order: 3; flex-basis: auto; margin-left: auto; align-self: center; }
   .row .row-badges + .row-meta { margin-left: 0; }
   section > .rows > .row > .row-meta { margin-right: calc(var(--actions-w) + .75rem); }
+  .row .row-meta .run-stage { width: 19ch; }
+  .row .docket-name { flex: 1 1 0; }
 }
 /* Stacked rows (lore): a sentence-long title on its own line, the note full
    width under it at every width. */
@@ -498,6 +500,9 @@ form.stack button[type=submit] { justify-self: start; }
 .docket-row.drop-after { box-shadow: inset 0 -2px 0 var(--fg); }
 .docket-pos { color: var(--muted); }
 .docket-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .75rem; min-width: 0; }
+/* Run, then PR: the name wraps, the number not. */
+.docket-name { flex-basis: 100%; min-width: 0; }
+.docket-pr { margin-left: .5rem; white-space: nowrap; color: var(--muted); font-size: .8rem; text-decoration: underline; }
 .docket-actions { grid-column: 3; justify-self: end; display: inline-flex; }
 .docket-actions form { display: inline; margin: 0; }
 .docket-x { font: inherit; font-size: 1.1rem; line-height: 1; color: var(--muted); background: none; border: 0; border-radius: var(--r-sm); padding: .1rem .4rem; cursor: pointer; }

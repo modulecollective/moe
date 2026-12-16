@@ -6,7 +6,7 @@
   {{if or (not .State) .Index}}{{with .Comments}}<div class="comment-head-slot" id="comment-head-slot" hidden>{{template "comment_head" .}}<p class="comment-status" id="comment-status" role="status"></p></div>{{end}}{{end}}</div>
   <div class="stage-tabs-row">{{with .Tabs}}{{template "stage_tabs" .}}{{end}}<div class="segmented small diff-views" id="diff-views" role="group" aria-label="View"{{if .State}} hidden{{end}}><button type="button" data-diff-view="inline" aria-pressed="{{if eq .View "inline"}}true{{else}}false{{end}}">Inline</button><button type="button" data-diff-view="split" aria-pressed="{{if eq .View "split"}}true{{else}}false{{end}}">Side by side</button></div></div></header>
 <link rel="stylesheet" href="/static/rail.css"><link rel="stylesheet" href="/static/diff.css">
-{{if or (eq .State "notree") (eq .State "unavailable") (eq .State "pending")}}<p class="empty">{{.Reason}}{{with .PRURL}} The PR is the record: <a href="{{.}}">{{.}}</a>.{{end}}</p>
+{{if or (eq .State "notree") (eq .State "unavailable") (eq .State "pending")}}<p class="empty">{{.Reason}}{{with .PRURL}} The PR is the record: <a href="{{.}}"{{linkattrs .}}>{{.}}</a>.{{end}}</p>
 {{template "diff_orphans" .}}
 {{else if and (eq .State "empty") (not .Index)}}{{template "diff_empty" .}}{{template "diff_orphans" .}}
 {{else}}<div class="diff-layout" id="diff-layout"{{with .Comments}} data-comments="{{if .Open}}open{{else}}closed{{end}}" data-run="{{.Project}}/{{.Slug}}"{{end}}>
@@ -42,7 +42,7 @@
 {{end}}
 </div>{{end}}
 
-{{define "diff_empty"}}<p class="empty">{{if .Merged}}<code>{{.Branch}}</code> has merged into <code>{{.Default}}</code>, so nothing is left past its base.{{with .PRURL}} The PR is the record: <a href="{{.}}">{{.}}</a>.{{end}}{{else}}No changes yet on <code>{{.Branch}}</code>.{{end}}{{if and .Index (not .Index.Rows)}} <a href="#find-file" data-find-file>Find file</a>{{end}}</p>{{end}}
+{{define "diff_empty"}}<p class="empty">{{if .Merged}}<code>{{.Branch}}</code> has merged into <code>{{.Default}}</code>, so nothing is left past its base.{{with .PRURL}} The PR is the record: <a href="{{.}}"{{linkattrs .}}>{{.}}</a>.{{end}}{{else}}No changes yet on <code>{{.Branch}}</code>.{{end}}{{if and .Index (not .Index.Rows)}} <a href="#find-file" data-find-file>Find file</a>{{end}}</p>{{end}}
 
 {{define "diff_files"}}<nav class="diff-index" aria-label="Files" data-diff-index>
   <div class="diff-index-controls">

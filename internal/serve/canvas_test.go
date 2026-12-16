@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/md"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 )
@@ -90,7 +91,7 @@ func TestCanvasTableOnCanvasPage(t *testing.T) {
 				`<div class="table-scroll"><table>`,
 				`<thead><tr><th scope="col" class="align-left">Reference</th><th scope="col" class="align-right">Detail</th></tr></thead>`,
 				"<tbody>\n<tr><td class=\"align-left\"><code><a href=\"/run/alpha/target-run\">target-run</a></code></td>",
-				`<td class="align-right"><a href="https://github.com/owner/repo/commit/abc1234">abc1234</a></td></tr>`,
+				`<td class="align-right"><a href="https://github.com/owner/repo/commit/abc1234"` + md.ExternalAttrs + `>abc1234</a></td></tr>`,
 				"</tbody>\n</table></div>",
 			} {
 				if !strings.Contains(body, want) {

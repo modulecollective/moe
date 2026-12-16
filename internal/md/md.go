@@ -25,6 +25,7 @@ package md
 import (
 	"fmt"
 	"html"
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode"
@@ -93,6 +94,12 @@ type Options struct {
 	// where one Markdown file is the page: two renders on one page would
 	// repeat ids. Without it the output is otherwise identical.
 	HeadingIDs bool
+	// Origin is the page's own origin, scheme://host[:port], as the
+	// request reached it. An http(s) or network-path ("//host/…") link
+	// whose destination is not this origin opens in a new tab (see
+	// LinkAttrs). Empty, every http(s) and network-path link counts as
+	// external.
+	Origin string
 }
 
 // headingIDPrefix starts every heading id HeadingIDs writes, as GitHub's
@@ -190,7 +197,7 @@ func ImageType(name string) string {
 
 // RenderWith converts src to safe HTML through the given hooks.
 func RenderWith(src string, o Options) string {
-	h := hooks{resolve: o.Resolve, reference: o.Reference, image: o.Image, fragments: o.HeadingIDs}
+	h := hooks{resolve: o.Resolve, reference: o.Reference, image: o.Image, fragments: o.HeadingIDs, origin: o.Origin}
 	var slugs slugger
 	lines := strings.Split(src, "\n")
 	var b strings.Builder
@@ -535,6 +542,8 @@ type hooks struct {
 	image     func(string) string
 	// fragments writes an in-page link to the heading id HeadingIDs gives.
 	fragments bool
+	// origin is Options.Origin, which decides an anchor's LinkAttrs.
+	origin string
 }
 
 // renderInlineOpts is renderInline with suppression flags used inside authored
@@ -552,7 +561,7 @@ func renderInlineOpts(s string, h hooks, noAutolink, noReferences bool) string {
 				if noReferences {
 					b.WriteString(html.EscapeString(code))
 				} else {
-					b.WriteString(renderCodeReferences(code, resolveReference))
+					b.WriteString(renderCodeReferences(code, h))
 				}
 				b.WriteString("</code>")
 				i += 1 + j + 1
@@ -610,9 +619,7 @@ func renderInlineOpts(s string, h hooks, noAutolink, noReferences bool) string {
 					i += n
 					continue
 				}
-				b.WriteString(`<a href="`)
-				b.WriteString(html.EscapeString(href))
-				b.WriteString(`">`)
+				writeAnchorOpen(&b, href, h.origin)
 				// Suppress autolinks in the label: a bare URL here would
 				// otherwise emit an <a> nested inside this one.
 				b.WriteString(renderInlineOpts(text, h, true, true))
@@ -647,9 +654,7 @@ func renderInlineOpts(s string, h hooks, noAutolink, noReferences bool) string {
 		// Bare-URL autolink (suppressed inside anchor link text).
 		if !noAutolink && hasURLPrefix(s[i:]) {
 			url, n := scanURL(s[i:])
-			b.WriteString(`<a href="`)
-			b.WriteString(html.EscapeString(url))
-			b.WriteString(`">`)
+			writeAnchorOpen(&b, url, h.origin)
 			b.WriteString(html.EscapeString(url))
 			b.WriteString("</a>")
 			i += n
@@ -658,7 +663,7 @@ func renderInlineOpts(s string, h hooks, noAutolink, noReferences bool) string {
 
 		if !noReferences && resolveReference != nil {
 			if ref, n, ok := matchReference(s, i); ok {
-				writeReference(&b, ref, resolveReference)
+				writeReference(&b, ref, h)
 				i += n
 				continue
 			}
@@ -672,25 +677,26 @@ func renderInlineOpts(s string, h hooks, noAutolink, noReferences bool) string {
 	return b.String()
 }
 
-func renderCodeReferences(s string, resolve func(Reference) string) string {
+func renderCodeReferences(s string, h hooks) string {
+	resolve := h.reference
 	if resolve == nil {
 		return html.EscapeString(s)
 	}
 	var b strings.Builder
 	if ref, n, ok := matchCommit(s, 0); ok && n == len(s) {
-		writeReference(&b, ref, resolve)
+		writeReference(&b, ref, h)
 		return b.String()
 	}
 	if isSlug(s) {
 		ref := Reference{Kind: ReferenceRun, Text: s}
 		if href := resolve(ref); safeHref(href) && href != "" {
-			writeResolvedReference(&b, ref.Text, href)
+			writeResolvedReference(&b, ref.Text, href, h.origin)
 			return b.String()
 		}
 	}
 	for i := 0; i < len(s); {
 		if ref, n, ok := matchReference(s, i); ok {
-			writeReference(&b, ref, resolve)
+			writeReference(&b, ref, h)
 			i += n
 			continue
 		}
@@ -700,21 +706,30 @@ func renderCodeReferences(s string, resolve func(Reference) string) string {
 	return b.String()
 }
 
-func writeReference(b *strings.Builder, ref Reference, resolve func(Reference) string) {
-	href := resolve(ref)
+func writeReference(b *strings.Builder, ref Reference, h hooks) {
+	href := h.reference(ref)
 	if href == "" || !safeHref(href) {
 		b.WriteString(html.EscapeString(ref.Text))
 		return
 	}
-	writeResolvedReference(b, ref.Text, href)
+	writeResolvedReference(b, ref.Text, href, h.origin)
 }
 
-func writeResolvedReference(b *strings.Builder, text, href string) {
-	b.WriteString(`<a href="`)
-	b.WriteString(html.EscapeString(href))
-	b.WriteString(`">`)
+func writeResolvedReference(b *strings.Builder, text, href, origin string) {
+	writeAnchorOpen(b, href, origin)
 	b.WriteString(html.EscapeString(text))
 	b.WriteString("</a>")
+}
+
+// writeAnchorOpen writes the opening tag of every anchor the renderer
+// emits: href, already resolved and safeHref-checked, escaped, then the
+// attributes LinkAttrs gives it against the page's origin.
+func writeAnchorOpen(b *strings.Builder, href, origin string) {
+	b.WriteString(`<a href="`)
+	b.WriteString(html.EscapeString(href))
+	b.WriteByte('"')
+	b.WriteString(LinkAttrs(href, origin))
+	b.WriteByte('>')
 }
 
 func writeEscapedByte(b *strings.Builder, c byte) {
@@ -889,6 +904,84 @@ func safeHref(href string) bool {
 	default:
 		return false
 	}
+}
+
+// ExternalAttrs is the attribute pair every external web link carries,
+// leading space included: a fresh tab for each activation, with no handle
+// back to the board's page and no referrer sent.
+const ExternalAttrs = ` target="_blank" rel="noopener noreferrer"`
+
+// LinkAttrs is the one rule for whether an anchor leaves the board: the
+// extra attributes for an anchor to href, a final destination that has
+// already been resolved and safety-checked. An http(s) or network-path
+// ("//host/…") destination gets ExternalAttrs unless it is origin, the
+// page's own scheme://host[:port] (host case and default ports aside);
+// an empty origin matches nothing. Every other destination — relative,
+// root-relative, a fragment or query, mailto: — gets none and opens in
+// place.
+func LinkAttrs(href, origin string) string {
+	// Browsers drop tabs and newlines anywhere in a URL, trim C0 controls
+	// and spaces at its ends, and read '\' as '/' in an http(s) URL.
+	clean := strings.Map(func(r rune) rune {
+		switch r {
+		case '\t', '\n', '\r':
+			return -1
+		case '\\':
+			return '/'
+		}
+		return r
+	}, href)
+	clean = strings.TrimFunc(clean, func(r rune) bool { return r <= ' ' })
+	switch scheme := schemeOf(clean); {
+	case scheme == "http" || scheme == "https":
+	case scheme == "" && strings.HasPrefix(clean, "//"):
+	default:
+		return ""
+	}
+	if sameOrigin(clean, origin) {
+		return ""
+	}
+	return ExternalAttrs
+}
+
+// sameOrigin reports whether the http(s) or network-path URL href names
+// the origin scheme://host[:port]. A network-path URL takes the origin's
+// scheme, as the browser resolves it. Anything that fails to parse is not
+// the same origin.
+func sameOrigin(href, origin string) bool {
+	if origin == "" {
+		return false
+	}
+	o, err := url.Parse(origin)
+	if err != nil || o.Host == "" {
+		return false
+	}
+	u, err := url.Parse(href)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme == "" {
+		scheme = strings.ToLower(o.Scheme)
+	}
+	if scheme != strings.ToLower(o.Scheme) {
+		return false
+	}
+	return strings.EqualFold(u.Hostname(), o.Hostname()) && effectivePort(u, scheme) == effectivePort(o, scheme)
+}
+
+// effectivePort is u's port, or scheme's default when u names none.
+func effectivePort(u *url.URL, scheme string) string {
+	if p := u.Port(); p != "" {
+		return strings.TrimLeft(p, "0")
+	}
+	switch scheme {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
 }
 
 // schemeOf returns the lowercased URL scheme of href (without the ':'),

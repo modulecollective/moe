@@ -233,10 +233,10 @@ func (s *server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 			page, err = (&conversation.Store{Root: s.opts.Root}).View(q)
 		}
 		if err == nil {
-			html := map[uint64]string{}
+			html, origin := map[uint64]string{}, requestOrigin(r)
 			for _, e := range page.Events {
 				if (e.Kind == conversation.Accepted || e.Kind == conversation.Assistant) && !e.Partial && !e.Excerpted {
-					html[e.Sequence] = chatHTML(e.Text)
+					html[e.Sequence] = chatHTML(e.Text, origin)
 				}
 			}
 			// A stream still open renders as markdown while it streams:
@@ -246,7 +246,7 @@ func (s *server) handleConversationAPI(w http.ResponseWriter, r *http.Request) {
 				if streams == nil {
 					streams = map[string]string{}
 				}
-				streams[id] = chatHTML(text)
+				streams[id] = chatHTML(text, origin)
 			}
 			result = struct {
 				conversation.ViewPage
@@ -312,13 +312,13 @@ func validateConversationQuery(r *http.Request, allowed []string) error {
 }
 
 // chatHTML renders chat text through internal/md, linking qualified run ids
-// to their run pages.
-func chatHTML(text string) string {
-	return md.RenderWithReferences(text, nil, func(ref md.Reference) string {
+// to their run pages; origin is the page's own (md.Options.Origin).
+func chatHTML(text, origin string) string {
+	return md.RenderWith(text, md.Options{Origin: origin, Reference: func(ref md.Reference) string {
 		p, r, ok := strings.Cut(ref.Text, "/")
 		if ref.Kind == md.ReferenceRun && ok && project.ValidID(p) && run.ValidID(r) {
 			return "/run/" + p + "/" + r
 		}
 		return ""
-	})
+	}})
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/md"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/sync"
 )
@@ -22,30 +23,90 @@ func noteHTML(note string) template.HTML {
 	return template.HTML(template.HTMLEscapeString(note))
 }
 
-// detailHTML is an open run row's note (dash.Row.Detail), escaped, with
-// its "#<n>" word linking to the PR on GitHub when the row carries one.
-// The number is the last word of the note that equals the URL's last path
-// element: classify puts it after any title and before the workspace
-// label. A URL that is not http(s), or a note with no such word, renders
-// as noteHTML does.
-func detailHTML(r dash.Row) template.HTML {
-	esc := string(noteHTML(r.Detail))
-	u := r.PRURL
+// prLink is a row's PR: the "#<n>" word its Detail carries and the
+// recorded URL behind it.
+type prLink struct {
+	URL, Text string
+}
+
+// splitPR finds the PR number in an open run row's Detail: the last
+// standalone word that equals "#" plus the last path element of the
+// recorded http(s) PRURL. classify puts it after any title and before the
+// workspace label. It returns the Detail either side of that word, raw;
+// ok is false for a URL that is not http(s) or a Detail with no such word.
+func splitPR(r dash.Row) (before string, pr prLink, after string, ok bool) {
+	u, d := r.PRURL, r.Detail
 	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
-		return template.HTML(esc)
+		return "", prLink{}, "", false
 	}
 	tok := "#" + u[strings.LastIndex(u, "/")+1:]
-	for end := len(esc); ; {
-		i := strings.LastIndex(esc[:end], tok)
-		if i < 0 || tok == "#" {
-			return template.HTML(esc)
+	if tok == "#" {
+		return "", prLink{}, "", false
+	}
+	for end := len(d); ; {
+		i := strings.LastIndex(d[:end], tok)
+		if i < 0 {
+			return "", prLink{}, "", false
 		}
 		j := i + len(tok)
-		if (i == 0 || esc[i-1] == ' ') && (j == len(esc) || esc[j] == ' ') {
-			return template.HTML(fmt.Sprintf(`%s<a href="%s">%s</a>%s`, esc[:i], template.HTMLEscapeString(u), tok, esc[j:]))
+		if (i == 0 || d[i-1] == ' ') && (j == len(d) || d[j] == ' ') {
+			return d[:i], prLink{URL: u, Text: tok}, d[j:], true
 		}
 		end = i
 	}
+}
+
+// prAnchor is a PR link in a row's note: a recorded PR is an external
+// destination, so it opens in a new tab (md.LinkAttrs). The Docket's own
+// PR link is the dash.html "docketpr" template, through linkattrs.
+func prAnchor(pr prLink) string {
+	return fmt.Sprintf(`<a href="%s"%s>%s</a>`, template.HTMLEscapeString(pr.URL), md.LinkAttrs(pr.URL, ""), template.HTMLEscapeString(pr.Text))
+}
+
+// detailHTML is an open run row's note (dash.Row.Detail), escaped, with
+// its "#<n>" word (splitPR) linking to the PR on GitHub. A row with no
+// such word renders as noteHTML does.
+func detailHTML(r dash.Row) template.HTML {
+	before, pr, after, ok := splitPR(r)
+	if !ok {
+		return noteHTML(r.Detail)
+	}
+	return template.HTML(string(noteHTML(before)) + prAnchor(pr) + string(noteHTML(after)))
+}
+
+// docketDetail splits an open run row's Detail for the Docket, which sets
+// the PR link beside the run's slug: the PR (nil without one) and the
+// rest of the Detail, escaped, with the separator that joined the PR
+// number to its neighbours dropped. Detail joins its parts with " · " and
+// the workspace label with a space (dash.joinDetail), and the rest keeps
+// that join.
+func docketDetail(r dash.Row) (*prLink, template.HTML) {
+	before, pr, after, ok := splitPR(r)
+	if !ok {
+		return nil, noteHTML(r.Detail)
+	}
+	before = strings.TrimSuffix(strings.TrimSuffix(before, " "), " ·")
+	after = strings.TrimPrefix(strings.TrimPrefix(after, " "), "· ")
+	rest := before + after
+	if before != "" && after != "" {
+		sep := " · "
+		if strings.HasPrefix(after, "@") {
+			sep = " "
+		}
+		rest = before + sep + after
+	}
+	return &pr, noteHTML(rest)
+}
+
+// newDocketRowVM is a run's row as the Docket section renders it: the
+// board row, with its PR number moved out of the note to sit beside the
+// slug.
+func newDocketRowVM(now time.Time, r dash.Row) dashRowVM {
+	row := newDashRowVM(now, r)
+	if r.Bucket == dash.BucketActiveRuns || r.Bucket == dash.BucketBacklog {
+		row.PR, row.Note = docketDetail(r)
+	}
+	return row
 }
 
 // dashRowVM is one row in the HTML dash — already string-formatted
@@ -68,6 +129,9 @@ type dashRowVM struct {
 	// renders (statusParts). Every row has one, so every bucket puts its
 	// dot, badges, stage and time in the same place.
 	Parts statusPartsVM
+	// PR is the run's PR, set only on the Docket section's rows
+	// (newDocketRowVM), whose Note then leaves the number out.
+	PR *prLink
 	// DocketHash, set on the Board's undocketed rows when the docket read
 	// cleanly, makes the row draggable onto the Docket, posting add with
 	// this hash.

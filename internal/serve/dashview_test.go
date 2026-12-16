@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/md"
 )
 
 // boardBucketRows covers active, backlog and completed runs alongside
@@ -294,29 +295,63 @@ func TestStatusLineSaysWhoRunsWhichStage(t *testing.T) {
 	}
 }
 
-// An open row's PR number links to its recorded PR; nothing else in the
-// note does, and a URL that is not http(s) or does not end in that number
-// links nothing.
+// An open row's PR number links to its recorded PR, in a new tab; nothing
+// else in the note does, and a URL that is not http(s) or does not end in
+// that number links nothing.
 func TestDetailLinksThePRNumber(t *testing.T) {
 	const pr = "https://github.com/o/r/pull/12"
 	for _, tc := range []struct {
 		name, detail, url string
 		want              string
 	}{
-		{"number alone", "#12", pr, `<a href="` + pr + `">#12</a>`},
-		{"after a title, before a workspace", "Fix <b> · #12 @ws", pr, `Fix &lt;b&gt; · <a href="` + pr + `">#12</a> @ws`},
+		{"number alone", "#12", pr, `<a href="` + pr + `"` + md.ExternalAttrs + `>#12</a>`},
+		{"after a title, before a workspace", "Fix <b> · #12 @ws", pr, `Fix &lt;b&gt; · <a href="` + pr + `"` + md.ExternalAttrs + `>#12</a> @ws`},
 		{"inside a longer word", "#123 · a#12", pr, `#123 · a#12`},
 		{"escaped quote is not the number", `say "hi"`, "https://x/34", `say &#34;hi&#34;`},
 		{"trailing slash", "#12", "https://github.com/o/r/pull/", `#12`},
-		{"title that reads like the number", "#12 · #12", pr, `#12 · <a href="` + pr + `">#12</a>`},
+		{"title that reads like the number", "#12 · #12", pr, `#12 · <a href="` + pr + `"` + md.ExternalAttrs + `>#12</a>`},
 		{"no URL", "#12", "", `#12`},
 		{"not http", "#12", "javascript:alert(1)//12", `#12`},
 		{"other number", "#12", "https://github.com/o/r/pull/13", `#12`},
-		{"quotes in the URL", "#12", `https://x/"><script>/12`, `<a href="https://x/&#34;&gt;&lt;script&gt;/12">#12</a>`},
+		{"quotes in the URL", "#12", `https://x/"><script>/12`, `<a href="https://x/&#34;&gt;&lt;script&gt;/12"` + md.ExternalAttrs + `>#12</a>`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := string(detailHTML(dash.Row{Detail: tc.detail, PRURL: tc.url})); got != tc.want {
 				t.Errorf("detailHTML(%q, %q) = %s, want %s", tc.detail, tc.url, got, tc.want)
+			}
+		})
+	}
+}
+
+// The Docket takes the PR number detailHTML links out of the note: the
+// rest keeps every other part once, joined as dash.joinDetail joins them,
+// with no separator left behind, and a row without a matching PR keeps
+// its whole escaped note and no link.
+func TestDocketDetailMovesThePRBesideTheSlug(t *testing.T) {
+	const pr = "https://github.com/o/r/pull/12"
+	for _, tc := range []struct {
+		name, detail, url string
+		pr                bool
+		rest              string
+	}{
+		{"number alone", "#12", pr, true, ""},
+		{"before a workspace", "#12 @ws", pr, true, "@ws"},
+		{"after a title", "Fix <b> · #12", pr, true, "Fix &lt;b&gt;"},
+		{"between a title and a workspace", "Fix · #12 @ws", pr, true, "Fix @ws"},
+		{"before a hint", "#12 · close?", pr, true, "close?"},
+		{"title that reads like the number", "#12 · #12", pr, true, "#12"},
+		{"no URL", "#12 @ws", "", false, "#12 @ws"},
+		{"other number", "#12", "https://github.com/o/r/pull/13", false, "#12"},
+		{"not http", "#12", "javascript:alert(1)//12", false, "#12"},
+		{"workspace only", "@ws", "", false, "@ws"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			link, rest := docketDetail(dash.Row{Detail: tc.detail, PRURL: tc.url})
+			if (link != nil) != tc.pr || string(rest) != tc.rest {
+				t.Fatalf("docketDetail(%q, %q) = %v, %q; want link %v, %q", tc.detail, tc.url, link, rest, tc.pr, tc.rest)
+			}
+			if link != nil && (link.URL != tc.url || link.Text != "#12") {
+				t.Errorf("link = %+v", *link)
 			}
 		})
 	}

@@ -161,7 +161,7 @@ func TestCanvasImageRefusals(t *testing.T) {
 // Text that is not a file has no directory, so image syntax there stays
 // literal: a conversation message.
 func TestConversationImageStaysText(t *testing.T) {
-	got := chatHTML("look ![x](pic.png)")
+	got := chatHTML("look ![x](pic.png)", "")
 	if strings.Contains(got, "<img") {
 		t.Fatalf("chat rendered an image: %q", got)
 	}

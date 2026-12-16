@@ -21,6 +21,8 @@
 {{template "completedsection" .Completed}}{{end}}
 {{define "dash.html:live"}}{{with .Page}}{{template "board_status" .}}
 {{template "board_sections" .}}{{end}}{{end}}
+{{/* A Docket row's PR number, a sibling of its slug on the same line. */}}
+{{define "docketpr"}}{{with .}}<a class="docket-pr" href="{{.URL}}"{{linkattrs .URL}}>{{.Text}}</a>{{end}}{{end}}
 {{define "docketsection"}}<section id="docket" data-live>
   <div class="section-head"><h2>Docket{{if .Entries}}<span class="n">{{len .Entries}}</span>{{end}}</h2></div>
   {{with .Notice}}<p class="docket-notice" role="status">{{.}}</p>{{end}}
@@ -29,7 +31,7 @@
     <li class="row docket-other"{{with .DocketHash}} draggable="true" data-docket-add="{{$row.Project}}/{{$row.Run}}"{{end}}>
       <span class="docket-pos" title="Not on the docket: drag it onto the list to docket it">–</span>
       <div class="docket-main">
-        <a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>
+        <span class="docket-name"><a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>{{template "docketpr" .PR}}</span>
         {{template "rowbody" .}}
       </div>
     </li>{{end}}
@@ -38,9 +40,8 @@
     <li class="row docket-row" draggable="true" data-ref="{{.Ref}}">
       <span class="docket-pos">{{.Pos}}</span>
       <div class="docket-main">
-        <a class="slug" href="{{.URL}}">{{.Ref}}</a>
+        <span class="docket-name"><a class="slug" href="{{.URL}}">{{.Ref}}</a>{{with .Row}}{{template "docketpr" .PR}}{{end}}</span>
         {{with .Row}}{{template "rowbody" .}}{{end}}
-        {{with .QueueDetail}}<span class="note">{{.}}</span>{{end}}
       </div>
       <span class="docket-actions">
         <form method="post" action="/docket"><input type="hidden" name="hash" value="{{$.Hash}}"><input type="hidden" name="action" value="rm"><input type="hidden" name="ref" value="{{.Ref}}"><button class="docket-x" type="submit" title="{{tip "undocket"}}" aria-label="Undocket {{.Ref}}">×</button></form>

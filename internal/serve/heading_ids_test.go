@@ -50,7 +50,7 @@ func TestHeadingIDsOnEachMarkdownPage(t *testing.T) {
 // Where many renders share a page — a chat message, an intent's status.md
 // under its canvas — headings get no ids, so none can repeat.
 func TestHeadingIDsOffWhereRendersSharePage(t *testing.T) {
-	if got := chatHTML("## Decision\n\n[d](#decision)"); strings.Contains(got, `id="user-content-`) || !strings.Contains(got, `href="#decision"`) {
+	if got := chatHTML("## Decision\n\n[d](#decision)", ""); strings.Contains(got, `id="user-content-`) || !strings.Contains(got, `href="#decision"`) {
 		t.Errorf("chat message got heading anchors: %q", got)
 	}
 

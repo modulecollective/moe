@@ -214,7 +214,7 @@ func TestChatHTMLStreamsPrefixesSafely(t *testing.T) {
 	doc := "Intro with *emphasis* and a [link](https://example.com).\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n- one\n- two <script>x</script>\n\n```go\nfunc main() {}\n```\n\nTail paragraph.\n"
 	var prev []string
 	for i := 1; i <= len(doc); i++ {
-		html := chatHTML(doc[:i])
+		html := chatHTML(doc[:i], "")
 		if strings.Contains(html, "<script>") {
 			t.Fatalf("prefix %d leaked raw HTML: %s", i, html)
 		}

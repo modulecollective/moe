@@ -119,13 +119,14 @@ func TestServeQuotaWaitExpiresAtDeadline(t *testing.T) {
 			quotaContains(t, text, `class="status-label">Waiting for quota</span>`, detail, "sdlc:design")
 			quotaOmits(t, text, "Needs you", "stuck", "provider diagnostic")
 		}
-		quotaContains(t, first, `class="docket-pos">2</span>`, "First on the docket · 2 runs queued behind it")
+		quotaContains(t, first, `class="docket-pos">2</span>`)
+		quotaOmits(t, board, "queued behind it", "First on the docket")
 		for i, follower := range []string{second, third} {
 			row := quotaDocketRow(board, "moe/"+follower)
 			quotaContains(t, row, fmt.Sprintf(`class="docket-pos">%d</span>`, i+3), `class="status-label">Queued</span>`)
 			quotaOmits(t, row, "Earliest retry", "First on the docket")
 		}
-		t.Log("GET / and GET " + page + " before NotBefore: Waiting for quota, Claude build · Earliest retry Dec 8, 11:40:04 PST, sdlc:design. Docket ranks 2/3/4 with 2 queued behind the head.")
+		t.Log("GET / and GET " + page + " before NotBefore: Waiting for quota, Claude build · Earliest retry Dec 8, 11:40:04 PST, sdlc:design. Docket ranks 2/3/4, Queued below the head, no queue sentence.")
 
 		ctx, cancel := context.WithCancel(context.Background())
 		stream := &quotaEventRecorder{httptest.NewRecorder(), make(chan string, 2)}
@@ -180,7 +181,10 @@ func TestServeQuotaWaitReordersAndResolves(t *testing.T) {
 	due := time.Now().Add(time.Hour)
 	recordWebQuotaWait(t, root, "a", "codex", "design", due)
 	h := serveQuotaWaitTestHandler(t, root)
-	quotaContains(t, quotaDocketRow(quotaPage(t, h, "/"), "moe/a"), "Codex design", "First on the docket · 1 run queued behind it")
+	board := quotaPage(t, h, "/")
+	quotaContains(t, quotaDocketRow(board, "moe/a"), "Codex design")
+	quotaContains(t, quotaDocketRow(board, "moe/b"), `class="docket-pos">2</span>`, `>Queued</span>`)
+	quotaOmits(t, board, "queued behind it", "First on the docket")
 
 	edit := func(action, ref, before string) {
 		t.Helper()
@@ -196,7 +200,7 @@ func TestServeQuotaWaitReordersAndResolves(t *testing.T) {
 		}
 	}
 	edit("move", "moe/a", "")
-	board := quotaPage(t, h, "/?live=1")
+	board = quotaPage(t, h, "/?live=1")
 	quotaContains(t, quotaDocketRow(board, "moe/b"), `class="docket-pos">1</span>`, `>Next</span>`)
 	quotaContains(t, quotaDocketRow(board, "moe/a"), `class="docket-pos">2</span>`, `>Queued</span>`)
 	quotaOmits(t, board, "queued behind it", "Earliest retry")
@@ -375,7 +379,7 @@ func TestServeQuotaWaitMatchesPendingSelection(t *testing.T) {
 					quotaContains(t, text, "Waiting for quota", "Claude build · Earliest retry")
 					quotaOmits(t, text, "Codex design")
 				}
-				quotaContains(t, head, "1 run queued behind it")
+				quotaOmits(t, board, "queued behind it", "First on the docket")
 			} else {
 				quotaContains(t, head, `>Next</span>`)
 				quotaContains(t, runHeader, `>Stopped</span>`)

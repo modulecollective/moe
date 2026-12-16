@@ -3,12 +3,16 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"net/http"
+	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/md"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runcontrol"
@@ -273,28 +277,27 @@ func TestMergeHoldSelfClearing(t *testing.T) {
 func TestBoardDocketReadsPushedHeadFromTheTick(t *testing.T) {
 	const url = "https://example.com/pr/42"
 	for _, tc := range []struct {
-		name    string
-		age     time.Duration
-		state   *serve.PRState
-		want    []string
-		omit    []string
-		stage   string
-		queueOK bool
+		name  string
+		age   time.Duration
+		state *serve.PRState
+		want  []string
+		omit  []string
+		stage string
 	}{
 		{"CI pending", time.Minute, &serve.PRState{Run: "tele/fix-it", PR: url, CI: serve.PRCIPending},
-			[]string{`>Waiting</span>`, `>for CI</span>`, "it is pushed; awaits CI on " + url}, []string{"Needs you", "stuck"}, "awaiting CI", true},
+			[]string{`>Waiting</span>`, `>for CI</span>`, "it is pushed; awaits CI on " + url}, []string{"Needs you", "stuck"}, "awaiting CI"},
 		{"CI failed", time.Minute, &serve.PRState{Run: "tele/fix-it", PR: url, CI: serve.PRCIFailed},
-			[]string{`>Waiting</span>`, `>for CI repair</span>`}, []string{"Needs you", "stuck"}, "CI failed", true},
+			[]string{`>Waiting</span>`, `>for CI repair</span>`}, []string{"Needs you", "stuck"}, "CI failed"},
 		{"held by the tick", time.Minute, &serve.PRState{Run: "tele/fix-it", PR: url, CI: serve.PRCIFailed, RepairExhausted: true, Hold: "is pushed; waiting for operator input — 3 of 3 automatic CI repair attempts used"},
-			[]string{`>Needs you</span>`, `>stuck</span>`, "it is pushed; waiting for operator input — 3 of 3"}, []string{`>Waiting</span>`}, "waiting for operator input", false},
+			[]string{`>Needs you</span>`, `>stuck</span>`, "it is pushed; waiting for operator input — 3 of 3"}, []string{`>Waiting</span>`}, "waiting for operator input"},
 		{"held, green", time.Minute, &serve.PRState{Run: "tele/fix-it", PR: url, Hold: "is pushed; " + url + " is not merged: PR conflicts with its base; a fresh push rebases it"},
-			[]string{`>Needs you</span>`, `>stuck</span>`, "PR conflicts with its base"}, []string{`>Waiting</span>`}, "awaiting merge", false},
+			[]string{`>Needs you</span>`, `>stuck</span>`, "PR conflicts with its base"}, []string{`>Waiting</span>`}, "awaiting merge"},
 		{"aged out", 11 * time.Minute, &serve.PRState{Run: "tele/fix-it", PR: url, Hold: "is pushed; stale"},
-			[]string{`>Waiting</span>`, `>for merge</span>`}, []string{"Needs you", "stale"}, "awaiting merge", true},
+			[]string{`>Waiting</span>`, `>for merge</span>`}, []string{"Needs you", "stale"}, "awaiting merge"},
 		{"other PR", time.Minute, &serve.PRState{Run: "tele/fix-it", PR: "https://example.com/pr/41", Hold: "is pushed; old PR"},
-			[]string{`>Waiting</span>`, `>for merge</span>`}, []string{"Needs you", "old PR"}, "awaiting merge", true},
+			[]string{`>Waiting</span>`, `>for merge</span>`}, []string{"Needs you", "old PR"}, "awaiting merge"},
 		{"no serve", 0, nil,
-			[]string{`>Waiting</span>`, `>for merge</span>`}, []string{"Needs you"}, "awaiting merge", true},
+			[]string{`>Waiting</span>`, `>for merge</span>`}, []string{"Needs you"}, "awaiting merge"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := newMoeHome(t)
@@ -308,17 +311,105 @@ func TestBoardDocketReadsPushedHeadFromTheTick(t *testing.T) {
 			row := quotaDocketRow(quotaPage(t, h, "/"), "tele/fix-it")
 			quotaContains(t, row, append(tc.want, "sdlc:"+tc.stage)...)
 			quotaOmits(t, row, tc.omit...)
-			// The row's PR number links to the recorded PR, on the Board
-			// and in the run page's header alike.
-			prLink := `<span class="note"><a href="` + url + `">#42</a></span>`
-			quotaContains(t, row, prLink)
-			if line := quotaStatusLine(quotaPage(t, h, "/run/tele/fix-it")); !strings.Contains(line, ` · <a href="`+url+`">#42</a>`) {
+			// The row's PR number links to the recorded PR in a new tab:
+			// beside the slug on the Docket, with no note left holding it,
+			// and in the run page's header where it was. No row counts the
+			// queue behind the head.
+			quotaContains(t, row, `<a class="slug" href="/run/tele/fix-it">tele/fix-it</a><a class="docket-pr" href="`+url+`"`+md.ExternalAttrs+`>#42</a></span>`)
+			quotaOmits(t, row, `class="note"`)
+			if line := quotaStatusLine(quotaPage(t, h, "/run/tele/fix-it")); !strings.Contains(line, ` · <a href="`+url+`"`+md.ExternalAttrs+`>#42</a>`) {
 				t.Errorf("run header has no PR link:\n%s", line)
 			}
-			page := quotaPage(t, h, "/")
-			if got := strings.Contains(page, "First on the docket · 1 run queued behind it"); got != tc.queueOK {
-				t.Errorf("queue line shown = %v, want %v", got, tc.queueOK)
-			}
+			quotaOmits(t, quotaPage(t, h, "/"), "queued behind it", "First on the docket")
 		})
 	}
+}
+
+// The Docket sets each run's PR beside its slug, ranked or not, on the
+// page and on its live refresh: one link, opening in a new tab, the
+// workspace label left as the row's note, no PR-only note and no queue
+// sentence, with ranks, states and controls as they were, through a
+// reorder.
+func TestBoardDocketSetsThePRBesideTheSlug(t *testing.T) {
+	const pr, side = "https://example.com/pr/42", "https://example.com/pr/43"
+	root := newMoeHome(t)
+	seedPushedPR(t, root)
+	m, err := run.Load(root, "tele", "fix-it")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Workspace = "ws"
+	if err := run.Save(root, m); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "add", filepath.Join(run.Dir("tele", "fix-it"), "run.json"))
+	gittest.Run(t, root, "commit", "-q", "-m", "workspace")
+	trailerstest.SeedRun(t, root, "tele", "side", "sdlc", run.StatusPushed)
+	trailerstest.CommitTrailer(t, root, "push: side",
+		"MoE-Run: side\nMoE-Project: tele\nMoE-PR: "+side, time.Now().UTC().Add(-24*time.Hour))
+	trailerstest.SeedRun(t, root, "tele", "later", "sdlc", run.StatusInProgress)
+	trailerstest.SeedRun(t, root, "tele", "third", "sdlc", run.StatusInProgress)
+	docketRuns(t, root, "tele/fix-it", "tele/later", "tele/third")
+
+	// Off the docket and unowned, the run is in the Backlog, which keeps
+	// its PR in the note.
+	backlog := htmlBetween(quotaPage(t, serveQuotaWaitTestHandler(t, root), "/"), `id="backlog"`, "</section>")
+	quotaContains(t, backlog, `<span class="note"><a href="`+side+`"`+md.ExternalAttrs+`>#43</a></span>`)
+	quotaOmits(t, backlog, "docket-pr")
+	// An invocation owning it puts it among the Docket's unranked runs.
+	owner, err := runowner.Acquire(root, "tele", "side")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { owner.Release() })
+	h := serveQuotaWaitTestHandler(t, root)
+
+	check := func(path string, order ...string) {
+		t.Helper()
+		page := quotaPage(t, h, path)
+		quotaOmits(t, page, "queued behind it", "First on the docket")
+		head := quotaDocketRow(page, "tele/fix-it")
+		quotaContains(t, head,
+			`<span class="docket-pos">1</span>`,
+			`<span class="docket-name"><a class="slug" href="/run/tele/fix-it">tele/fix-it</a><a class="docket-pr" href="`+pr+`"`+md.ExternalAttrs+`>#42</a></span>`,
+			`<span class="note">@ws</span>`,
+			`>Waiting</span>`, `>for merge</span>`, "sdlc:awaiting merge",
+			`aria-label="Undocket tele/fix-it"`)
+		if n := strings.Count(head, "#42"); n != 1 {
+			t.Errorf("%s: head row shows #42 %d times:\n%s", path, n, head)
+		}
+		for i, ref := range order {
+			row := quotaDocketRow(page, ref)
+			quotaContains(t, row, `<span class="docket-pos">`+string(rune('2'+i))+`</span>`,
+				`<span class="docket-name"><a class="slug" href="/run/`+ref+`">`+ref+`</a></span>`,
+				`>Queued</span>`, `aria-label="Undocket `+ref+`"`)
+			quotaOmits(t, row, "docket-pr", `class="note"`)
+		}
+		other := htmlBetween(page, `data-docket-add="tele/side"`, "</li>")
+		quotaContains(t, other, `<span class="docket-pos" title=`,
+			`<span class="docket-name"><a class="slug" href="/run/tele/side">tele/side</a><a class="docket-pr" href="`+side+`"`+md.ExternalAttrs+`>#43</a></span>`,
+			"sdlc:awaiting merge")
+		quotaOmits(t, other, `class="note"`)
+		if n := strings.Count(page, md.ExternalAttrs); n != 2 {
+			t.Errorf("%s: %d external links on the Board, want the two PRs", path, n)
+		}
+	}
+	check("/", "tele/later", "tele/third")
+	check("/?live=1", "tele/later", "tele/third")
+
+	doc, err := docket.Read(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := do(t, h, http.MethodPost, "/docket", url.Values{
+		"hash": {doc.Hash}, "action": {"move"}, "ref": {"tele/third"}, "before": {"tele/later"},
+	})
+	if res.Code != http.StatusSeeOther {
+		t.Fatalf("move: %d %s", res.Code, res.Body.String())
+	}
+	check("/?live=1", "tele/third", "tele/later")
+	check("/", "tele/third", "tele/later")
+
+	// The run page's header keeps the PR in its note, with the workspace.
+	quotaContains(t, quotaStatusLine(quotaPage(t, h, "/run/tele/fix-it")), ` · <a href="`+pr+`"`+md.ExternalAttrs+`>#42</a> @ws`)
 }

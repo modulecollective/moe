@@ -593,16 +593,17 @@ calls no GitHub, so with serve stopped or its last tick stale it reads
 **Waiting** `for merge`. A head with a [matching quota
 retry](reference.md#subscription-quota-cooldown) reads **Waiting for quota**,
 with the matching backend and stage and the earliest recheck in the server's
-local time zone. A waiting head also says how many runs are queued behind it.
-The run page also shows a matching retry, and the Backlog shows it beside
-**Parked**. Idle entries behind the head read **Queued**. A docketed parked or
-pushed run shows only on its entry. A project page has its own Active section.
-Finished runs sit under **Closed**. With JavaScript, drag an entry to reorder
-it, and drag an undocketed or Backlog run onto the entries to docket it where
-you drop it. Releasing it over the undocketed rows adds nothing. An entry's
-**×** takes it off. Each run page carries a **Docket** button, turning to
-**Undocket** once it is on, which works without JavaScript and wherever dragging
-does not. `moe docket edit` does the rest. The [MoE
+local time zone. The run page also shows a matching retry, and the Backlog
+shows it beside **Parked**. Idle entries behind the head read **Queued**; the
+positions and these words are the whole queue, with no count of what waits
+behind the head. A docketed parked or pushed run shows only on its entry, its
+[PR number](#the-heartbeat) beside its name. A project page has its own Active
+section. Finished runs sit under **Closed**. With JavaScript, drag an entry to
+reorder it, and drag an undocketed or Backlog run onto the entries to docket it
+where you drop it. Releasing it over the undocketed rows adds nothing. An
+entry's **×** takes it off. Each run page carries a **Docket** button, turning
+to **Undocket** once it is on, which works without JavaScript and wherever
+dragging does not. `moe docket edit` does the rest. The [MoE
 conversation](#moe-conversation) can list, add and remove entries; editing the
 whole file and riding stay with you and the clock.
 
@@ -798,7 +799,10 @@ it (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` or `.svg`), here and on knowledge,
 twin and lore pages; any other target, a URL or a path, stays text. On the same
 pages `[text](#slug)` links to a heading in the same file by GitHub's slug: the
 heading's text lowercased, punctuation dropped, each space a hyphen, and `-1`,
-`-2` on a repeat, so `## A & B` is `#a--b`.
+`-2` on a repeat, so `## A & B` is `#a--b`. On every web page, Markdown in a
+chat or a status file included, a link to another site opens in a new tab, as
+does a linked commit or PR. A link to the board itself, at the address the page
+was loaded from, a relative or in-page link and a mail link open in place.
 
 A comment records its stage, file, lines and quoted text, and the canvas
 version it was made on: the file's Git blob id, shown as `blob <id>`, or
@@ -956,8 +960,9 @@ Recorded pushed PRs are polled at this cadence outside the journal lock, in
 every project. A pushed run's board row shows what the last poll saw:
 `CI failed: #N` when a check failed, `awaiting CI: #N` while one is pending,
 and `awaiting merge: #N` otherwise. On the web Board and the run page, `#N`
-links to the PR. The row reads serve's status file, so it lags GitHub by up to
-a tick, and without an armed serve, or once its last tick is more than one
+links to the PR in a new tab; the Board's Docket section sets it beside the
+run's name. The row reads serve's status file, so it lags GitHub by up to a
+tick, and without an armed serve, or once its last tick is more than one
 interval overdue, every row reads `awaiting merge`. A merged or closed PR's run
 is reconciled on the tick that sees it, with `MoE-Consent: dynamic` on its
 terminal commit and no agent turn; run `moe sync` for immediate

@@ -62,7 +62,7 @@ func TestHeadingIDsLinks(t *testing.T) {
 	out := RenderWith("[x](#Brew-Timing) [y](https://e.com/a#b) [z](#) [w](topic.md#sec)", Options{HeadingIDs: true})
 	for _, want := range []string{
 		`<a href="#user-content-brew-timing">x</a>`,
-		`<a href="https://e.com/a#b">y</a>`,
+		`<a href="https://e.com/a#b"` + ExternalAttrs + `>y</a>`,
 		`<a href="#">z</a>`,
 		`<a href="topic.md#sec">w</a>`,
 	} {

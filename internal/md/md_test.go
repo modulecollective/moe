@@ -274,7 +274,7 @@ func TestRenderInline(t *testing.T) {
 		{
 			name: "absolute link passes through",
 			in:   "see [docs](https://example.com/x)",
-			want: []string{`<a href="https://example.com/x">docs</a>`},
+			want: []string{`<a href="https://example.com/x"` + ExternalAttrs + `>docs</a>`},
 		},
 		{
 			name: "mailto link passes through",
@@ -315,19 +315,19 @@ func TestRenderInline(t *testing.T) {
 		{
 			name: "bare url autolink trims trailing punct",
 			in:   "go to https://example.com/page.",
-			want: []string{`<a href="https://example.com/page">https://example.com/page</a>`},
+			want: []string{`<a href="https://example.com/page"` + ExternalAttrs + `>https://example.com/page</a>`},
 			deny: []string{"page.</a>"},
 		},
 		{
 			name: "url in link text does not nest an anchor",
 			in:   "[see https://a.com](https://b.com)",
-			want: []string{`<a href="https://b.com">see https://a.com</a>`},
+			want: []string{`<a href="https://b.com"` + ExternalAttrs + `>see https://a.com</a>`},
 			deny: []string{`href="https://a.com"`},
 		},
 		{
 			name: "unsafe-scheme degrade still autolinks a url in the label",
 			in:   "[go https://a.com now](javascript:alert(1))",
-			want: []string{`<a href="https://a.com">https://a.com</a>`},
+			want: []string{`<a href="https://a.com"` + ExternalAttrs + `>https://a.com</a>`},
 			deny: []string{`href="javascript`},
 		},
 		{
@@ -393,7 +393,7 @@ func TestRelativeLinkResolution(t *testing.T) {
 	if !strings.Contains(got, `<a href="/projects/moe/knowledge/claude-code">Claude Code</a>`) {
 		t.Errorf("relative .md link not rewritten:\n%s", got)
 	}
-	if !strings.Contains(got, `<a href="https://anthropic.com">external</a>`) {
+	if !strings.Contains(got, `<a href="https://anthropic.com"`+ExternalAttrs+`>external</a>`) {
 		t.Errorf("absolute link should pass through:\n%s", got)
 	}
 }
@@ -448,7 +448,7 @@ func TestRenderWithReferencesLeavesExcludedTextInert(t *testing.T) {
 	}{
 		{"fenced code", "```\nabc1234 alpha/fix-it\n```", "abc1234 alpha/fix-it", `/resolved/`},
 		{"authored link label", "[abc1234 alpha/fix-it](/target)", `<a href="/target">abc1234 alpha/fix-it</a>`, `/resolved/`},
-		{"bare url", "https://example.com/abc1234", `<a href="https://example.com/abc1234">https://example.com/abc1234</a>`, `/resolved/`},
+		{"bare url", "https://example.com/abc1234", `<a href="https://example.com/abc1234"` + ExternalAttrs + `>https://example.com/abc1234</a>`, `/resolved/`},
 		{"ordinary bare slug", "fix-it", "<p>fix-it</p>", `/resolved/`},
 		{"uppercase sha", "ABC1234", "<p>ABC1234</p>", `/resolved/`},
 		{"numeric id", "1234567", "<p>1234567</p>", `/resolved/`},
