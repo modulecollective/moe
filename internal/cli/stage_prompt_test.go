@@ -1093,3 +1093,22 @@ func TestBuildSystemPromptStatesStageFolderKeepRule(t *testing.T) {
 		}
 	}
 }
+
+// Every stage shape states the scratch boundary once: doc-only,
+// read-only source and writable source.
+func TestOperationalCoreStatesScratchOnce(t *testing.T) {
+	root := newTestBureaucracy(t)
+	md := &run.Metadata{ID: "fix-it", Project: "tele", Workflow: "sdlc"}
+	for name, got := range map[string]string{
+		"doc-only":  operationalCore(root, md, "design", "", false),
+		"read-only": operationalCore(root, md, "review", "/sandbox/clone", true),
+		"writable":  operationalCore(root, md, "build", "/sandbox/clone", false),
+	} {
+		if n := strings.Count(got, "`$TMPDIR` is a private directory for this agent process."); n != 1 {
+			t.Errorf("%s: scratch boundary stated %d times:\n%s", name, n, got)
+		}
+		if !strings.Contains(got, "MoE deletes it when the agent exits") {
+			t.Errorf("%s: scratch lifetime missing", name)
+		}
+	}
+}
