@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/contextuse"
 	"github.com/modulecollective/moe/internal/conversation"
@@ -245,6 +246,7 @@ type quotaRetryView struct {
 // recorded operation arguments, which are not a tool's input grammar.
 type launchView struct {
 	ID        string                        `json:"id"`
+	Origin    actionorigin.Origin           `json:"origin"`
 	Kind      string                        `json:"kind"`
 	Requested string                        `json:"requested"`
 	Target    string                        `json:"target"`
@@ -273,7 +275,7 @@ func diagnosisOf(d runDiagnosis) diagnosisView {
 		v.Live = &liveStatusView{Status: *d.Live, Identity: liveIdentityView{Root: d.Live.Identity.Root, Run: runAddress(d.Live.Identity.Project, d.Live.Identity.Run)}}
 	}
 	for _, l := range d.Launches {
-		v.Launches = append(v.Launches, launchView{ID: l.ID, Kind: l.Action.Kind, Requested: l.Action.Target, Target: l.Target, Scope: l.Scope, Execution: l.Execution, Events: l.Events})
+		v.Launches = append(v.Launches, launchView{ID: l.ID, Origin: l.Origin, Kind: l.Action.Kind, Requested: l.Action.Target, Target: l.Target, Scope: l.Scope, Execution: l.Execution, Events: l.Events})
 	}
 	for _, q := range d.Quota {
 		retry := quotaRetryView{QuotaRetry: q}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
@@ -356,7 +357,7 @@ func TestRunArgumentViews(t *testing.T) {
 	if !strings.Contains(states, `"OpenRun":"tele/tidy-2026-12-16"`) {
 		t.Errorf("chore state: %s", states)
 	}
-	launch := conversation.Launch{ID: "l1", Target: "tele/fresh-2026-12-16", Scope: "design",
+	launch := conversation.Launch{ID: "l1", Origin: actionorigin.Origin{Conversation: "c1", Action: "a1"}, Target: "tele/fresh-2026-12-16", Scope: "design",
 		Action: conversation.Action{Kind: "start_run", Target: "tele/fresh", Arguments: json.RawMessage(`{"project":"tele","slug":"fresh","source":"new","scope":"design"}`)}}
 	d := marshal(diagnosisOf(runDiagnosis{
 		Run:      &run.Metadata{ID: "work", Project: "tele", Workflow: "sdlc"},
@@ -364,7 +365,7 @@ func TestRunArgumentViews(t *testing.T) {
 		Quota:    []run.QuotaRetry{{Project: "tele", Targets: []run.QuotaTarget{{Project: "tele", Run: "work", Stage: "build"}}}},
 		Launches: []conversation.Launch{launch},
 	}))
-	for _, want := range []string{`"run":"tele/work"`, `"identity":{"root":"/r","run":"tele/work"}`, `"targets":[{"stage":"build"`, `"requested":"tele/fresh"`, `"target":"tele/fresh-2026-12-16"`} {
+	for _, want := range []string{`"run":"tele/work"`, `"identity":{"root":"/r","run":"tele/work"}`, `"targets":[{"stage":"build"`, `"requested":"tele/fresh"`, `"target":"tele/fresh-2026-12-16"`, `"origin":{"Conversation":"c1","Turn":"","Action":"a1","Message":""}`} {
 		if !strings.Contains(d, want) {
 			t.Errorf("diagnosis %s missing %s", d, want)
 		}
