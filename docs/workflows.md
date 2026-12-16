@@ -885,33 +885,19 @@ Every armed tick refreshes the bureaucracy from the checked-out branch's
 configured upstream, including with an empty docket, paused rides or a ride in
 flight. A typed ride and the child the heartbeat starts each refresh before
 bookkeeping and selection. Git rebases local journal commits onto the fetched
-tip under the journal lock. A branch with no upstream proceeds silently.
-Newly fetched parked runs appear in the Backlog. They can start when they are
-added to the docket and reach its head.
+tip. A branch with no upstream proceeds silently. Newly fetched parked runs
+appear in the Backlog. They can start when they are added to the docket and
+reach its head.
 
-Discovery shares one minute across index checks and reads, the pull, and a
-single retry if serve's pusher wins a tracking-ref race. The budget starts
-after lock acquisition, receipt recovery, and the operation and upstream
-probes. A paused Git operation, tracked changes on a tracking branch, or a
-failed refresh holds discovery. The heartbeat records the hold on `/serve`,
-logs the cause, defers cleanup and PR work, and retries on the next tick. A
-ride exits 1 before bookkeeping on failure. Ctrl-C, SIGTERM, or a terminal
-hangup during refresh cancels the ride's Git reads and pull and exits 130
-after any required recovery. A failed pull that started a rebase gets one
-abort with its own one-minute budget when MoE can confirm index settlement.
-
-On Linux, discovery checks the worktree index before opening it, and receipt
-recovery checks it before reading staged entries. MoE names an invalid path
-or `GIT_INDEX_FILE` override to correct before running `git status`. Pending
-receipts stay in place for the next writer to recover. Each pull or abort
-writes a private index while MoE holds the real index lock. MoE settles
-Git's process group and publishes any complete index changes before
-releasing the lock. An interrupted clean checkout can accept another write
-and retry. Inspect partial checkout changes or a paused Git operation with
-`git status`, then use `moe sync` to reconcile as needed. For an unsettled
-index, check that Git processes have stopped and inspect the paths MoE
-reports. If a refresh leaves an initialized project checkout behind its
-recorded revision, `moe sync` updates that checkout.
+A refresh has one minute. A Git operation paused in the bureaucracy, tracked
+changes there on a branch with an upstream, or a pull that fails or runs past
+the minute holds it. The heartbeat records the hold on `/serve`, logs the
+cause, skips the rest of the tick and tries again on the next. A ride exits 1
+before bookkeeping. Ctrl-C, SIGTERM or a terminal hangup during the refresh
+stops the ride with exit 130. MoE aborts a rebase that its own failed pull
+started. The message names what to inspect: start with `git status` in the
+bureaucracy, then run `moe sync` to reconcile. Sync also updates a project
+checkout that a refresh left behind its recorded revision.
 
 `moe serve pause` pauses new docket rides across the bureaucracy until
 `moe serve unpause` clears it; `moe serve status` reports it. The commands work
