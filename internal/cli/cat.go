@@ -135,7 +135,7 @@ func locateCanvas(root, workflow, projectID, runID, stage string) (canvasLocatio
 	// docsForRun has already fallen back to.
 	if md.Workflow != workflow {
 		if _, err := lookupWorkflow(md.Workflow); err == nil {
-			return canvasLocation{}, fmt.Errorf("%s is a %s run, use 'moe %s cat'", runID, md.Workflow, md.Workflow)
+			return canvasLocation{}, fmt.Errorf("%s is a %s run, use 'moe %s cat'", runAddress(projectID, runID), md.Workflow, md.Workflow)
 		}
 	}
 	if !slices.Contains(docs, stage) {

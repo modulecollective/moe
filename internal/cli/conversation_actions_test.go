@@ -92,7 +92,7 @@ func TestConversationJournalActionReconciliationPrecedesQueuedTurn(t *testing.T)
 			if err := json.Unmarshal(turn.Events[0].Payload, &user); err != nil {
 				t.Fatal(err)
 			}
-			a := conversation.Action{ID: "original-action", MessageID: user.MessageID, Kind: name, Target: target, Arguments: contextRequest(t, args)}
+			a := conversation.Action{ID: "original-action", MessageID: user.MessageID, Kind: name, Target: target, Arguments: publicArguments(t, args)}
 			if _, err := first.Do(context.Background(), x.Generation, a); err == nil {
 				t.Fatal("missing outcome did not stop mutations")
 			}

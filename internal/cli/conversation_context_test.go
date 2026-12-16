@@ -241,7 +241,7 @@ func TestConversationJournalReadsOriginalBodiesWithStableRunFilterCursor(t *test
 	callback := testCatalogRead(root, "read_journal")
 	read := func(before string) conversationJournalPage {
 		t.Helper()
-		value, err := callback(context.Background(), contextRequest(t, map[string]any{"project": "tele", "run": "work", "before": before, "limit": 1}))
+		value, err := callback(context.Background(), contextRequest(t, map[string]any{"run": "tele/work", "before": before, "limit": 1}))
 		if err != nil {
 			t.Fatal(err)
 		}

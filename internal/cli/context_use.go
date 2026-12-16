@@ -34,7 +34,7 @@ type contextUseRequest struct {
 }
 
 var contextUseOperation = sharedRead("", "Read recorded stage use of twin, lore, knowledge and intent context. since defaults to 90d. View may be hygiene, by-backend or sessions.",
-	properties{"project": textProperty, "since": textProperty, "view": enumProperty("hygiene", "by-backend", "sessions")}, nil, readContextUse)
+	properties{"project": textProperty, "since": textProperty, "view": enumProperty("hygiene", "by-backend", "sessions")}, nil, viewed(readContextUse, contextUseOf))
 
 type contextUseReport struct {
 	View      string                    `json:"view"`

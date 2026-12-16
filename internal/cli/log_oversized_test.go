@@ -32,7 +32,7 @@ func TestRegisteredWorkflowLogNamesEventKinds(t *testing.T) {
 		{"codex", []string{"tool_result"}},
 	} {
 		t.Run(tc.agent, func(t *testing.T) {
-			args := map[string]any{"project": "tele", "run": "work", "stage": "design", "agent": tc.agent}
+			args := map[string]any{"run": "tele/work", "stage": "design", "agent": tc.agent}
 			q := conversation.ReadToolRequest{Generation: generation, Name: "sdlc_log", Arguments: contextRequest(t, args)}
 			var raw json.RawMessage
 			if err := client.Call(t.Context(), "read_tool", q, &raw); err != nil {
@@ -127,7 +127,7 @@ func TestRegisteredWorkflowLogPointsOversizedEventAtOriginal(t *testing.T) {
 	writeThread(t, root, "tele", "work", "design", "claude", []string{huge, resultLine("small", "after the big one")})
 	client, generation, _ := openRegisteredToolTurn(t, root, "Read the design transcript for tele/work.")
 
-	page := callLogPage(t, client, generation, map[string]any{"project": "tele", "run": "work", "stage": "design", "limit": 1})
+	page := callLogPage(t, client, generation, map[string]any{"run": "tele/work", "stage": "design", "limit": 1})
 	p := page.Oversized
 	if len(page.Events) != 0 || p == nil || page.Next != 1 {
 		t.Fatalf("first page = %+v", page)
@@ -139,7 +139,7 @@ func TestRegisteredWorkflowLogPointsOversizedEventAtOriginal(t *testing.T) {
 		t.Fatalf("reassembled record differs: %d bytes, want %d", len(got), len(huge))
 	}
 
-	page = callLogPage(t, client, generation, map[string]any{"project": "tele", "run": "work", "stage": "design", "offset": page.Next})
+	page = callLogPage(t, client, generation, map[string]any{"run": "tele/work", "stage": "design", "offset": page.Next})
 	if page.Oversized != nil || len(page.Events) != 1 || page.Events[0].Kind != p.Kind || page.Events[0].Output != "after the big one" || page.Next != 0 {
 		t.Fatalf("second page = %+v", page)
 	}
@@ -150,7 +150,7 @@ func TestLogPagePacksByBytes(t *testing.T) {
 	read := testCatalogRead(root, "sdlc_log")
 	page := func(offset int) workflowLogPage {
 		t.Helper()
-		got, err := read(t.Context(), contextRequest(t, map[string]any{"project": "tele", "run": "work", "stage": "design", "offset": offset, "limit": 20}))
+		got, err := read(t.Context(), contextRequest(t, map[string]any{"run": "tele/work", "stage": "design", "offset": offset, "limit": 20}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -208,7 +208,7 @@ func TestLogPageNamedByteBoundary(t *testing.T) {
 	})
 	for offset, name := range []string{"exactly fits", "one byte over"} {
 		t.Run(name, func(t *testing.T) {
-			got, err := read(t.Context(), contextRequest(t, map[string]any{"project": "tele", "run": "work", "stage": "design", "offset": offset}))
+			got, err := read(t.Context(), contextRequest(t, map[string]any{"run": "tele/work", "stage": "design", "offset": offset}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -255,7 +255,7 @@ func TestLogOversizedDiagnosticTranscript(t *testing.T) {
 	gittest.Run(t, root, "add", "--", filepath.Join(diagnostic, "failure.json"))
 	gittest.WriteAndCommit(t, root, filepath.Join(diagnostic, "thread-claude.jsonl"), big+"\n", "x\n\nMoE-Project: tele\nMoE-Run: work\nMoE-Kind: diagnostic\n")
 
-	got, err := testCatalogRead(root, "sdlc_log")(t.Context(), contextRequest(t, map[string]any{"project": "tele", "run": "work", "stage": "build"}))
+	got, err := testCatalogRead(root, "sdlc_log")(t.Context(), contextRequest(t, map[string]any{"run": "tele/work", "stage": "build"}))
 	if err != nil {
 		t.Fatal(err)
 	}

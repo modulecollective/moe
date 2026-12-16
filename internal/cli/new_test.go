@@ -116,7 +116,7 @@ func TestRunNewSlugCollisionFailsLoudWithSuggestion(t *testing.T) {
 		t.Fatalf("expected non-zero on slug collision, got 0; stdout=%q", out.String())
 	}
 	msg := errb.String()
-	for _, want := range []string{`"fix-the-thing"`, "tele", "fix-the-thing-2"} {
+	for _, want := range []string{"tele/fix-the-thing ", "tele/fix-the-thing-2"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error missing %q:\n%s", want, msg)
 		}

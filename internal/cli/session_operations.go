@@ -26,7 +26,7 @@ import (
 )
 
 type sessionListRequest struct {
-	Target string `json:"target"`
+	Target string `json:"run"`
 }
 
 type sessionEvidence struct {
@@ -34,8 +34,8 @@ type sessionEvidence struct {
 	RunOwned bool `json:"run_owned"`
 }
 
-var sessionListOperation = sharedRead("", "List stage sessions with ownership, unlanded commits and local changes. Filter with an exact project/run target.",
-	properties{"target": textProperty}, nil, readSessionEvidence)
+var sessionListOperation = runOperation(runArgument{optional: true}, sharedRead("", "List stage sessions with ownership, unlanded commits and local changes. Filter with an exact run.",
+	properties{}, nil, readSessionEvidence))
 
 func readSessionEvidence(ctx context.Context, root string, q sessionListRequest) ([]sessionEvidence, error) {
 	if q.Target != "" {
@@ -262,12 +262,12 @@ func (r sessionOperationReceipt) write(result conversation.ActionResult) error {
 	return checkpoint.SyncDirs(r.root, filepath.Dir(r.path))
 }
 
-var scopedSessionGCOperation = sharedMutation("", "Remove eligible orphan branches and worktrees belonging to this exact run. Unattributed worktrees require machine-level CLI cleanup.",
-	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
+var scopedSessionGCOperation = runOperation(runRef, sharedMutation("", "Remove eligible orphan branches and worktrees belonging to this exact run. Unattributed worktrees require machine-level CLI cleanup.",
+	properties{}, nil,
 	func(q runTargetRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 	func(ctx context.Context, root string, q runTargetRequest, _ conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 		return scopedSessionGC(ctx, root, q, origin, recovering)
-	})
+	}))
 
 func scopedSessionGC(ctx context.Context, root string, q runTargetRequest, origin *actionorigin.Origin, recovering bool) (_ conversation.ActionResult, err error) {
 	bound, err := origin.Bind(struct {

@@ -314,6 +314,12 @@ To inspect a board read, open the tool call's **Details** and expand **Output**
 or **Tool failed**. **Tool failed** marks that call, and MoE can still finish
 its reply.
 
+MoE's tools name a run the way the CLI does: one `run` holding
+`<project>/<run>`, such as `my-project/batch-fix`, in every call and reply. A run
+copied from a board read goes straight into a note or a stage request. A bare
+slug, or a separate project and slug, is refused. Project filters, chores,
+knowledge and lore keep their own project-scoped arguments.
+
 Ask MoE, “Ship the batch support fix in my-project.” It can create a run or
 start an existing one. The conversation can show that work started and later
 report `held` if the run parks at review or exhausts its push retry. If push

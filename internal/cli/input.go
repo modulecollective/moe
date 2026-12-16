@@ -169,9 +169,9 @@ type sendCommentsRequest struct {
 	Run     string `json:"run"`
 }
 
-var sendCommentsOperation = sharedMutation("send_comments",
+var sendCommentsOperation = runOperation(runRef, sharedMutation("send_comments",
 	"Send every saved, held canvas comment on a run to its agent. Nothing held is a no-op.",
-	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
+	properties{}, nil,
 	func(q sendCommentsRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 	func(ctx context.Context, root string, q sendCommentsRequest, _ conversation.Action, _ *actionorigin.Origin, reconcile bool) (conversation.ActionResult, error) {
 		if err := ctx.Err(); err != nil {
@@ -193,7 +193,7 @@ var sendCommentsOperation = sharedMutation("send_comments",
 			return conversation.ActionResult{State: "nothing held", Reference: ref}, nil
 		}
 		return conversation.ActionResult{State: "sent", Reference: fmt.Sprintf("%s#%s", ref, joinInts(ids))}, nil
-	})
+	}))
 
 func runInputSend(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("input send", flag.ContinueOnError)
@@ -304,7 +304,7 @@ type inputListResult struct {
 }
 
 var inputListOperation = sharedRead("", "List runs waiting for input with their exact questions, then unread input, oldest first.",
-	properties{"project": textProperty}, nil, readInputs)
+	properties{"project": textProperty}, nil, viewed(readInputs, inputListOf))
 
 func readInputs(_ context.Context, root string, q projectRequest) (inputListResult, error) {
 	if q.Project != "" {

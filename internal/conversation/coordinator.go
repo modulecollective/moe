@@ -770,7 +770,9 @@ func (c *Coordinator) Do(ctx context.Context, generation string, action Action) 
 		if !registered || tool.Apply == nil {
 			return errors.New("conversation: unsupported action")
 		}
-		if err := validateAction(tool, action); err != nil {
+		// From here on the action carries its operation arguments.
+		var err error
+		if action, err = validateAction(tool, action); err != nil {
 			return err
 		}
 		for _, e := range a.spool.Events() {

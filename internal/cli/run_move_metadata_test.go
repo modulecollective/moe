@@ -97,7 +97,7 @@ func testMoveMetadata(t *testing.T, caller, outcome string, mode os.FileMode, tr
 	} else {
 		client, generation, message := openRegisteredToolTurn(t, root, "Move tele/portable to beta.")
 		a := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
-			ID: "move", Kind: "run_move", Target: "tele/portable", MessageID: message, Arguments: contextRequest(t, runMoveRequest{"tele", "portable", "beta"}),
+			ID: "move", Kind: "run_move", Target: "tele/portable", MessageID: message, Arguments: json.RawMessage(`{"run":"tele/portable","destination":"beta"}`),
 		}}
 		var result conversation.ActionResult
 		err := client.Call(t.Context(), "action", a, &result)
@@ -346,7 +346,9 @@ func applyRunMoveInConversation(t *testing.T, root string, a conversation.Action
 	if err := json.Unmarshal(turn.Events[0].Payload, &user); err != nil {
 		t.Fatal(err)
 	}
-	a.ID, a.MessageID = "move", user.MessageID
+	// The coordinator takes the public run address; Apply above takes
+	// the operation fields it records.
+	a.ID, a.MessageID, a.Arguments = "move", user.MessageID, json.RawMessage(`{"run":"tele/portable","destination":"beta"}`)
 	select {
 	case x := <-entered:
 		result, err := c.Do(t.Context(), x.Generation, a)

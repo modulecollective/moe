@@ -53,11 +53,11 @@ type runInputRequest struct {
 // open question when it has one: the same rule as `moe input add`, and
 // like it a held canvas comment when At is set.
 func sharedRunInput(name, description string) sharedOperation {
-	props := properties{"project": textProperty, "run": textProperty, "text": textProperty, "at": textProperty}
-	return sharedMutation(name, description, props, []string{"project", "run", "text"}, func(q runInputRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
+	props := properties{"text": textProperty, "at": textProperty}
+	return runOperation(runRef, sharedMutation(name, description, props, []string{"text"}, func(q runInputRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(ctx context.Context, root string, q runInputRequest, _ conversation.Action, origin *actionorigin.Origin, reconcile bool) (conversation.ActionResult, error) {
 			return conversationRunInput(ctx, root, q, origin, reconcile)
-		})
+		}))
 }
 
 func conversationRunInput(ctx context.Context, root string, q runInputRequest, origin *actionorigin.Origin, reconcile bool) (conversation.ActionResult, error) {

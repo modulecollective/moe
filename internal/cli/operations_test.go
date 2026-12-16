@@ -106,8 +106,8 @@ func TestCommandCatalogDrivesMCPListAndCalls(t *testing.T) {
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"project_ship","arguments":{"project":"tele"}}}
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"project_ship","arguments":{"project":"tele","ship":"merge"}}}
 {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"project_remove","arguments":{"project":"tele"}}}
-` + fmt.Sprintf(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"note_run","arguments":{"project":"tele","run":"work","text":"Keep compatibility.","action_id":"note-once","message_id":%q}}}
-{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"note_run","arguments":{"project":"tele","run":"work","text":"Keep compatibility.","action_id":"note-once","message_id":%q}}}
+` + fmt.Sprintf(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"note_run","arguments":{"run":"tele/work","text":"Keep compatibility.","action_id":"note-once","message_id":%q}}}
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"note_run","arguments":{"run":"tele/work","text":"Keep compatibility.","action_id":"note-once","message_id":%q}}}
 `, user.MessageID, user.MessageID))
 		var out bytes.Buffer
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

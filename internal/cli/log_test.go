@@ -267,7 +267,7 @@ func TestMoeLog_WrongWorkflow(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("expected exit=1 on wrong-workflow, got %d; stderr=%q", code, errb.String())
 	}
-	if !strings.Contains(errb.String(), "fix-it is a sdlc run, use 'moe sdlc log'") {
+	if !strings.Contains(errb.String(), "tele/fix-it is a sdlc run, use 'moe sdlc log'") {
 		t.Fatalf("expected wrong-workflow error pointing at sdlc, got: %q", errb.String())
 	}
 }
@@ -428,7 +428,7 @@ func TestRegisteredWorkflowLogReturnsNextCursor(t *testing.T) {
 		`{"type":"assistant","timestamp":"2026-05-16T10:00:01Z","message":{"role":"assistant","content":[{"type":"text","text":"final message"}]}}`,
 	})
 	client, generation, _ := openRegisteredToolTurn(t, root, "Read the design transcript for tele/work.")
-	args := map[string]any{"project": "tele", "run": "work", "stage": "design", "limit": 1}
+	args := map[string]any{"run": "tele/work", "stage": "design", "limit": 1}
 	for i, expected := range []string{"first message", "final message"} {
 		q := conversation.ReadToolRequest{Generation: generation, Name: "sdlc_log", Arguments: contextRequest(t, args)}
 		var page workflowLogPage

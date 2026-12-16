@@ -25,8 +25,8 @@ type controlRequest struct {
 }
 
 func controlOperation(kind runcontrol.Kind, description string) sharedOperation {
-	props := properties{"project": textProperty, "run": textProperty}
-	required := []string{"project", "run"}
+	props := properties{}
+	var required []string
 	if kind == runcontrol.KindResume {
 		props["revision"] = limitProperty(0)
 		required = append(required, "revision")
@@ -38,7 +38,7 @@ func controlOperation(kind runcontrol.Kind, description string) sharedOperation 
 		props["merge_hold_id"] = textProperty
 		required = append(required, "merge_hold_id")
 	}
-	return sharedMutation("", description, props, required,
+	return runOperation(runRef, sharedMutation("", description, props, required,
 		func(q controlRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(_ context.Context, root string, q controlRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (_ conversation.ActionResult, err error) {
 			bound, err := origin.Bind(struct {
@@ -112,8 +112,8 @@ func controlOperation(kind runcontrol.Kind, description string) sharedOperation 
 				return conversation.ActionResult{State: "unchanged", Reference: a.Target, Detail: "Automatic merge has no hold."}, nil
 			}
 			return conversation.ActionResult{State: string(recorded.State), Reference: a.Target + "#" + recorded.ID, Detail: strings.TrimSpace(describeRequest(recorded) + " " + note)}, nil
-		})
+		}))
 }
 
-var controlShowOperation = sharedRead("", "Read the run's current control revision, owner generation, and requests.",
-	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"}, diagnoseRun)
+var controlShowOperation = runOperation(runRef, sharedRead("", "Read the run's current control revision, owner generation, and requests.",
+	properties{}, nil, viewed(diagnoseRun, diagnosisOf)))

@@ -183,12 +183,12 @@ func logReadOperation(workflow, defaultStage string) sharedOperation {
 		Offset int `json:"offset"`
 		Limit  int `json:"limit"`
 	}
-	required := []string{"project", "run"}
+	var required []string
 	if defaultStage == "" {
 		required = append(required, "stage")
 	}
-	return sharedRead("", "Read prepared transcript events for an exact "+workflow+" run and stage. Page through with offset and limit. An event too large for a page comes back as oversized with a read_context area, path and byte range; read it there, then continue from next.",
-		properties{"project": textProperty, "run": textProperty, "stage": textProperty, "agent": enumProperty("claude", "codex"), "offset": offsetProperty, "limit": limitProperty(100)},
+	return runOperation(runRef, sharedRead("", "Read prepared transcript events for an exact "+workflow+" run and stage. Page through with offset and limit. An event too large for a page comes back as oversized with a read_context area, path and byte range; read it there, then continue from next.",
+		properties{"stage": textProperty, "agent": enumProperty("claude", "codex"), "offset": offsetProperty, "limit": limitProperty(100)},
 		required, func(_ context.Context, root string, q request) (workflowLogPage, error) {
 			if _, err := qualifiedTarget(q.Project, q.Run); err != nil {
 				return workflowLogPage{}, err
@@ -204,7 +204,7 @@ func logReadOperation(workflow, defaultStage string) sharedOperation {
 				q.Limit = 20
 			}
 			return packLogPage(root, q.Project, out, q.Offset, q.Limit)
-		})
+		}))
 }
 
 // packLogPage keeps events from offset until it has limit of them or the
@@ -279,7 +279,7 @@ func readWorkflowLog(root, workflow string, q workflowLogRequest) (workflowLogRe
 	stages := wf.Docs()
 	if md.Workflow != workflow {
 		if _, err := lookupWorkflow(md.Workflow); err == nil {
-			return out, fmt.Errorf("%s is a %s run, use 'moe %s log'", q.Run, md.Workflow, md.Workflow)
+			return out, fmt.Errorf("%s is a %s run, use 'moe %s log'", runAddress(q.Project, q.Run), md.Workflow, md.Workflow)
 		}
 		stages, err = artifacts.DocumentIDs(md.Project, md.ID)
 		if err != nil {

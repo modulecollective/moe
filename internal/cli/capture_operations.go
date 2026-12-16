@@ -34,12 +34,12 @@ type canvasReadRequest struct {
 }
 
 func canvasReadOperation(workflow, defaultStage string) sharedOperation {
-	props := properties{"project": textProperty, "run": textProperty, "stage": textProperty}
-	required := []string{"project", "run"}
+	props := properties{"stage": textProperty}
+	var required []string
 	if defaultStage == "" {
 		required = append(required, "stage")
 	}
-	return sharedRead("", "Read a "+workflow+" canvas and its revision. Intents include the separately maintained status.",
+	return runOperation(runRef, sharedRead("", "Read a "+workflow+" canvas and its revision. Intents include the separately maintained status.",
 		props, required, func(_ context.Context, root string, q canvasReadRequest) (canvasReadResult, error) {
 			if _, err := qualifiedTarget(q.Project, q.Run); err != nil {
 				return canvasReadResult{}, err
@@ -48,7 +48,7 @@ func canvasReadOperation(workflow, defaultStage string) sharedOperation {
 				q.Stage = defaultStage
 			}
 			return readWorkflowCanvas(root, workflow, q)
-		})
+		}))
 }
 
 type canvasReadResult struct {
@@ -88,12 +88,12 @@ type captureEditRequest struct {
 }
 
 func (k captureKind) editOperation() sharedOperation {
-	return sharedMutation("", "Replace this exact "+k.noun+" canvas with the operator's supplied wording. Read its revision first. The intent's status.md is kept by review, separately.",
-		properties{"project": textProperty, "run": textProperty, "revision": textProperty, "body": textProperty}, []string{"project", "run", "revision", "body"},
+	return runOperation(runRef, sharedMutation("", "Replace this exact "+k.noun+" canvas with the operator's supplied wording. Read its revision first. The intent's status.md is kept by review, separately.",
+		properties{"revision": textProperty, "body": textProperty}, []string{"revision", "body"},
 		func(q captureEditRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(_ context.Context, root string, q captureEditRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 			return editCanvasOperation(root, a, runopen.Edit{Workflow: k.workflow, Revision: q.Revision, Body: q.Body, Origin: origin, RecoverOnly: recovering})
-		})
+		}))
 }
 
 // editCanvasOperation is the conversation's edit of a canvas through the
@@ -114,8 +114,8 @@ type intentOpenRequest struct {
 }
 
 func (k captureKind) openOperation() sharedOperation {
-	return sharedMutation("", "Create an intent with the exact slug and operator-supplied direction and completion criteria.",
-		properties{"project": textProperty, "slug": textProperty, "body": textProperty}, []string{"project", "slug", "body"},
+	return runOperation(newRunRef, sharedMutation("", "Create an intent at the exact run address, with operator-supplied direction and completion criteria.",
+		properties{"body": textProperty}, []string{"body"},
 		func(q intentOpenRequest) (string, error) { return qualifiedTarget(q.Project, q.Slug) },
 		func(ctx context.Context, root string, q intentOpenRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 			opts := k.captureOpenOptions(q.Slug, q.Body)
@@ -141,11 +141,11 @@ func (k captureKind) openOperation() sharedOperation {
 			if taken, err := run.SlugTaken(root, q.Project, q.Slug); err != nil {
 				return conversation.ActionResult{}, err
 			} else if taken {
-				return conversation.ActionResult{}, refusal.Mark(errors.New("intent slug already used"))
+				return conversation.ActionResult{}, refusal.Mark(fmt.Errorf("intent %s already used", runAddress(q.Project, q.Slug)))
 			}
 			_, err = runopen.OpenWithOrigin(root, q.Project, opts, origin)
 			return captureMutationResult(a.Target, "created", err)
-		})
+		}))
 }
 
 func (k captureKind) captureOpenOptions(slug, body string) run.Options {
@@ -165,8 +165,8 @@ func captureMutationResult(ref, state string, err error) (conversation.ActionRes
 	}
 }
 
-var intentRunsOperation = sharedRead("", "Read the runs linked to an exact intent, grouped by state.",
-	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"}, readIntentRuns)
+var intentRunsOperation = runOperation(runRef, sharedRead("", "Read the runs linked to an exact intent, grouped by state.",
+	properties{}, nil, viewed(readIntentRuns, intentWorkOf)))
 
 func readIntentRuns(_ context.Context, root string, q runTargetRequest) (intentWorkGroups, error) {
 	if err := intentKind.loadRun(root, q.Project, q.Run); err != nil {

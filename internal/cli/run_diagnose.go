@@ -24,8 +24,8 @@ type runTargetRequest struct {
 
 func registerRunDiagnosis(g *commandGroup) {
 	g.Register(&command{Name: "diagnose", Summary: "show run stage, gate, session, owner and wait evidence", argKind: argProjectRun,
-		Shared: []sharedOperation{sharedRead("", "Diagnose the exact run using current stage, gate, question, ownership and launch evidence.",
-			properties{"project": textProperty, "run": textProperty}, []string{"project", "run"}, diagnoseRun)},
+		Shared: []sharedOperation{runOperation(runRef, sharedRead("", "Diagnose the exact run using current stage, gate, question, ownership and launch evidence.",
+			properties{}, nil, viewed(diagnoseRun, diagnosisOf)))},
 		Run: runDiagnose})
 }
 

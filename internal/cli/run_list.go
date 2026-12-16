@@ -46,7 +46,7 @@ type runListRequest struct {
 }
 
 var runListOperation = sharedRead("", "List the top runs (on the docket, running, or waiting for the operator's answer), then the backlog of every other open run; only the backlog when backlog is true; completed runs too when all is true.",
-	properties{"project": textProperty, "workflow": textProperty, "all": conversation.ToolProperty{Type: "boolean"}, "backlog": conversation.ToolProperty{Type: "boolean"}}, nil, listRuns)
+	properties{"project": textProperty, "workflow": textProperty, "all": conversation.ToolProperty{Type: "boolean"}, "backlog": conversation.ToolProperty{Type: "boolean"}}, nil, viewed(listRuns, boardRows))
 
 func listRuns(_ context.Context, root string, q runListRequest) ([]dash.Row, error) {
 	if q.Project != "" {

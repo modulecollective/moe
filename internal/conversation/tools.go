@@ -31,12 +31,14 @@ type toolDefinition struct {
 	Annotations map[string]bool `json:"annotations"`
 }
 
-// Tool binds a closed input schema to its implementation. A mutation also
-// supplies the identity used for admission and durable recovery.
+// Tool binds a closed input schema to its implementation. A mutation's
+// Target checks the public arguments and returns the identity used for
+// admission and durable recovery, with the operation arguments the
+// coordinator records and hands Apply and Recover from then on.
 type Tool struct {
 	Definition toolDefinition
 	Read       func(context.Context, ReadScope, json.RawMessage) (any, error)
-	Target     func(json.RawMessage) (string, error)
+	Target     func(json.RawMessage) (string, json.RawMessage, error)
 	Apply      ActionHandler
 	Recover    ActionResolver
 }
@@ -204,39 +206,43 @@ func bridgeAction(tool Tool, messageID string, args map[string]json.RawMessage) 
 	if err != nil {
 		return Action{}, err
 	}
-	target, err := tool.Target(body)
+	target, _, err := tool.Target(body)
 	if err != nil {
 		return Action{}, err
 	}
 	return Action{ID: id, MessageID: message, Kind: tool.Definition.Name, Target: target, Arguments: body}, nil
 }
 
-func validateAction(tool Tool, action Action) error {
+// validateAction checks a bridged action's public arguments against the
+// tool's schema and target, then returns it carrying the operation
+// arguments: the form every intent, outcome and recovery records.
+func validateAction(tool Tool, action Action) (Action, error) {
 	var args map[string]json.RawMessage
 	if err := json.Unmarshal(action.Arguments, &args); err != nil || args == nil {
-		return errors.New("conversation: action arguments must be an object")
+		return Action{}, errors.New("conversation: action arguments must be an object")
 	}
 	if _, ok := args["action_id"]; ok {
-		return ErrConflict
+		return Action{}, ErrConflict
 	}
 	if _, ok := args["message_id"]; ok {
-		return ErrConflict
+		return Action{}, ErrConflict
 	}
 	args["action_id"], _ = json.Marshal(action.ID)
 	args["message_id"], _ = json.Marshal(action.MessageID)
 	raw, err := json.Marshal(args)
 	if err != nil {
-		return err
+		return Action{}, err
 	}
 	if _, err := validateToolArguments(tool.Definition, raw); err != nil {
-		return err
+		return Action{}, err
 	}
-	target, err := tool.Target(action.Arguments)
+	target, operation, err := tool.Target(action.Arguments)
 	if err != nil {
-		return err
+		return Action{}, err
 	}
-	if !idPattern.MatchString(action.ID) || target == "" || target != action.Target {
-		return ErrConflict
+	if !idPattern.MatchString(action.ID) || target == "" || target != action.Target || !json.Valid(operation) {
+		return Action{}, ErrConflict
 	}
-	return nil
+	action.Arguments = operation
+	return action, nil
 }

@@ -902,7 +902,9 @@ func TestConversationRexRetriesAcknowledgedCleanup(t *testing.T) {
 func testLaunchResolver(resolve conversation.ActionResolver) conversation.Tool {
 	return conversation.Tool{
 		Definition: conversation.NewToolDefinition("start_run", "Fixture launch.", map[string]conversation.ToolProperty{}, nil, true),
-		Target:     func(json.RawMessage) (string, error) { return "", errors.New("fixture has no live launch admission") },
+		Target: func(json.RawMessage) (string, json.RawMessage, error) {
+			return "", nil, errors.New("fixture has no live launch admission")
+		},
 		Apply: func(context.Context, conversation.Action, *actionorigin.Origin) (conversation.ActionResult, error) {
 			return conversation.ActionResult{}, errors.New("fixture launch replayed")
 		},

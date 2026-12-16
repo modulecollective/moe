@@ -353,7 +353,7 @@ func New(root, projectID string, opts Options) (md *Metadata, err error) {
 			if serr != nil {
 				return nil, serr
 			}
-			return nil, refusal.Mark(fmt.Errorf("%w: slug %q in project %s (existing run or prior history); try %q or pick a different name", errSlugTaken, id, projectID, suggestion))
+			return nil, refusal.Mark(fmt.Errorf("%w: run %s/%s (existing run or prior history); try %s/%s or pick a different name", errSlugTaken, projectID, id, projectID, suggestion))
 		}
 		id, err = nextFreeDatedID(root, projectID, opts.IDBase, now())
 		if err != nil {

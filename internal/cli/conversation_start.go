@@ -29,11 +29,11 @@ type startRunRequest struct {
 	Scope   string `json:"scope"`
 }
 
-var startRunOperation = sharedMutation("start_run",
+var startRunOperation = runOperation(newRunRef, sharedMutation("start_run",
 	"Create or reuse an sdlc run and request guarded execution. Scope design stops after design. Scope ship requires an explicit shipment request. Read the receipt for observed admission.",
-	properties{"project": textProperty, "slug": textProperty, "source": enumProperty("new", "run"), "brief": textProperty, "scope": enumProperty("design", "build", "ship")},
-	[]string{"project", "slug", "source", "scope"}, func(q startRunRequest) (string, error) { return qualifiedTarget(q.Project, q.Slug) },
-	conversationStartRun)
+	properties{"source": enumProperty("new", "run"), "brief": textProperty, "scope": enumProperty("design", "build", "ship")},
+	[]string{"source", "scope"}, func(q startRunRequest) (string, error) { return qualifiedTarget(q.Project, q.Slug) },
+	conversationStartRun))
 
 func conversationStartRun(ctx context.Context, root string, q startRunRequest, action conversation.Action, origin *actionorigin.Origin, reconcile bool) (conversation.ActionResult, error) {
 	if origin == nil {

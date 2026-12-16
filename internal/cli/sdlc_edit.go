@@ -22,12 +22,12 @@ import (
 // through runopen.EditCanvas, the one writer the web edit form and the
 // conversation also use. Past design, the canvas is steered with notes.
 
-var sdlcEditOperation = sharedMutation("", "Replace the exact unstarted sdlc run's design canvas with the operator's supplied wording. Read its revision first. Refused once design has advanced or a session holds the run.",
-	properties{"project": textProperty, "run": textProperty, "revision": textProperty, "body": textProperty}, []string{"project", "run", "revision", "body"},
+var sdlcEditOperation = runOperation(runRef, sharedMutation("", "Replace the exact unstarted sdlc run's design canvas with the operator's supplied wording. Read its revision first. Refused once design has advanced or a session holds the run.",
+	properties{"revision": textProperty, "body": textProperty}, []string{"revision", "body"},
 	func(q captureEditRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 	func(_ context.Context, root string, q captureEditRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 		return editCanvasOperation(root, a, runopen.Edit{Workflow: sdlcWorkflow, Revision: q.Revision, Body: q.Body, Origin: origin, RecoverOnly: recovering, FirstStage: firstStageCanvas(root)})
-	})
+	}))
 
 // firstStageCanvas resolves the canvas an operator may edit on an sdlc
 // run: its first stage, while that stage has not advanced. Any other run

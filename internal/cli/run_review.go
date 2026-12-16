@@ -82,9 +82,9 @@ type reviewRecord struct {
 	Missing []string `json:"missing,omitempty"`
 }
 
-var runReviewOperation = sharedRead("read_review",
+var runReviewOperation = runOperation(runRef, sharedRead("read_review",
 	"Read where a run's code review lives in Git: its source tree's diff, what build ended with, each diff a code comment was made on, and what its merge shipped, each as base and head commits in a named repository with its review refs, Diff page and changed files.",
-	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"}, readRunReview)
+	properties{}, nil, viewed(readRunReview, reviewOf)))
 
 func registerRunReview(g *commandGroup) {
 	g.Register(&command{Name: "review", Summary: "read where a run's diffs live in Git: tree, final, reviewed heads, shipped range",

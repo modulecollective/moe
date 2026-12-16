@@ -18,9 +18,9 @@ func registerRunReads(g *commandGroup) {
 				return nil, err
 			}
 			return struct {
-				State        conversationStatePage          `json:"state"`
+				State        statePageView                  `json:"state"`
 				Conversation conversation.CoordinatorStatus `json:"conversation"`
-			}{state, scope.Status()}, nil
+			}{statePage(state), scope.Status()}, nil
 		})
 	g.Register(&command{Name: "state", Summary: "read current projects, runs, controls and questions",
 		Shared: []sharedOperation{state}, Run: jsonReadCommand("run state", func(fs *flag.FlagSet, q *stateRequest) {
@@ -40,8 +40,8 @@ func registerRunReads(g *commandGroup) {
 			fs.IntVar(&q.Limit, "limit", 65536, "maximum bytes (1..65536)")
 		}, conversationReadContext)})
 	g.Register(&command{Name: "journal", Summary: "page original journal entries",
-		Shared: []sharedOperation{sharedRead("read_journal", "Read original journal entries by project and exact run. Follow the before commit cursor for older entries.",
-			properties{"project": textProperty, "run": textProperty, "before": textProperty, "limit": limitProperty(20)}, []string{"limit"}, conversationReadJournal)},
+		Shared: []sharedOperation{runOperation(runArgument{fields: runRef.fields, optional: true, exclusive: "project"}, sharedRead("read_journal", "Read original journal entries: all of them, one project's, or one exact run's. Follow the before commit cursor for older entries.",
+			properties{"project": textProperty, "before": textProperty, "limit": limitProperty(20)}, []string{"limit"}, conversationReadJournal))},
 		Run: jsonReadCommand("run journal", func(fs *flag.FlagSet, q *journalRequest) {
 			fs.StringVar(&q.Project, "project", "", "registered project ID")
 			fs.StringVar(&q.Run, "run", "", "exact run slug within the project")

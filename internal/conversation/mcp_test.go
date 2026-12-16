@@ -29,17 +29,26 @@ func mcpFixture(t *testing.T) (*Coordinator, *Store, BridgeOptions, <-chan Execu
 		}),
 		{
 			Definition: NewToolDefinition("note_run", "Add a note.", map[string]ToolProperty{
-				"project": {Type: "string"}, "run": {Type: "string"}, "text": {Type: "string"},
-			}, []string{"project", "run", "text"}, true),
-			Target: func(raw json.RawMessage) (string, error) {
-				var q struct{ Project, Run string }
-				err := json.Unmarshal(raw, &q)
-				return q.Project + "/" + q.Run, err
+				"run": {Type: "string"}, "text": {Type: "string"},
+			}, []string{"run", "text"}, true),
+			// The public run address becomes the operation's split fields.
+			Target: func(raw json.RawMessage) (string, json.RawMessage, error) {
+				var q struct{ Run, Text string }
+				if err := json.Unmarshal(raw, &q); err != nil {
+					return "", nil, err
+				}
+				p, r, _ := strings.Cut(q.Run, "/")
+				operation, err := json.Marshal(map[string]string{"project": p, "run": r, "text": q.Text})
+				return q.Run, operation, err
 			},
 			Apply: func(_ context.Context, a Action, o *actionorigin.Origin) (ActionResult, error) {
 				turn, err := store.Read(o.Turn)
 				if err != nil || turn.Events[len(turn.Events)-1].Kind != ActionIntent || o.Message != a.MessageID {
 					return ActionResult{}, errors.New("effect outran its committed intent")
+				}
+				var intent Action
+				if err := json.Unmarshal(turn.Events[len(turn.Events)-1].Payload, &intent); err != nil || string(intent.Arguments) != string(a.Arguments) || string(a.Arguments) != `{"project":"widget","run":"fix","text":"investigate the request"}` {
+					return ActionResult{}, fmt.Errorf("apply and intent must carry the operation arguments: %s %s", intent.Arguments, a.Arguments)
 				}
 				effects++
 				return ActionResult{State: "pending delivery", Reference: "widget/fix#input-1"}, nil
@@ -130,7 +139,7 @@ func mcpCall(id int, name string, args any) map[string]any {
 
 func TestMCPNamedSurfaceAndReceiptsUseCommittedIntent(t *testing.T) {
 	_, _, opts, _, effects := mcpFixture(t)
-	args := map[string]any{"action_id": "note-once", "message_id": opts.MessageID, "project": "widget", "run": "fix", "text": "investigate the request"}
+	args := map[string]any{"action_id": "note-once", "message_id": opts.MessageID, "run": "widget/fix", "text": "investigate the request"}
 	replies := mcpRequests(t, opts, mcpInit(), mcpReady(), map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": map[string]any{"_meta": map[string]any{"progressToken": 2}}}, mcpCall(3, "read_state", map[string]any{"offset": 0, "limit": 20}), mcpCall(4, "note_run", args), mcpCall(5, "note_run", args))
 	if len(replies) != 5 || *effects != 1 {
 		t.Fatalf("responses/effects: %d %d %+v", len(replies), *effects, replies)
@@ -176,7 +185,7 @@ func TestMCPExpiredGenerationCannotBorrowLaterMessageAuthority(t *testing.T) {
 		t.Fatal("generation reused")
 	}
 	before := gittest.HeadSHA(t, store.Root)
-	replies := mcpRequests(t, old, mcpInit(), mcpReady(), mcpCall(3, "read_state", map[string]any{"offset": 0, "limit": 20}), mcpCall(4, "note_run", map[string]any{"action_id": "stale-note", "message_id": old.MessageID, "project": "widget", "run": "fix", "text": "must not land"}))
+	replies := mcpRequests(t, old, mcpInit(), mcpReady(), mcpCall(3, "read_state", map[string]any{"offset": 0, "limit": 20}), mcpCall(4, "note_run", map[string]any{"action_id": "stale-note", "message_id": old.MessageID, "run": "widget/fix", "text": "must not land"}))
 	if len(replies) != 3 || *effects != 0 || gittest.HeadSHA(t, store.Root) != before {
 		t.Fatalf("expired bridge changed journal: %+v effects %d", replies, *effects)
 	}
@@ -186,7 +195,7 @@ func TestMCPExpiredGenerationCannotBorrowLaterMessageAuthority(t *testing.T) {
 		}
 	}
 	old.Generation = current.Generation // even stealing a live token cannot reuse the old origin
-	replies = mcpRequests(t, old, mcpInit(), mcpReady(), mcpCall(3, "note_run", map[string]any{"action_id": "stale-origin", "message_id": old.MessageID, "project": "widget", "run": "fix", "text": "must not land"}))
+	replies = mcpRequests(t, old, mcpInit(), mcpReady(), mcpCall(3, "note_run", map[string]any{"action_id": "stale-origin", "message_id": old.MessageID, "run": "widget/fix", "text": "must not land"}))
 	if *effects != 0 || !strings.Contains(fmt.Sprint(replies[1]), "isError:true") {
 		t.Fatal("message authority was silently rebound")
 	}
@@ -197,8 +206,8 @@ func TestMCPRejectsUnknownToolsGrammarAndHistoricalMessage(t *testing.T) {
 	before := gittest.HeadSHA(t, store.Root)
 	cases := []map[string]any{
 		mcpCall(3, "shell", map[string]any{"command": "touch durable-file"}),
-		mcpCall(4, "note_run", map[string]any{"action_id": "wrong-origin", "message_id": "historical-message", "project": "widget", "run": "fix", "text": "must not land"}),
-		mcpCall(5, "note_run", map[string]any{"action_id": "unknown-field", "message_id": opts.MessageID, "project": "widget", "run": "fix", "text": "must not land", "generation": "new-token"}),
+		mcpCall(4, "note_run", map[string]any{"action_id": "wrong-origin", "message_id": "historical-message", "run": "widget/fix", "text": "must not land"}),
+		mcpCall(5, "note_run", map[string]any{"action_id": "unknown-field", "message_id": opts.MessageID, "run": "widget/fix", "text": "must not land", "generation": "new-token"}),
 		mcpCall(6, "read_state", map[string]any{"offset": -1, "limit": 20}),
 		mcpCall(7, "read_state", map[string]any{"offset": 0, "limit": nil}),
 		mcpCall(8, "read_state", map[string]any{"offset": 0, "limit": 1.5}),
@@ -260,13 +269,13 @@ func testActionTool(name, target string, apply ActionHandler, recover ActionReso
 	}
 	return Tool{
 		Definition: NewToolDefinition(name, "Fixture action.", map[string]ToolProperty{"text": {Type: "string"}, "target": {Type: "string"}}, nil, true),
-		Target: func(raw json.RawMessage) (string, error) {
+		Target: func(raw json.RawMessage) (string, json.RawMessage, error) {
 			var q struct{ Target string }
 			err := json.Unmarshal(raw, &q)
 			if q.Target != "" {
-				return q.Target, err
+				return q.Target, raw, err
 			}
-			return target, err
+			return target, raw, err
 		},
 		Apply: apply, Recover: recover,
 	}

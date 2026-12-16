@@ -106,7 +106,7 @@ func TestCatWrongWorkflow(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("expected exit=1 on wrong-workflow, got %d; stderr=%q", code, errb.String())
 	}
-	if !strings.Contains(errb.String(), "fix-it is a sdlc run, use 'moe sdlc cat'") {
+	if !strings.Contains(errb.String(), "tele/fix-it is a sdlc run, use 'moe sdlc cat'") {
 		t.Fatalf("expected wrong-workflow error pointing at sdlc, got: %q", errb.String())
 	}
 }

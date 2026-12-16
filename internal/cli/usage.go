@@ -35,7 +35,7 @@ type usageRequest struct {
 }
 
 var usageOperation = sharedRead("", "Read recorded token usage and notional API dollars. since defaults to 30d.",
-	properties{"project": textProperty, "since": textProperty}, nil, readUsage)
+	properties{"project": textProperty, "since": textProperty}, nil, viewed(readUsage, usageReportOf))
 
 func readUsage(_ context.Context, root string, q usageRequest) (usage.Report, error) {
 	if q.Since == "" {

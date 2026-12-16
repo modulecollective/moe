@@ -96,7 +96,7 @@ func TestNewExplicitSlugRefusesHistoryWithSuggestion(t *testing.T) {
 		t.Fatal("expected error reusing a historical slug explicitly, got nil")
 	}
 	msg := err.Error()
-	for _, want := range []string{`"fix-it"`, "tele", "fix-it-2"} {
+	for _, want := range []string{"run tele/fix-it ", "try tele/fix-it-2"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error message missing %q:\n%s", want, msg)
 		}

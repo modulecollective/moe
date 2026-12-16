@@ -785,7 +785,7 @@ func TestConversationStartUnavailableRunsAreRefusedWithinReply(t *testing.T) {
 			} {
 				a := conversation.Action{
 					ID: tc.slug, MessageID: user.MessageID, Kind: "start_run", Target: "tele/" + tc.slug,
-					Arguments: contextRequest(t, map[string]string{"project": "tele", "slug": tc.slug, "source": "run", "scope": "design"}),
+					Arguments: contextRequest(t, map[string]string{"run": "tele/" + tc.slug, "source": "run", "scope": "design"}),
 				}
 				outcome, err := c.Do(ctx, x.Generation, a)
 				if err != nil || outcome.State != "refused" || !strings.Contains(outcome.Detail, tc.detail) || ctx.Err() != nil {

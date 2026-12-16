@@ -39,13 +39,13 @@ type choreCheckRequest struct {
 
 var choreListOperation = sharedRead("", "List due project chores.",
 	properties{"project": textProperty}, nil,
-	func(_ context.Context, root string, q projectRequest) ([]chore.State, error) {
+	func(_ context.Context, root string, q projectRequest) ([]choreStateView, error) {
 		states, err := gatherChoreStates(root, q.Project)
-		return slices.DeleteFunc(states, func(s chore.State) bool { return !s.Due }), err
+		return choreStates(slices.DeleteFunc(states, func(s chore.State) bool { return !s.Due })), err
 	})
 
 var choreCheckOperation = sharedRead("", "Read chore definitions and eligibility, including running work and cooldown.",
-	properties{"project": textProperty, "chore": textProperty}, nil, readChoreCheckEvidence)
+	properties{"project": textProperty, "chore": textProperty}, nil, viewed(readChoreCheckEvidence, choreChecks))
 
 func readChoreCheck(_ context.Context, root string, q choreCheckRequest) ([]chore.State, error) {
 	states, err := gatherChoreStates(root, q.Project)

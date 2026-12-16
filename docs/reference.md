@@ -1093,6 +1093,12 @@ the rest.
 `moe input answer` is gone: `moe input add <project>/<run>` answers a run that
 is waiting for input.
 
+The conversation's tools take a run as one `run` argument, `<project>/<run>`,
+and refuse the separate `project` and `run` or `slug` they took before. A chat
+session started on an older binary starts a fresh model session; its history
+and receipts stay readable. See
+[MoE Conversation](workflows.md#moe-conversation).
+
 `moe control park` and the run page's Park button are gone, with no alias:
 pause is the control that stops a run. A run page loaded before the upgrade
 that still posts Park is refused; reload it. A `control.json` that still

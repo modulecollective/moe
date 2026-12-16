@@ -15,12 +15,12 @@ import (
 
 func registerRunAdvance(g *commandGroup) {
 	g.Register(&command{Name: "advance", Summary: "mark an exact ready stage advanced without launching its successor",
-		Shared: []sharedOperation{sharedMutation("", "Advance this exact ready and authored stage. Starts nothing.",
-			properties{"project": textProperty, "run": textProperty, "stage": textProperty}, []string{"project", "run", "stage"},
+		Shared: []sharedOperation{runOperation(runRef, sharedMutation("", "Advance this exact ready and authored stage. Starts nothing.",
+			properties{"stage": textProperty}, []string{"stage"},
 			func(q canvasReadRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 			func(_ context.Context, root string, q canvasReadRequest, _ conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 				return advanceRunOperation(root, q, origin, recovering)
-			})},
+			}))},
 		Run: runAdvance})
 }
 

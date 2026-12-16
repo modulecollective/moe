@@ -147,7 +147,7 @@ func TestRegisteredPreflightRefusalsKeepConversationAvailable(t *testing.T) {
 			if err := json.Unmarshal(turn.Events[0].Payload, &user); err != nil {
 				t.Fatal(err)
 			}
-			a := conversation.Action{Kind: kind, Target: target, ID: "requested", MessageID: user.MessageID, Arguments: contextRequest(t, args)}
+			a := conversation.Action{Kind: kind, Target: target, ID: "requested", MessageID: user.MessageID, Arguments: publicArguments(t, args)}
 			result, err := c.Do(t.Context(), exec.Generation, a)
 			if err != nil {
 				t.Fatalf("%s: %v", kind, err)
@@ -231,7 +231,7 @@ func TestRegisteredDirtyReopenKeepsGeneration(t *testing.T) {
 			gittest.WriteFile(t, filepath.Join(root, rel), draft)
 			a := conversation.Action{
 				Kind: tc.kind, ID: "blocked", Target: target, MessageID: message,
-				Arguments: contextRequest(t, runTargetRequest{"tele", "prior"}),
+				Arguments: publicArguments(t, runTargetRequest{"tele", "prior"}),
 			}
 			refused, err := c.Do(t.Context(), x.Generation, a)
 			if err != nil || refused.State != "refused" || refused.Reference != "" || !strings.Contains(refused.Detail, run.ErrDirtyWorkingTree.Error()) {
@@ -307,7 +307,7 @@ func TestRegisteredReopenSurfacesMalformedMetadata(t *testing.T) {
 	c, entered, _ := captureRecoveryCoordinator(t, root)
 	turn, x, message := submitCaptureRecoveryTurn(t, c, entered)
 	a := conversation.Action{Kind: "sdlc_reopen", ID: "reopen", Target: "tele/work", MessageID: message,
-		Arguments: contextRequest(t, runTargetRequest{"tele", "work"})}
+		Arguments: publicArguments(t, runTargetRequest{"tele", "work"})}
 	result, err := c.Do(t.Context(), x.Generation, a)
 	var syntax *json.SyntaxError
 	if !errors.As(err, &syntax) || result.State != "" {
@@ -503,7 +503,7 @@ func TestCaptureCloseCommitRecovery(t *testing.T) {
 					client, generation, message := openRegisteredToolTurn(t, root, "Close tele/capture.")
 					req := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
 						Kind: "intent_close", ID: "close", MessageID: message, Target: "tele/capture",
-						Arguments: contextRequest(t, runTargetRequest{"tele", "capture"}),
+						Arguments: publicArguments(t, runTargetRequest{"tele", "capture"}),
 					}}
 					var result conversation.ActionResult
 					err := client.Call(t.Context(), "action", req, &result)
@@ -595,7 +595,7 @@ func TestRegisteredDirtyCaptureCloseLeavesTurnAvailable(t *testing.T) {
 	gittest.WriteFile(t, path, draft)
 	closeAction := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
 		Kind: "intent_close", ID: "close", MessageID: message, Target: "tele/capture",
-		Arguments: contextRequest(t, runTargetRequest{"tele", "capture"}),
+		Arguments: publicArguments(t, runTargetRequest{"tele", "capture"}),
 	}}
 	var result conversation.ActionResult
 	if err := client.Call(t.Context(), "action", closeAction, &result); err != nil || result.State != "refused" || !strings.Contains(result.Detail, "uncommitted changes") {
@@ -615,7 +615,7 @@ func TestRegisteredDirtyCaptureCloseLeavesTurnAvailable(t *testing.T) {
 	}
 	note := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
 		Kind: "note_run", ID: "note", MessageID: message, Target: "tele/work",
-		Arguments: contextRequest(t, map[string]string{"project": "tele", "run": "work", "text": "Carry on."}),
+		Arguments: contextRequest(t, map[string]string{"run": "tele/work", "text": "Carry on."}),
 	}}
 	if err := client.Call(t.Context(), "action", note, &result); err != nil || result.State != "pending delivery" {
 		t.Errorf("note after refusal: %+v %v", result, err)
@@ -729,7 +729,7 @@ func TestRegisteredDirtyReopenLeavesTurnAvailable(t *testing.T) {
 			gittest.WriteFile(t, path, draft)
 			a := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
 				Kind: workflow + "_reopen", ID: "dirty", MessageID: message, Target: "tele/capture",
-				Arguments: contextRequest(t, runTargetRequest{"tele", "capture"}),
+				Arguments: publicArguments(t, runTargetRequest{"tele", "capture"}),
 			}}
 			var result conversation.ActionResult
 			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != "refused" || !strings.Contains(result.Detail, "uncommitted changes") {
@@ -779,7 +779,7 @@ func TestRegisteredDirtyCreationLeavesTurnAvailable(t *testing.T) {
 			client, generation, message := openRegisteredToolTurn(t, root, "Create tele/fresh and check its ship policy.")
 			gittest.WriteFile(t, filepath.Join(root, "draft.md"), "local draft")
 			a := conversation.ActionRequest{Generation: generation, Action: conversation.Action{
-				Kind: tc.kind, ID: "create", MessageID: message, Target: "tele/fresh", Arguments: contextRequest(t, tc.request),
+				Kind: tc.kind, ID: "create", MessageID: message, Target: "tele/fresh", Arguments: publicArguments(t, tc.request),
 			}}
 			var result conversation.ActionResult
 			if err := client.Call(t.Context(), "action", a, &result); err != nil || result.State != "refused" || !strings.Contains(result.Detail, "uncommitted changes") {

@@ -73,7 +73,7 @@ func singleStageOperation(stage string) sharedOperation {
 	if stage == "push" {
 		description = "Ship this exact run only on current explicit consent. Requires ready design, build and review gates and uses the ordinary project ship route."
 	}
-	return sharedMutation("", description, properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
+	return runOperation(runRef, sharedMutation("", description, properties{}, nil,
 		func(q conversation.StageTarget) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(ctx context.Context, root string, q conversation.StageTarget, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 			return prepareOnlyLaunch(ctx, root, a, origin, conversation.LaunchScopeForStage(stage), conversation.LaunchExecution{Kind: conversation.LaunchStage, Stage: stage}, recovering, func() (string, error) {
@@ -100,7 +100,7 @@ func singleStageOperation(stage string) sharedOperation {
 				}
 				return exactStageHold(root, md, stage)
 			})
-		})
+		}))
 }
 
 func prepareOnlyLaunch(ctx context.Context, root string, a conversation.Action, origin *actionorigin.Origin, scope string, execution conversation.LaunchExecution, recovering bool, check func() (string, error)) (conversation.ActionResult, error) {
@@ -142,8 +142,8 @@ func prepareOnlyLaunch(ctx context.Context, root string, a conversation.Action, 
 }
 
 func closeJobOperation(workflow string) sharedOperation {
-	return sharedMutation("", "Close this exact "+workflow+" run without shipment. Its ordinary owner performs cleanup.",
-		properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
+	return runOperation(runRef, sharedMutation("", "Close this exact "+workflow+" run without shipment. Its ordinary owner performs cleanup.",
+		properties{}, nil,
 		func(q conversation.StageTarget) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(ctx context.Context, root string, q conversation.StageTarget, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 			return prepareOnlyLaunch(ctx, root, a, origin, "close", conversation.LaunchExecution{Kind: conversation.LaunchClose, Workflow: workflow}, recovering, func() (string, error) {
@@ -163,5 +163,5 @@ func closeJobOperation(workflow string) sharedOperation {
 				}
 				return "", session.RequireUnreserved(root, q.Project, q.Run)
 			})
-		})
+		}))
 }

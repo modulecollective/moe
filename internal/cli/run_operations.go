@@ -30,7 +30,7 @@ func findOperationReceipt(root string, bound trailers.Block) (receipt actionorig
 func sharedRunChange(description, kind, state string, canPartiallyCommit bool,
 	change func(string, runTargetRequest, trailers.Block) error,
 ) sharedOperation {
-	return sharedMutation("", description, properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
+	return runOperation(runRef, sharedMutation("", description, properties{}, nil,
 		func(q runTargetRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 		func(ctx context.Context, root string, q runTargetRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 			bound, err := origin.Bind(struct {
@@ -66,7 +66,7 @@ func sharedRunChange(description, kind, state string, canPartiallyCommit bool,
 				return conversation.ActionResult{}, err
 			}
 			return conversation.ActionResult{State: state, Reference: a.Target}, nil
-		})
+		}))
 }
 
 func closeRunOperation(workflow, subject string, cleanup closeCleanup) sharedOperation {
@@ -96,8 +96,8 @@ func reopenCaptureOperation(workflow string) sharedOperation {
 		})
 }
 
-var reopenSDLCOperation = sharedMutation("", "Open a parked sdlc run seeded from the exact terminal run's design. Inherits its workspace and backend binding.",
-	properties{"project": textProperty, "run": textProperty}, []string{"project", "run"},
+var reopenSDLCOperation = runOperation(runRef, sharedMutation("", "Open a parked sdlc run seeded from the exact terminal run's design. Inherits its workspace and backend binding.",
+	properties{}, nil,
 	func(q runTargetRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 	func(_ context.Context, root string, q runTargetRequest, _ conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 		bound, err := origin.Bind(struct {
@@ -153,7 +153,7 @@ var reopenSDLCOperation = sharedMutation("", "Open a parked sdlc run seeded from
 			return nil
 		})
 		return result, err
-	})
+	}))
 
 type parkedRunRequest struct {
 	Project string `json:"project"`
@@ -164,8 +164,8 @@ type parkedRunRequest struct {
 // openRunOperation is capture: a parked sdlc run with the exact slug
 // and the brief as its design seed. It starts nothing; docket_add puts
 // it in the machine's order.
-var openRunOperation = sharedMutation("open_run", "Open a parked sdlc run with the exact slug and the operator's brief as its design canvas, on an explicit request. Starts no stage; docket_add puts it in the machine's order.",
-	properties{"project": textProperty, "slug": textProperty, "brief": textProperty}, []string{"project", "slug", "brief"},
+var openRunOperation = runOperation(newRunRef, sharedMutation("open_run", "Open a parked sdlc run at the exact run address, with the operator's brief as its design canvas, on an explicit request. Starts no stage; docket_add puts it in the machine's order.",
+	properties{"brief": textProperty}, []string{"brief"},
 	func(q parkedRunRequest) (string, error) { return qualifiedTarget(q.Project, q.Slug) },
 	func(ctx context.Context, root string, q parkedRunRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 		if strings.TrimSpace(q.Brief) == "" {
@@ -195,11 +195,11 @@ var openRunOperation = sharedMutation("open_run", "Open a parked sdlc run with t
 			if err != nil {
 				return conversation.ActionResult{}, err
 			}
-			return conversation.ActionResult{}, refusal.Mark(fmt.Errorf("run slug already used; try %q", suggestion))
+			return conversation.ActionResult{}, refusal.Mark(fmt.Errorf("run %s already used; try %s", runAddress(q.Project, q.Slug), runAddress(q.Project, suggestion)))
 		}
 		_, err = runopen.OpenWithOrigin(root, q.Project, opts, origin)
 		return captureMutationResult(a.Target, "created", err)
-	})
+	}))
 
 // parkedRunOptions opens an sdlc run under the exact slug with brief as
 // its design seed: what every capture door writes.

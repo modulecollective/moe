@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -147,7 +148,7 @@ func TestRegisteredControlRefusalKeepsGeneration(t *testing.T) {
 			c, entered, _ := captureRecoveryCoordinator(t, root)
 			_, x, message := submitCaptureRecoveryTurn(t, c, entered)
 			a := conversation.Action{Kind: "control_finish", ID: "first", Target: "tele/work", MessageID: message,
-				Arguments: contextRequest(t, runTargetRequest{"tele", "work"})}
+				Arguments: json.RawMessage(`{"run":"tele/work"}`)}
 			first, err := c.Do(t.Context(), x.Generation, a)
 			if err != nil || first.State != "refused" || !strings.Contains(first.Detail, runcontrol.ErrHeld.Error()) {
 				t.Fatalf("finish: %+v %v", first, err)

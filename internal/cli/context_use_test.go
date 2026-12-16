@@ -63,7 +63,7 @@ func TestRegisteredContextUseReportsBackendRowsAndMisses(t *testing.T) {
 	head := gittest.HeadSHA(t, root)
 	read := testCatalogRead(root, "context_use")
 	result, err := read(t.Context(), contextRequest(t, contextUseRequest{Project: "tele", View: "by-backend"}))
-	report, ok := result.(contextUseReport)
+	report, ok := result.(contextUseView)
 	if err != nil || !ok || report.Backend == nil || len(report.Backend.Rows) != 2 || len(report.Sessions) != 0 {
 		t.Fatalf("backend report: %+v %v", result, err)
 	}

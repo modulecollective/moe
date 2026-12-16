@@ -37,8 +37,8 @@ type runMoveRequest struct {
 	Destination string `json:"destination"`
 }
 
-var runMoveOperation = sharedMutation("", "Move the exact run nobody has started to the named registered project, retaining its slug, inputs and history.",
-	properties{"project": textProperty, "run": textProperty, "destination": textProperty}, []string{"project", "run", "destination"},
+var runMoveOperation = runOperation(runRef, sharedMutation("", "Move the exact run nobody has started to the named registered project, retaining its slug, inputs and history.",
+	properties{"destination": textProperty}, []string{"destination"},
 	func(q runMoveRequest) (string, error) {
 		if !project.ValidID(q.Destination) {
 			return "", errors.New("exact destination project required")
@@ -46,7 +46,7 @@ var runMoveOperation = sharedMutation("", "Move the exact run nobody has started
 		return qualifiedTarget(q.Project, q.Run)
 	}, func(_ context.Context, root string, q runMoveRequest, _ conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 		return moveRun(root, q, origin, recovering)
-	})
+	}))
 
 // runRunMove re-homes <project>/<slug> under <to-project>/<slug>.
 func runRunMove(args []string, stdout, stderr io.Writer) int {
@@ -138,7 +138,7 @@ func moveRun(root string, q runMoveRequest, origin *actionorigin.Origin, recover
 		}
 		bound.Workflow = md.Workflow
 		if _, err := os.Lstat(filepath.Join(root, destRel)); err == nil {
-			return refusal.Mark(fmt.Errorf("%s already exists; close or rename it before moving %s here", destRel, q.Run))
+			return refusal.Mark(fmt.Errorf("%s already exists; close or rename it before moving %s here", dst, src))
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
