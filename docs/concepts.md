@@ -37,7 +37,9 @@ MoE has two repos in play:
 - `bureaucracy/` is your private operating journal: registered projects,
   runs and their stage documents, project twins, lore, hooks, and the
   per-project guidance agents read. MoE finds it by reading `$MOE_HOME`, or by
-  walking up from `$PWD` to a `bureaucracy.conf` marker.
+  walking up from `$PWD` to a `bureaucracy.conf` marker. `moe hook fire`
+  prefers the current checkout; see [Hooks And
+  Environments](reference.md#hooks-and-environments).
 
 The bureaucracy is the journal. Target projects are registered as submodules
 under it. MoE materializes a project before commands touch its source, so cold
@@ -87,17 +89,14 @@ MoE's memory improves through a few explicit channels:
   lore from a turn](reference.md#new-runs-and-lore-from-a-turn). [Chores,
   reviews and a red branch](workflows.md#chores-reviews-and-a-red-branch)
   covers prerequisites.
-- The Backlog holds every open run off the docket that nothing is running and
-  that asks you nothing: captured work nobody has started, and work that
-  stopped. It is derived, not stored; see [Backlog](workflows.md#backlog).
+- The [Backlog](workflows.md#backlog) holds captured work nobody has started
+  and work that stopped.
 - Ask about current work or request a run in the [MoE
   conversation](workflows.md#moe-conversation).
-- The digital twin records project intent, and it wins over the code until a
-  deliberate edit updates it; see [Twin](workflows.md#twin).
-- Lore stores portable facts that apply across projects. Every prompt carries
-  each entry's title and filename; the `applies-when` hint and the body stay
-  on disk. Agents edit `lore/` in place and a new entry records its run in
-  `discovered-in`; see [New runs and lore from a
+- The digital twin records project intent; see [Twin](workflows.md#twin) for
+  how it steers.
+- Lore stores portable facts that apply across projects. Agents edit `lore/`
+  in place under the rules in [New runs and lore from a
   turn](reference.md#new-runs-and-lore-from-a-turn). See [Knowledge
   topics](reference.md#knowledge-topics) for direct lore and knowledge commands.
 
@@ -114,7 +113,8 @@ markdown:
 - Open project intents supply standing direction and goals: each one's title,
   opening paragraph and canvas path. The intent workflow gets the full bodies.
 - The project's knowledge index, when one exists, is named by path and size.
-- Operator input — prose pushed at the run, or a question and your answer — is
+- Operator input — prose pushed at the run, a question and your answer, or
+  [comments on a canvas](workflows.md#comments-on-a-canvas) once sent — is
   delivered to that run's next stage prompt.
 - The lore catalog lists every entry by title, and the followups section
   names where to write new runs and what a prerequisite needs.

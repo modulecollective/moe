@@ -30,7 +30,9 @@ stages to ship its own changes.
 
 ## A Quick Taste
 
-Open a run for the change and write its brief:
+Open a run for the change and write its brief. `--seed` opens `$VISUAL` or
+`$EDITOR`, and `my-project` is the ID `moe project add` printed when you
+[registered the project](#install):
 
 ```sh
 moe sdlc new --seed my-project/add-batch-support
@@ -40,7 +42,7 @@ The brief becomes the design canvas, and MoE offers to start the design stage,
 where the agent turns your note into a plan you can review. When it ends, MoE
 asks what to do next. Type `!!` to have the run build, review and ship without
 you. Type `!` to run just the next stage and stop there for a look. The full
-set of answers is in [docs/workflows.md](docs/workflows.md#sdlc).
+set of answers is in [The chain prompt](docs/workflows.md#the-chain-prompt).
 
 ## Leaving It Running
 
@@ -59,10 +61,10 @@ moe docket add my-project/improve-import-errors
 
 Run `moe serve --dynamic` to arm the heartbeat. Every few minutes it checks the
 docket and can start the entry at its top, carrying the run through its stages
-from design, subject to the run's gates. Plain `moe serve` opens the web UI
-with the heartbeat unarmed. See [The docket](docs/workflows.md#docket) for
-order and holds, and [The heartbeat](docs/workflows.md#the-heartbeat) for
-timing and pause.
+from design, subject to the run's gates. Without `--dynamic` or
+`MOE_SERVE_DYNAMIC`, `moe serve` opens the web UI with the heartbeat unarmed.
+See [The docket](docs/workflows.md#docket) for order and holds, and [The
+heartbeat](docs/workflows.md#the-heartbeat) for timing and pause.
 
 That is where the economics turn. Shape a few runs during the day, put the
 ones you want done on the docket in the order you want them, and step away.
@@ -96,9 +98,9 @@ MoE is deliberately single-operator. There are no accounts, no sharing, and no
 multi-operator coordination surface — that is a recorded non-goal, not a
 feature that hasn't been built yet.
 
-The reason is what total capture buys. MoE saves *everything*: every
-conversation, every turn, every canvas, committed to a private journal. That
-total record is what makes work resumable, auditable, and reusable — and it is
+The reason is what capture buys. MoE commits the work as it goes: stage turns,
+canvases, agent transcripts and the MoE conversation, in a private journal.
+That record is what makes work resumable, auditable, and reusable — and it is
 only comfortable because the journal is yours alone. Do the same across a team
 and you inherit consent, privacy, and signal-to-noise problems that reshape the
 whole system: who reads whose transcripts, what gets redacted before capture,
@@ -111,9 +113,10 @@ relationship compound rather than to coordinate many.
 
 ## Install
 
-Requires Go 1.26+, Git, and at least one agent backend on your `PATH`:
-[Claude Code](https://claude.com/claude-code) for `claude`, or Codex for
-`codex`.
+Requires Go 1.26+, Git, and at least one agent backend on your `PATH` and
+signed in: [Claude Code](https://claude.com/claude-code) for `claude`, or Codex
+for `codex`. GitHub pull requests and CI checks also need an authenticated
+[`gh`](https://cli.github.com/); see [Ship Route](docs/reference.md#ship-route).
 
 ```sh
 go install github.com/modulecollective/moe/cmd/moe@latest
@@ -128,12 +131,18 @@ moe init
 moe project add <repo-url>
 ```
 
-`moe serve` opens the web UI. Start on the Board for runs, the Backlog, the
-docket and the controls to steer work. Open a project hub to see its registered
-chores. MoE uses `claude` unless you choose otherwise. With only Codex
-installed, run `moe agent codex` once after `moe init`. The [model
-stylesheet](docs/reference.md#model-stylesheet) covers choosing a backend and
-model, and `moe help` lists every command.
+`moe init` offers to make the first commit, and `moe project add` prints the
+project ID that run names start with. The journal stays local until it has a
+remote to publish to; [Publishing the
+journal](docs/reference.md#publishing-the-journal) covers `--remote` and the
+first `moe sync`.
+
+`moe serve` prints the address of the web UI; open it. Start on the Board for
+runs, the Backlog, the docket and the controls to steer work. Open a project hub
+to see its registered chores. MoE uses `claude` unless you choose otherwise.
+With only Codex installed, run `moe agent codex` once after `moe init`. The
+[model stylesheet](docs/reference.md#model-stylesheet) covers choosing a backend
+and model, and `moe help` lists every command.
 
 ## The Workflows
 

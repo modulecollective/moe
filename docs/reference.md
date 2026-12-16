@@ -21,18 +21,24 @@ controls, exit codes, and consequences of choosing to bypass it.
   only the Backlog, `--all` adds completed runs. An unregistered `--project` is
   an error; an unknown workflow lists nothing.
 - `moe run move <project>/<slug> <to-project>` moves a run nobody has started
-  to another registered project under the same slug.
-- `moe run state --project <id>` reads paged board JSON. Use `--offset`
-  and `--limit` to page through the rows.
-- `moe run context --project <id> --area source --path README.md` reads a file
-  or directory by its path relative to the project's source root.
-- `moe run journal --project <id> --run <slug>` reads original journal commit
-  messages. Pass the returned cursor as `--before` to read older entries.
+  to another registered project under the same slug. See
+  [Backlog](workflows.md#backlog) for what it refuses.
+- `moe run state [--project <id>]` reads paged board JSON across every project,
+  or one. Use `--offset` and `--limit` to page through the rows.
+- `moe run context --project <id> [--area bureaucracy|source] [--path <p>]`
+  reads a file or directory relative to the project's bureaucracy directory,
+  the default, or with `--area source` its source root. `--offset` and
+  `--limit` count UTF-8 bytes in a file and entries in a directory.
+- `moe run journal [--project <id> [--run <slug>]]` reads original journal
+  commit messages: all of them, one project's, or one run's. Pass the returned
+  cursor as `--before` to read older entries.
 - `moe run review --project <id> --run <slug>` reads, as JSON, where a run's
   diffs live in Git: its source tree's, what build ended with, each diff a
   code comment was made on and what its merge shipped, each as base and head
   commits with their refs, Diff page and files. See
-  [Comments on the run's diff](workflows.md#comments-on-the-runs-diff).
+  [Comments on the run's diff](workflows.md#comments-on-the-runs-diff). These
+  read verbs keep separate `--project` and `--run` flags; the [MoE
+  conversation](workflows.md#moe-conversation)'s tools take one `run`.
 - `moe run diagnose <project>/<run>` reports the evidence for a run's current
   state. See [Cleanup And Recovery](#cleanup-and-recovery).
 - `moe run advance <project>/<run> <stage>` marks the current, authored SDLC
@@ -80,7 +86,8 @@ controls, exit codes, and consequences of choosing to bypass it.
   holds it. `--at code:<path>[:<start>[-<end>]]` comments on the run's file in
   its [committed diff](workflows.md#comments-on-the-runs-diff), and `base:` on
   the base file; without lines it is the whole file. `moe input send
-  <project>/<run>` sends every held comment on the run in one act.
+  <project>/<run>` sends every held comment on the run in one act; [Comments on
+  a canvas](workflows.md#comments-on-a-canvas) says when else they are sent.
 - `moe archive` searches and reads [original MoE
   exchanges](#original-moe-exchanges) from the current bureaucracy snapshot.
 - `moe usage [--project <id>] [--since <dur>]` sums the token usage recorded in
@@ -97,7 +104,7 @@ controls, exit codes, and consequences of choosing to bypass it.
   have transcripts for the stage.
 
 Both `cat` and `log` require a stage for `sdlc`. For `intent` and historical
-`chat` records, the stage defaults to the workflow's document. Use
+`chat` runs, the stage defaults to the workflow's document. Use
 `<project>/@latest` with either verb to select the run with the most recent
 journal activity in that project and workflow.
 
@@ -105,6 +112,8 @@ journal activity in that project and workflow.
 
 - `moe init [--remote <url>] [dir]` creates a bureaucracy in the explicit
   directory, otherwise `$MOE_HOME` if set, otherwise the current directory.
+  See [Publishing The Journal](#publishing-the-journal) for its first commit
+  and `--remote`.
 - `moe project add <repo-url>` registers a target project with `merge` as its
   ship route. Supply a Git remote URL (including SCP-style SSH) or an absolute
   local repository path.
@@ -117,18 +126,19 @@ journal activity in that project and workflow.
   machine may start, worked strictly from the top. `moe docket ride` walks it
   once and rides the pick, the heartbeat's step by hand.
 - `moe project remove <id>` unregisters a project when no named workspaces
-  remain.
+  remain and its `runs/` directory is empty.
 - `moe lore` and `moe knowledge` each offer `list`, `search`, `read`, `add` and
   `edit`. Lore also offers `rm`. See [Knowledge topics](#knowledge-topics) for
   both command groups.
 - `moe sync` pulls bureaucracy history, updates project pointers, reconciles
-  pushed runs, then pushes. Sync and stage opens require a readable index
-  without conflicts before and after pulling. Git can update the branch
-  successfully and then conflict while restoring a draft. Use `git status`
-  and `git stash list`, resolve and mark the affected paths, then retry. A
-  headless stage open aborts a rebase paused by its own failed pull and
-  reports the conflict. Interactive opens and sync leave paused rebases for
-  manual recovery.
+  pushed runs, then pushes; see [Publishing The
+  Journal](#publishing-the-journal) for a branch with no upstream. Sync and
+  stage opens require a readable index without conflicts before and after
+  pulling. Git can update the branch successfully and then conflict while
+  restoring a draft. Use `git status` and `git stash list`, resolve and mark
+  the affected paths, then retry. A headless stage open aborts a rebase paused
+  by its own failed pull and reports the conflict. Interactive opens and sync
+  leave paused rebases for manual recovery.
 - `moe <workflow> close <project>/<run>` closes a run; for `sdlc` it abandons
   the run instead of shipping it through `sdlc push`.
 
@@ -138,7 +148,8 @@ journal activity in that project and workflow.
   drives designed code work. `moe sdlc new --seed --park` captures work as a
   parked run, and `moe sdlc edit` rewrites its brief until someone starts on
   it; see [Backlog](workflows.md#backlog).
-- `moe chat cat|log` reads historical project chats. See [After An
+- `moe chat close|cat|log` closes an in-progress historical project chat, or
+  reads one's canvas or transcript. See [After An
   Upgrade](#after-an-upgrade) for the retired verbs.
 - `moe intent new|edit|close|reopen|runs|list|cat|log` manages intents:
   standing direction and goals. `runs` lists the work linked to one, and
@@ -211,7 +222,10 @@ and a red branch](workflows.md#chores-reviews-and-a-red-branch) has the rules.
 ### Ship Route
 
 `moe project ship <id>` displays the project's current ship route. Add a final
-value to change how a finished run lands in the project.
+value to change how a finished run lands in the project. MoE reaches GitHub
+through the `gh` CLI, which must be installed and authenticated for the `pr`
+route and for PR polling, automatic merges, CI repair and default-branch CI
+checks.
 
 - `pr` — push `moe/<run>`, open or update a PR, mark the run `pushed`, and
   keep the sandbox until the PR settles. `moe sync` or the heartbeat records
@@ -272,6 +286,20 @@ outcomes stay in the journal and the web board. Reports need a terminal on
 stdout with `REX_SESSION` and `REX_BLOCK` set, outside tmux and screen.
 Children serve hosts on a local PTY and conversation agents never report.
 
+## Publishing The Journal
+
+The bureaucracy is an ordinary Git repository, and its journal leaves the
+machine only through a remote. On a terminal `moe init` offers to commit the
+scaffold; elsewhere, or if you decline, it leaves the scaffold staged for you
+to commit. `--remote <url>` sets `origin`; for an existing bureaucracy, `git
+remote add origin <url>` does the same.
+
+With an origin and no upstream, the first successful `moe sync` pushes with
+`-u` and sets tracking. Until the branch has an upstream, sync skips its pull
+and serve skips automatic journal pushes, armed or unarmed, so commits stay on
+local main. Publishing the journal never ships a project's code; a finished
+run lands by its [ship route](#ship-route).
+
 ## The Server (moe serve)
 
 `moe serve [--addr <host[:port]>] [--port <n>] [--dynamic]` runs the moe server:
@@ -291,10 +319,11 @@ agent default and the docket-rides switch on `/serve`, the ship route on each
 project hub. Pages update while visible over one change-signal stream at
 `/events`, re-reading their own content when the board or chat moves. A
 visible page also refreshes when its stream recovers from a connection error.
-A region you are typing or selecting in waits until you leave it. With
-JavaScript disabled, reload to refresh and submit ordinary forms as page
-requests. Sending chat messages and dragging Board docket entries to reorder
-them require JavaScript.
+A region you are typing or selecting in waits until you leave it. A copy
+button sits beside a run page's `project/slug` heading and on every rendered
+code block except diagrams. With JavaScript disabled, reload to refresh and
+submit ordinary forms as page requests. Sending chat messages, the copy buttons
+and dragging Board docket entries to reorder them require JavaScript.
 
 Ordinary capture and control forms commit to the journal. See [MoE
 Conversation](workflows.md#moe-conversation) for what you can ask MoE to do.
@@ -302,11 +331,12 @@ Whoever can reach the listener can steer the machine, so the listener's reach
 is the authorization boundary.
 
 Separately from all that, and armed or not, serve drains the bureaucracy's local
-main to origin every couple of seconds; this does not ship a project's code
-branch. Journal verbs commit and return; the push is serve's. With no serve
-running, commits sit on local main until `moe sync` or the next serve start
-takes them — `git status` in the bureaucracy says how many are waiting, and
-serve's log carries any push failure.
+main to its upstream every couple of seconds; with no upstream it skips, as
+[Publishing The Journal](#publishing-the-journal) says. Journal verbs commit and
+return; the push is serve's. With no serve running, commits sit on local main
+until `moe sync` or the next serve start takes them — `git status` in the
+bureaucracy says how many are waiting, and serve's log carries any push
+failure.
 
 `--dynamic` (or a non-empty `MOE_SERVE_DYNAMIC`) starts the resident
 heartbeat. See [The heartbeat](workflows.md#the-heartbeat) for what each tick
@@ -593,9 +623,10 @@ moe completion fish | source
 
 Completion covers verbs and subcommands (`moe sd⇥` → `sdlc`, `moe sdlc ⇥` →
 `design build review …`) and the `<project>/<run>` slug for run-taking verbs
-(`moe sdlc build ⇥`), plus intent slugs and named workspaces. The script itself never changes as commands are added — all the
-logic lives in `moe` and is best-effort, so completion stays silent outside a
-bureaucracy rather than erroring.
+(`moe sdlc build ⇥`), plus intent slugs and named workspaces. The script itself
+never changes as commands are added — all the logic lives in `moe` and is
+best-effort, so completion stays silent outside a bureaucracy rather than
+erroring.
 
 ## Hooks And Environments
 
@@ -631,12 +662,16 @@ bureaucracy:
   deadline, and a failure leaves the directory in place, reported by path.
 
 Use `moe hook fire <project> dev-env|dev-env-teardown|pre-push` to exercise one
-event in a transient sandbox without creating a run. Each clone lives at
+event in a transient sandbox without creating a run. Other commands use
+`$MOE_HOME` when it is set; `hook fire` first walks up from the current
+directory, so the hooks in the checkout you are editing, such as a stage's
+session worktree, are the ones that run. It falls back to `$MOE_HOME` and says
+when it ignored a different one. Each clone lives at
 `.moe/hook-fire/<project>/hook-fire-<unique>/sandbox`. Subsequent fires clean
 only wrappers marked complete after successful dispatch. Failed/interrupted
 fires and legacy scratch under `.moe/clones/` are retained for manual
-inspection; this cleanup never touches run clones. Firing `dev-env` alone leaves
-its resources running: completion permits scratch disposal and is not a
+inspection; this cleanup never touches run clones. Firing `dev-env` alone
+leaves its resources running: completion permits scratch disposal and is not a
 teardown receipt.
 
 MoE publishes the reusable dev-env cache only after every setup script succeeds.
@@ -855,8 +890,9 @@ to ciphertext or other inputs are not cache invalidators; use `moe workspace
 refresh` for a named workspace, or reopen with a fresh per-run tree. If a
 framework insists on reading a `.env` off disk, redirect the same `age -d`
 output to `"$MOE_SANDBOX/.env"` instead — but only when the target repo already
-gitignores that file, since `pre-push` refuses to ship with any untracked file
-present.
+gitignores that file. Push refuses a clone with uncommitted changes, untracked
+files included, and lists their paths. It passes over only the empty,
+read-only mount targets a Claude sandbox leaves behind, never a secrets file.
 
 ## Session Checkout
 

@@ -1,9 +1,9 @@
 # Workflows
 
-A workflow is a small ladder of stages; a run is one pass through that
-ladder. This page is how to drive each one. For what runs, canvases, and
-sandboxes are, see [concepts.md](concepts.md); for the command catalog and
-environment reference, see [reference.md](reference.md).
+This page is how to drive each workflow. For what workflows, runs, canvases,
+and sandboxes are, see [concepts.md](concepts.md#runs-stages-and-canvases); for
+the command catalog and environment reference, see
+[reference.md](reference.md).
 
 ## SDLC
 
@@ -85,47 +85,51 @@ still has more work behind it; reopen inherits the prior run's agent and
 workspace, with `--workspace`/`--no-workspace` and `--agent`/`--no-agent` to
 override or clear either.
 
-A few tail flags shape how `new` opens the run. `--seed` pops `$EDITOR` on a
-stub and opens the run with your edited body as its brief, the design canvas;
-an unchanged stub opens nothing. `--park` opens the run and stops, printing
-the next-stage hint instead of prompting to run the first stage.
-`--seed --park` is capture: a run with a brief and nothing started, which is
-what the [Backlog](#backlog) holds. Opposite `--park` sits `--ship` (= `!!`),
-which opens the run and cascades every stage headless through push, then
-ships — fire-and-forget. All ride the shared `new` facade, so every
-workflow's `new` takes these too (a cascade tail needs the workflow to have a
-cascade dispatcher, which it refuses to mint a run without).
+A few tail flags shape how `moe sdlc new` opens the run. `--seed` opens
+`$VISUAL` or `$EDITOR` on a stub and opens the run with your edited body as its
+brief, the design canvas; an unchanged stub opens nothing. `--park` opens the
+run and stops, printing the next-stage hint instead of prompting to run the
+first stage. `--seed --park` is capture: a run with a brief and nothing
+started, which is what the [Backlog](#backlog) holds. Opposite `--park` sits
+`--ship` (= `!!`), which opens the run and cascades every stage headless
+through push, then ships — fire-and-forget. `moe sdlc reopen` and `moe chore
+open` also take `--park` or `--ship` with the same meaning; `--seed` belongs to
+`moe sdlc new` alone. An intent has its own capture: `moe intent new` always
+opens the editor and takes none of these flags (see [Intents](#intents)).
 
-`moe sdlc edit <project>/<slug>` rewrites a parked run's brief in `$EDITOR`
-while nobody has started on it: design has not advanced and no session holds
-the run. The edit is an operator commit, not a design turn, so the run stays
-in the Backlog. Past that point, steer the run with a note instead. These tails reach past `new`: `moe chore open` and `moe
-sdlc reopen` — the other creators that end at the chain prompt — take `--park`
-and `--ship` with the same meaning.
+`moe sdlc edit <project>/<slug>` rewrites a parked run's brief; see
+[Backlog](#backlog).
 
-### Cascades: the bang vocabulary
+### The chain prompt
 
-At the end of a stage, MoE prints a chain prompt. More bangs go further.
-Every cascade is headless — the axis is *how far*, not *how*:
+When a stage ends at a terminal, MoE prints the canvas it is asking about and
+then a chain prompt for the next step. Review source changes with ordinary
+tools — `git diff`, an editor, a pager. A headless or `--park` stage prints
+the next command instead. Case does not matter, and anything the prompt does
+not recognise declines.
 
-- `!` runs exactly the next stage headlessly and then parks at the next gate.
-- `!<stage>` runs headlessly up to that named gate, without shipping.
-- `!!` runs every remaining stage headlessly and ships **this run** (or
-  auto-closes, for workflows without a push gate), then stops.
+After design or build, the prompt asks `run now? [Y/n/x/a/b/!]`:
 
-The cascade mode flags on `design`/`build`/`review` mirror the chain prompt's
-bang vocabulary at the CLI: `--once` (= `!`) dispatches one stage headless and
-parks at the next gate; `--to=<stage>` (= `!<stage>`) walks headless to a named
-gate; `--ship` (= `!!`) cascades headless through push and ships this run. The
-three cascade flags are mutually exclusive; `--agent` combines with them by
-switching the run's persisted agent before the cascade walks the stages, so
-every cascaded stage runs on the switched agent.
+- `Y`, the default, runs the next stage in this terminal.
+- `n` declines and leaves the run where it is.
+- `a` declines but records the finished stage as advanced, so a later pickup
+  starts at the next stage; nothing launches now.
+- `b` goes back: after design it reopens design, and later it asks which stage
+  already run to reopen.
+- `x` scuttles the run: it closes it the way `moe sdlc close` does.
+- `!`, `!<stage>` and `!!` cascade headless; see
+  [Cascades](#cascades-the-bang-vocabulary).
 
-The bangs and the flags also work on a pushed run, to follow up on its open PR:
-`moe sdlc review --ship <project>/<run>` reviews what sits in the clone and
-ships it, and `moe sdlc build --ship` is the whole walk. That ship goes only to
-the run's recorded PR, whatever the project's ship route: it refuses a closed,
-merged or moved PR and never opens a replacement.
+After review passes, the push prompt asks `[N/x/m/p/b]`. `N`, the default,
+declines, so a reflex Enter never ships. `m` ships by fast-forward merge and
+`p` by PR, whatever the project's [ship route](#ship-route-and-merges). `!!`
+ships through the cascade; the line under the menu labels it with the route it
+will take, or for a pushed run the recorded PR it will update. `x` and `b` work
+as above.
+
+After review blocks, the prompt asks `kick back to fix? [Y/n/d/x]`. `Y`, the
+default, reopens build with the blocking canvas, `d` kicks back to design, `n`
+parks, and `x` scuttles the run. After the fix, MoE offers review again.
 
 **Leaving a prompt.** At every chain prompt, Ctrl-C and Ctrl-D both decline,
 whatever the default is — a `[Y/n]` gate does not run the next stage, kick
@@ -133,16 +137,41 @@ back, or close the run just because you walked away from it. Both keys decline
 at `moe init`'s "commit now?" prompt too, leaving the scaffold staged. Text
 typed before the Ctrl-D still counts as the answer.
 
-**Reading the work.** Each chain prompt prints the canvas it is asking about
-above its menu. Review source changes with ordinary tools — `git diff`, an
-editor, a pager.
+### Cascades: the bang vocabulary
 
-**Blocked gates.** When a `review` session closes blocked, the interactive
-chain prompt offers `[Y/n/d/x]`. `Y` (default) reopens `build` with the
-blocking canvas, `d` kicks back to `design`, `n` parks, and `x` scuttles the
-run. After the fix, MoE re-offers the gate that blocked. `!` and `!<stage>`
-stop at the blocked gate and fall through to that prompt, or print a
-`kick back to fix` nudge when headless.
+At the end of a stage, MoE prints a chain prompt. More bangs go further.
+Every cascade is headless — the axis is *how far*, not *how*:
+
+- `!` runs exactly the next stage headlessly and then parks at the next gate.
+- `!<stage>` runs the stages before the named one headlessly and stops at its
+  gate, **before** running it, without shipping.
+- `!!` runs every remaining stage headlessly and ships **this run** (or
+  auto-closes, for workflows without a push gate), then stops.
+
+The cascade mode flags on `design`/`build`/`review` mirror the chain prompt's
+bang vocabulary at the CLI: `--once` (= `!`) dispatches one stage headless and
+parks at the next gate; `--to=<stage>` (= `!<stage>`) walks headless and stops
+before the named stage; `--ship` (= `!!`) cascades headless through push and
+ships this run. The three cascade flags are mutually exclusive; `--agent`
+combines with them by switching the run's persisted agent before the cascade
+walks the stages, so every cascaded stage runs on the switched agent.
+[Precedence](reference.md#model-stylesheet) says which agent choice wins.
+
+Each headless stage turn has 12 hours of wall-clock time. A turn that reaches
+the cap is stopped, its commit carries an `MoE-Timed-Out` trailer, and the
+stage fails. The cap is separate from [quota
+waits](reference.md#subscription-quota-cooldown), which happen before a turn
+starts, and from the one-minute limits on headless Git operations.
+
+The bangs and the flags also work on a pushed run, to follow up on its open PR:
+`moe sdlc review --ship <project>/<run>` reviews what sits in the clone and
+ships it, and `moe sdlc build --ship` is the whole walk. That ship goes only to
+the run's recorded PR, whatever the project's ship route: it refuses a closed,
+merged or moved PR and never opens a replacement.
+
+**Blocked gates.** `!` and `!<stage>` stop at a blocked review gate and fall
+through to the [kickback prompt](#the-chain-prompt), or print a `kick back to
+fix` nudge when headless.
 
 Headless ship cascades (`!!` and serve's ship) kick back to `build` with the
 blocking canvas, re-dispatch review, and repeat until review passes, the
@@ -404,12 +433,19 @@ the run's first-stage canvas (an sdlc run's brief) after the stage, and search
 matches it. Running a stage, asking you a question or putting the run on the
 docket takes it out.
 
-`moe sdlc edit` rewrites the brief in `$EDITOR`, and the web run page's
-**Edit** opens the same writer, while the run is unstarted. To sharpen a
-brief with an agent, run `moe sdlc design`: that is the design stage itself.
-`moe run move` moves an unstarted run between projects under the same slug;
-it refuses once the run has a design turn, a session or a working tree.
-Preserve or commit local files under the run directory before moving it.
+`moe sdlc edit` rewrites the brief in `$VISUAL` or `$EDITOR`, and the web run
+page's **Edit** opens the same writer, while design is still pending and no
+session holds the run. The edit is an operator commit, not a design turn, so
+the run stays in the Backlog, and it leaves any docket entry where it is. Past
+that point, steer the run with [input](#prose-both-directions) instead. To
+sharpen a brief with an agent, run `moe sdlc design`: that is the design stage
+itself.
+
+`moe run move` is stricter. It moves an unstarted sdlc run between projects
+under the same slug only when the run is off the docket, so take it off with
+`moe docket rm` first. It refuses once the run has a design turn, a session or
+a working tree. Preserve or commit local files under the run directory before
+moving it.
 
 Followups an agent files become parked runs in the Backlog, and a red default
 branch files its own fix run. See [Feedback
@@ -436,13 +472,13 @@ moe intent reopen <project>/<slug>                          # undo a close; link
 
 Intents are just runs in a single-stage `intent` workflow, and capture stays
 cheap — `intent new` launches no agent. A project hub's `New intent` action
-reaches the same capture seam from a phone or browser: it writes the intent
-and returns without starting an agent. `intent edit --chat` opens an
-interactive session on the intent's own document, with no project-source
-clone; `--agent <name>` runs that one session on another backend without
-changing any stored setting. The agent is a scribe there. It types what the conversation converges on
-and asks the question that tightens the bet; it never originates direction. The
-canvas body is freeform markdown: no fields, no priority, no until-date.
+reaches the same capture seam from a phone or browser: it writes the intent and
+returns without starting an agent. `intent edit --chat` opens an interactive
+session on the intent's own document, with no project-source clone; `--agent
+<name>` runs that one session on another backend without changing any stored
+setting. The agent is a scribe there. It types what the conversation converges
+on and asks the question that tightens the bet; it never originates direction.
+The canvas body is freeform markdown: no fields, no priority, no until-date.
 Parked = open.
 
 Where intents reach the robots:
@@ -685,12 +721,14 @@ accepted:
   The day covers the merge that took the project's last entry off the docket
   before its CI ran. When the head commit has a failed workflow, it files one
   parked fix run whose brief names the head and each failure, and places it
-  first on the docket, so the project's other entries wait behind it while
-  other projects carry on. Nothing more is filed for the same head, a second
-  failing workflow or a restart, or while a fix with that slug is open or
-  parked. If the branch turns green before anything starts on the fix, the
-  entry is dropped and the run closed. Any
-  other project is not read.
+  first on the docket. Only the head starts, so every later entry, in any
+  project, waits behind the fix; [The walk](#the-walk) says why. That order
+  governs automatic rides and CI repairs only: PR polling, automatic merges of
+  green docketed PRs and work you start yourself keep their own conditions.
+  Nothing more is filed for the same head, a second failing workflow or a
+  restart, or while a fix with that slug is open or parked. If the branch turns
+  green while the fix is still on the docket and nothing has started on it,
+  the entry is dropped and the run closed. Any other project is not read.
 
 An empty docket can acquire work when a mechanical chore comes due or the
 heartbeat finds a red default branch in a recently merged project. With
@@ -775,9 +813,13 @@ A canvas page takes comments on its passages. Select text, or hover or focus
 a block and press `c`, and the comment box opens beside it: in the right rail
 on a wide window, under the block on a narrow one. `Ctrl`/`⌘`+`Enter` saves.
 A saved comment is held: no agent sees it, and it does not release a gate
-park, until **Send to agent** sends every held comment on the run in one act.
-Until then you can edit or withdraw it. An unsaved draft stays in the browser
-across reloads. The CLI does the same:
+park, until it is sent. Held comments reach an agent in one of two ways.
+**Send to agent**, or `moe input send`, sends every held comment on the run in
+one act. And a stage turn that ends cleanly while input no turn has received
+is waiting, held comments included, releases what is held and enters that
+same stage again, so the run does not move on past them. Until a comment is
+sent you can edit or withdraw it. An unsaved draft stays in the browser across
+reloads. The CLI does the same:
 
 ```
 moe input add moe/change-auth-defaults --at design:42-45 "Why hourly?"
@@ -816,9 +858,7 @@ as referring to changed text.
 
 Input sent while an interactive stage session is open reaches that session
 without anyone typing in the terminal: Claude Code is woken by a stop hook,
-Codex is given a new turn or steered into the running one. A stage does not
-move on while input no turn has received is waiting, held comments included:
-it releases what is held and enters the same stage again. The run page lists
+Codex is given a new turn or steered into the running one. The run page lists
 each comment by its address, linked to the passage.
 
 ### Comments on the run's diff
@@ -866,24 +906,24 @@ the comment is sent.
 
 A run's commits live in its source tree until they ship, so MoE keeps them in
 the project's canonical repository, `projects/<p>/src`, under
-`refs/moe/review/<run>/`: one ref per head a code comment was made on, and,
-when the run is pushed and again when the tree is released (a merge, a
-reconciled PR, a close, a rebind or a reap), `final`, the branch tip, and
-`base`, its merge base. A comment whose pin fails is saved all the same, with a
-warning. The refs stay on this box: nothing pushes them, and a fresh checkout
-of the bureaucracy has none. Once the tree is gone, Build's Diff tab can show
-`base..final` or an individual comment's pinned comparison, read-only. A merged run's push page carries a Diff tab of its
-own, linked from the Push card, of what the merge shipped, worked out from the
-merged commit and the two pins by comparing trees, so a squash, a rebase and a
-merge commit all show the run's own change; when the merged result was altered
-while merging, the tab shows the merge's last commit and says so. Until the
-pointer bump brings the merge into the canonical repository, the tab says that,
-and links the PR when there is one. The push tab lists no code comments: they
-are build's review, and build's tab keeps them. A run that shipped before MoE
-kept a run's diff says the diff is not available on both tabs, and build's
-still lists its comments. `moe run review --project <p> --run <r>` (the
-`read_review` operation, for an MCP client) prints each of these diffs as a
-pair of commits in a named repository, with its refs, page and files.
+`refs/moe/review/<run>/`: one ref per head a code comment was made on, and, when
+the run is pushed and again when the tree is released (a merge, a reconciled PR,
+a close, a rebind or a reap), `final`, the branch tip, and `base`, its merge
+base. A comment whose pin fails is saved all the same, with a warning. The refs
+stay on this box: nothing pushes them, and a fresh checkout of the bureaucracy
+has none. Once the tree is gone, Build's Diff tab can show `base..final` or an
+individual comment's pinned comparison, read-only. A merged run's push page
+carries a Diff tab of its own, linked from the Push card, of what the merge
+shipped, worked out from the merged commit and the two pins by comparing trees,
+so a squash, a rebase and a merge commit all show the run's own change; when the
+merged result was altered while merging, the tab shows the merge's last commit
+and says so. Until the pointer bump brings the merge into the canonical
+repository, the tab says that, and links the PR when there is one. The push tab
+lists no code comments: they are build's review, and build's tab keeps them. A
+run that shipped before MoE kept a run's diff says the diff is not available on
+both tabs, and build's still lists its comments. `moe run review --project <p>
+--run <r>` (the `read_review` operation, for an MCP client) prints each of these
+diffs as a pair of commits in a named repository, with its refs, page and files.
 
 ### The heartbeat
 

@@ -84,9 +84,13 @@ reasoning from memory. Named workspaces cover the case where build cache or a
 warm dev server needs to outlive a run.
 
 Self-verification came as the sdlc ladder: design → code → review → test →
-push. `review` is a senior-engineer pass with bounded latitude to fix in place;
-`test` exercises the change; `push` is fast-forward-only behind the project's
-own hook scripts. Nothing merges that didn't walk all five.
+push. `review` was a senior-engineer pass with bounded latitude to fix in
+place; `test` exercised the change; `push` was fast-forward-only behind the
+project's own hook scripts. Nothing merged that hadn't walked all five. In
+August review moved after test to become the last gate (`94af0e5`), and in
+November code and test became one build stage; [The
+Un-Changelist](un-changelist.md#trust-did-not-come-from-adding-another-judge)
+says why.
 
 And then the lever that made the whole thing pay: the bang. At the end of every
 stage MoE prints a chain prompt, and what you type there decides how far the run
@@ -94,11 +98,11 @@ travels without you. `!` runs the next stage and parks. `!<stage>` runs to a
 named gate. `!!` ships this run. The former three-bang rung shipped it and rode
 on into the next chained run. Stage flags mirrored that vocabulary.
 
-That is where the economics turned. Shape a few runs during the day, chain them
-into a sequence, invoke the three-bang rung once on your way out. The chain
-codes, reviews, tests, and ships overnight on capacity a flat-rate subscription
-already pays for, and each run is still gated, journaled, and revertible in the
-morning.
+That is where the economics turned. You shaped a few runs during the day,
+chained them into a sequence and invoked the three-bang rung once on your way
+out. The chain coded, reviewed, tested, and shipped overnight on capacity a
+flat-rate subscription already paid for, and each run was still gated,
+journaled, and revertible in the morning.
 
 Which brings you to step 2's bottleneck, exactly as advertised: reviewing the
 output, and — the part the table doesn't say out loud — deciding what should
@@ -320,8 +324,11 @@ outside a terminal:
   quiet says so with a journaled pause, which in November expired after 24 hours
   (`9beb54d`, `f548428`). Today's pause holds until it is lifted; see [the
   heartbeat](workflows.md#the-heartbeat).
-- **Filings land at once.** Every successful turn harvests its followups, lore
-  and twin notes as it ends, with no review screen in between (`a4cef47`).
+- **Filings landed at once.** Every successful turn harvested its followups,
+  lore and twin notes as it ended, with no review screen in between
+  (`a4cef47`). In December agents began writing those filings directly and
+  the harvest went (`2f303a1`); see [The
+  Un-Changelist](un-changelist.md#trust-did-not-come-from-adding-another-judge).
 
 ## What we're still finding out
 
