@@ -157,10 +157,8 @@
 .diff-find-results { padding: 0; list-style: none; max-height: 30vh; overflow: auto; }
 .diff-find-results a { overflow-wrap: anywhere; }
 .diff-find-results [aria-selected="true"] { background: var(--hover); }
-.diff-back { display: inline-block; margin-bottom: .5rem; }
+.diff-reader-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .3rem; margin-bottom: .5rem; }
 .diff-reader .base-row { grid-template-columns: 3.2rem minmax(0, 1fr) auto; }
 .base-clipped { padding-inline: .5rem; }
 .diff-window-nav { padding: .3rem .7rem; }
 .diff-status + .diff-dirty { margin-top: .1rem; }
-
-.diff-reader .diff-file-head { flex-wrap: wrap; }

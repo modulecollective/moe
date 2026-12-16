@@ -476,9 +476,9 @@ func (at *At) basePassage(ctx context.Context, dir string, f rundiff.BaseFile, a
 		return refusal.Mark(fmt.Errorf("%w: invalid line range for %q", ErrBadAnchor, f.Path))
 	}
 	excerptStart := max(1, a.Start-rundiff.ContextLines)
-	var h rundiff.Hunk
+	var rows []rundiff.Row
 	var quote strings.Builder
-	last, bytesLeft, nonblank := 0, maxHunkBytes, false
+	last, nonblank := 0, false
 	note, err := rundiff.ScanBase(ctx, dir, f, func(line rundiff.BaseLine) bool {
 		last = line.Number
 		if line.Number >= a.Start && line.Number <= a.End {
@@ -496,10 +496,8 @@ func (at *At) basePassage(ctx context.Context, dir string, f rundiff.BaseFile, a
 				quote.WriteString(clip(text, maxQuote-quote.Len()))
 			}
 		}
-		if line.Number >= excerptStart && len(h.Rows) < maxHunkRows && bytesLeft > 0 {
-			text := clip(line.Text, bytesLeft)
-			h.Rows = append(h.Rows, rundiff.Row{Kind: rundiff.Context, Old: line.Number, Text: text})
-			bytesLeft -= len(text)
+		if line.Number >= excerptStart && len(rows) < maxHunkRows {
+			rows = append(rows, rundiff.Row{Kind: rundiff.Context, Old: line.Number, Text: line.Text})
 		}
 		return line.Number < a.End || line.Number-a.End < rundiff.ContextLines
 	})
@@ -516,36 +514,14 @@ func (at *At) basePassage(ctx context.Context, dir string, f rundiff.BaseFile, a
 	if q := strings.TrimSpace(at.Quote); q != "" {
 		a.Quote = clip(q, maxQuote)
 	}
-	h.OldStart, h.OldCount = excerptStart, len(h.Rows)
-	a.Hunk = storedHunk(&h)
-
-	// Changed text keeps its ordinary patch context when both sides
-	// fit. The bounded neutral excerpt remains for other base files.
+	var changed *rundiff.File
 	if a.Base != a.Head {
-		if d, err := rundiff.ReadBetween(dir, a.Base, a.Head); err == nil {
-			if changed := d.FileOn(f.Path, rundiff.Base); changed != nil && changed.Lines() {
-				old, oldErr := rundiff.BlobBytes(dir, f.Blob, rundiff.BaseWindowBytes)
-				var next []byte
-				var nextErr error
-				if changed.NewBlob != "" {
-					next, nextErr = rundiff.BlobBytes(dir, changed.NewBlob, rundiff.BaseWindowBytes)
-				}
-				if oldErr == nil && nextErr == nil {
-					if patch := rundiff.Excerpt(changed, baseExcerptLines(old), baseExcerptLines(next), rundiff.Base, a.Start, a.End, maxHunkRows, maxHunkBytes); patch != nil {
-						a.Hunk = storedHunk(patch)
-					}
-				}
-			}
+		if diff, err := rundiff.ReadBetween(dir, a.Base, a.Head); err == nil {
+			changed = diff.FileOn(f.Path, rundiff.Base)
 		}
 	}
+	a.Hunk = storedHunk(rundiff.BaseExcerpt(changed, rows, a.Start, a.End, maxHunkRows, maxHunkBytes))
 	return nil
-}
-
-func baseExcerptLines(blob []byte) []string {
-	if len(blob) == 0 {
-		return nil
-	}
-	return strings.Split(strings.TrimSuffix(string(blob), "\n"), "\n")
 }
 
 func otherSide(side string) string {

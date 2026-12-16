@@ -214,9 +214,54 @@ func RowMarks(rows []Row) map[int]Span {
 // no such lines.
 func Excerpt(f *File, oldLines, newLines []string, side string, start, end, maxRows, maxBytes int) *Hunk {
 	rows := Full(f, oldLines, newLines)
-	if rows == nil {
-		return nil
+	return limitExcerpt(rows, side, start, end, maxRows, maxBytes)
+}
+
+// BaseExcerpt combines a bounded set of consecutive base lines with
+// the patch rows in that span. Outside patch hunks the base text is
+// also the run's text, at its offset after preceding changes.
+func BaseExcerpt(f *File, old []Row, start, end, maxRows, maxBytes int) *Hunk {
+	if f == nil || !f.Lines() || len(old) == 0 {
+		return limitExcerpt(old, Base, start, end, maxRows, maxBytes)
 	}
+	var rows []Row
+	i, delta := 0, 0
+	fill := func(until int) {
+		for i < len(old) && old[i].Old < until {
+			row := old[i]
+			row.New = row.Old + delta
+			rows = append(rows, row)
+			i++
+		}
+	}
+	for _, h := range f.Hunks {
+		oldStart := h.OldStart
+		if h.OldCount == 0 {
+			oldStart++
+		}
+		fill(oldStart)
+		for _, row := range h.Rows {
+			if i == len(old) {
+				break
+			}
+			if row.Old == old[i].Old {
+				rows = append(rows, row)
+				i++
+			} else if row.Old == 0 && len(rows) > 0 {
+				rows = append(rows, row)
+			}
+		}
+		delta += h.NewCount - h.OldCount
+	}
+	for ; i < len(old); i++ {
+		row := old[i]
+		row.New = row.Old + delta
+		rows = append(rows, row)
+	}
+	return limitExcerpt(rows, Base, start, end, maxRows, maxBytes)
+}
+
+func limitExcerpt(rows []Row, side string, start, end, maxRows, maxBytes int) *Hunk {
 	line := func(r Row) int {
 		if side == Base {
 			return r.Old
@@ -229,7 +274,7 @@ func Excerpt(f *File, oldLines, newLines []string, side string, start, end, maxR
 		if l == start && first < 0 {
 			first = i
 		}
-		if l >= start-ContextLines && l <= end+ContextLines && l > 0 {
+		if l >= start-ContextLines && (l <= end || l-end <= ContextLines) && l > 0 {
 			if lo < 0 {
 				lo = i
 			}

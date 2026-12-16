@@ -387,7 +387,7 @@
     const fileButton = e.target.closest && e.target.closest('[data-base-comment]');
     if (fileButton && rail) {
       e.preventDefault();
-      rail.open(fileAddress(fileButton.closest('.diff-file')));
+      rail.open(fileAddress(fileButton.closest('.diff-reader').querySelector('[data-base-file]')));
       return;
     }
     const viewBtn = e.target.closest && e.target.closest('[data-diff-view]');

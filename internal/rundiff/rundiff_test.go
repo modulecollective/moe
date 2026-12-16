@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -400,5 +401,38 @@ func TestBlobBytesReadsStoredBytesWithinLimit(t *testing.T) {
 	}
 	if _, err := rundiff.BlobBytes(src.Dir, f.OldBlob, 4); !errors.Is(err, rundiff.ErrTooBig) {
 		t.Fatalf("over the limit: %v", err)
+	}
+}
+
+func TestBaseExcerptMatchesFullPatch(t *testing.T) {
+	src := rundifftest.Repo(t)
+	d, err := rundiff.Read(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range d.Files {
+		if !f.Lines() || f.OldPath == "" {
+			continue
+		}
+		old, err := rundiff.Blob(src.Dir, f.OldBlob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, err := rundiff.Blob(src.Dir, f.NewBlob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range old {
+			start, end := i+1, min(i+3, len(old))
+			var rows []rundiff.Row
+			for n := max(1, start-rundiff.ContextLines); n <= min(len(old), end+rundiff.ContextLines); n++ {
+				rows = append(rows, rundiff.Row{Kind: rundiff.Context, Old: n, Text: old[n-1]})
+			}
+			want := rundiff.Excerpt(f, old, next, rundiff.Base, start, end, 60, 8192)
+			got := rundiff.BaseExcerpt(f, rows, start, end, 60, 8192)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s:%d-%d, streamed=%+v full=%+v", f.OldPath, start, end, got, want)
+			}
+		}
 	}
 }
