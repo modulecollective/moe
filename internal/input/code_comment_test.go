@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -107,6 +108,89 @@ func TestWholeFileCodeComment(t *testing.T) {
 		if _, err := AddWithOrigin(root, "moe", "cache", "x", nil, codeAt(t, src, spec)); !errors.Is(err, ErrBadAnchor) {
 			t.Errorf("%s: %v, want ErrBadAnchor", spec, err)
 		}
+	}
+}
+
+func TestBaseCommentExcerptLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		rowTextBytes int
+		wantEnd      int
+	}{
+		{"rows", 60, 64},
+		{"bytes", 256, 36},
+		{"overlong row", maxHunkBytes + 1, 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := seedRoot(t)
+			seedRun(t, root, "cache")
+			dir := gittest.Init(t)
+			src := rundiff.Source{Dir: dir, Branch: "moe/cache", Default: "main"}
+			const path = "passage.txt"
+			const start, end = 5, 64
+			lines := make([]string, 80)
+			for i := range lines {
+				lines[i] = fmt.Sprintf("%02d %s", i+1, strings.Repeat("x", tc.rowTextBytes-3))
+			}
+			if tc.rowTextBytes > maxHunkBytes {
+				lines[start-1] = strings.Repeat("x", maxHunkBytes-2) + "—"
+				lines[start] = "x"
+			}
+			base := gittest.WriteAndCommit(t, dir, path, strings.Join(lines, "\n")+"\n", "full base passage")
+			gittest.Run(t, dir, "update-ref", "refs/remotes/origin/main", base)
+			gittest.Run(t, dir, "checkout", "-qb", src.Branch)
+			spec := fmt.Sprintf("base:%s:%d-%d", path, start, end)
+			save := func() *Hunk {
+				t.Helper()
+				entry, err := AddWithOrigin(root, "moe", "cache", "Review the passage", nil, codeAt(t, src, spec))
+				if err != nil {
+					t.Fatal(err)
+				}
+				record, err := Load(root, "moe", "cache")
+				if err != nil {
+					t.Fatal(err)
+				}
+				a := record.Notes[len(record.Notes)-1].Anchor
+				if a.Start != start || a.End != end || a.Base != base || a.Hunk == nil || entry.Anchor.Blob != a.Blob {
+					t.Fatalf("saved anchor = %+v", a)
+				}
+				return a.Hunk
+			}
+
+			checkSpan := func(h *Hunk) {
+				t.Helper()
+				if got := len(h.Rows); got != tc.wantEnd-start+1 {
+					t.Errorf("excerpt has %d rows, want %d", got, tc.wantEnd-start+1)
+				}
+				for i, row := range h.Rows {
+					if row.Old != start+i || row.Text != clip(lines[start+i-1], maxHunkBytes) {
+						t.Errorf("excerpt row %d has base line %d, want %d", i, row.Old, start+i)
+						break
+					}
+				}
+			}
+			unchanged := save()
+			checkSpan(unchanged)
+			for _, row := range unchanged.Rows {
+				if row.New != 0 || row.Kind != string(rundiff.Context) {
+					t.Fatalf("unchanged excerpt row = %+v", row)
+				}
+			}
+
+			next := append(append([]string(nil), lines...), "edit at EOF")
+			head := gittest.WriteAndCommit(t, dir, path, strings.Join(next, "\n")+"\n", "change after passage")
+			d, err := rundiff.ReadBetween(dir, base, head)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := d.FileOn(path, rundiff.Base)
+			got := save()
+			checkSpan(got)
+			want := storedHunk(rundiff.Excerpt(f, lines, next, rundiff.Base, start, end, maxHunkRows, maxHunkBytes))
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("streamed patch excerpt has header %q and %d rows, want %q and %d rows", got.Header, len(got.Rows), want.Header, len(want.Rows))
+			}
+		})
 	}
 }
 

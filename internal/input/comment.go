@@ -486,12 +486,18 @@ func (at *At) basePassage(ctx context.Context, dir string, f rundiff.BaseFile, a
 	excerptStart := max(1, a.Start-rundiff.ContextLines)
 	var rows []rundiff.Row
 	var quote strings.Builder
-	last, nonblank := 0, false
-	note, err := rundiff.ScanBase(ctx, dir, f, func(line rundiff.BaseLine) bool {
+	quoteEnd, quoteFull := 0, false
+	last := 0
+	// Keep enough of an overlong row for the excerpt limiter to see that
+	// it exceeds the byte budget after backing up to a rune boundary.
+	note, err := rundiff.ScanBase(ctx, dir, f, maxHunkBytes+utf8.UTFMax, func(line rundiff.BaseLine) bool {
 		last = line.Number
 		if line.Number >= a.Start && line.Number <= a.End {
-			nonblank = nonblank || line.Nonblank
-			if quote.Len() < maxQuote {
+			if quoteFull {
+				if line.Nonblank {
+					quoteEnd = quote.Len()
+				}
+			} else {
 				text := line.Text
 				if quote.Len() == 0 {
 					text = strings.TrimLeftFunc(text, unicode.IsSpace)
@@ -501,10 +507,21 @@ func (at *At) basePassage(ctx context.Context, dir string, f rundiff.BaseFile, a
 				} else {
 					quote.WriteByte('\n')
 				}
-				quote.WriteString(clip(text, maxQuote-quote.Len()))
+				// Keep trailing space at the byte boundary if the passage
+				// has more content, as when trimming before a single clip.
+				if trimmed := strings.TrimRightFunc(text, unicode.IsSpace); trimmed != "" {
+					quoteEnd = quote.Len() + len(trimmed)
+				}
+				part := clip(text, maxQuote-quote.Len())
+				quote.WriteString(part)
+				// A rune that did not fit leaves unused bytes. Later lines
+				// must never fill that gap.
+				quoteFull = quote.Len() == maxQuote || len(part) < len(text) || line.Clipped && quote.Len() > 0
 			}
 		}
-		if line.Number >= excerptStart && len(rows) < maxHunkRows {
+		// Collect the row budget past the selection start so the excerpt
+		// limiter can give selected lines priority over leading context.
+		if line.Number >= excerptStart && len(rows) < maxHunkRows+(a.Start-excerptStart) {
 			rows = append(rows, rundiff.Row{Kind: rundiff.Context, Old: line.Number, Text: line.Text})
 		}
 		return line.Number < a.End || line.Number-a.End < rundiff.ContextLines
@@ -515,10 +532,10 @@ func (at *At) basePassage(ctx context.Context, dir string, f rundiff.BaseFile, a
 	if last < a.End {
 		return refusal.Mark(fmt.Errorf("%w: lines %d-%d are outside %q. %s", ErrBadAnchor, a.Start, a.End, a.Path, note))
 	}
-	if !nonblank || strings.TrimSpace(quote.String()) == "" {
+	if quoteEnd == 0 {
 		return refusal.Mark(fmt.Errorf("%w: lines %d-%d of %q are blank", ErrBadAnchor, a.Start, a.End, a.Path))
 	}
-	a.Quote = strings.TrimSpace(quote.String())
+	a.Quote = quote.String()[:min(quoteEnd, quote.Len())]
 	if q := strings.TrimSpace(at.Quote); q != "" {
 		a.Quote = clip(q, maxQuote)
 	}

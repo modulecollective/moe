@@ -316,6 +316,8 @@ func TestReviewBaseCommentsCLIAndSharedWriter(t *testing.T) {
 	gittest.InitAt(t, clone)
 	gittest.WriteFile(t, filepath.Join(clone, "README.md"), "original\n")
 	gittest.WriteFile(t, filepath.Join(clone, "README.md "), "different blob\n")
+	prefix := strings.Repeat("x", 1998)
+	gittest.WriteFile(t, filepath.Join(clone, "passage.txt"), prefix+"— tail\n/ continued\n")
 	gittest.Commit(t, clone, "literal filenames")
 	gittest.Run(t, clone, "branch", "moe/work")
 	var out, errOut bytes.Buffer
@@ -366,5 +368,23 @@ func TestReviewBaseCommentsCLIAndSharedWriter(t *testing.T) {
 	}
 	if !f.Notes[2].Anchor.IsWholeFile() || !f.Notes[3].Anchor.IsWholeFile() || f.Notes[4].Anchor.Quote != "different blob" {
 		t.Fatal("literal whole-file and line addresses lost their shape")
+	}
+
+	const passage = "base:passage.txt:1-2"
+	if code := runInputAdd([]string{"tele/work", "--at", passage, "CLI passage"}, &out, &errOut); code != 0 {
+		t.Fatal(errOut.String())
+	}
+	if result := note(passage, "Shared passage"); !strings.HasPrefix(result.State, "held") {
+		t.Fatalf("note_run at %q = %+v, want a held comment", passage, result)
+	}
+	f, err = input.Load(root, "tele", "work")
+	if err != nil || len(f.Held()) != 7 {
+		t.Fatalf("held base anchors = %+v, %v", f, err)
+	}
+	for _, entry := range f.Notes[5:] {
+		if a := entry.Anchor; a.Address() != passage || a.Quote != prefix {
+			t.Errorf("%s saved %s with a %d-byte quote, want %s with the contiguous %d-byte prefix",
+				entry.Text, a.Address(), len(a.Quote), passage, len(prefix))
+		}
 	}
 }

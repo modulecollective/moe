@@ -81,10 +81,11 @@ const (
 	BaseWindowBytes = 256 << 10
 )
 
-// ScanBase visits numbered lines until visit returns false. The first
+// ScanBase visits numbered lines until visit returns false, keeping a
+// prefix of at most lineBytes per line. The first
 // 8 KiB determine whether a regular blob is text. A gitlink has no blob
 // in this repository and a symlink's blob holds its target text.
-func ScanBase(ctx context.Context, dir string, f BaseFile, visit func(BaseLine) bool) (note string, err error) {
+func ScanBase(ctx context.Context, dir string, f BaseFile, lineBytes int, visit func(BaseLine) bool) (note string, err error) {
 	if f.Mode == "160000" {
 		return "Submodule pointer. There are no lines to show.", nil
 	}
@@ -121,12 +122,12 @@ func ScanBase(ctx context.Context, dir string, f BaseFile, visit func(BaseLine) 
 				content := bytes.TrimLeftFunc(part, unicode.IsSpace)
 				if len(content) != 0 {
 					line.Nonblank = true
-					if len(text) == BaseLineBytes {
+					if len(text)+len(part)-len(content) >= lineBytes {
 						line.FirstContent = string(content)
 					}
 				}
 			}
-			take := min(len(part), BaseLineBytes-len(text))
+			take := min(len(part), lineBytes-len(text))
 			text = append(text, part[:take]...)
 			line.Clipped = line.Clipped || take < len(part)
 			if errors.Is(readErr, bufio.ErrBufferFull) {
@@ -162,7 +163,7 @@ type BaseWindow struct {
 func ReadBaseWindow(ctx context.Context, dir string, f BaseFile, start int) (BaseWindow, error) {
 	var w BaseWindow
 	bytesLeft := BaseWindowBytes
-	note, err := ScanBase(ctx, dir, f, func(line BaseLine) bool {
+	note, err := ScanBase(ctx, dir, f, BaseLineBytes, func(line BaseLine) bool {
 		if line.Number < start {
 			return true
 		}
@@ -191,7 +192,7 @@ func LocateBaseRange(ctx context.Context, dir string, f BaseFile, quote string, 
 	var tail string
 	var numbers []int
 	last, best, distance := 0, 0, 0
-	_, err := ScanBase(ctx, dir, f, func(line BaseLine) bool {
+	_, err := ScanBase(ctx, dir, f, BaseLineBytes, func(line BaseLine) bool {
 		last = line.Number
 		text := strings.Join(strings.Fields(line.Text), " ")
 		if text == "" || q == "" {

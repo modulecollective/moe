@@ -182,6 +182,71 @@ func TestBaseReviewFindOpenAndSave(t *testing.T) {
 	}
 }
 
+func TestBaseReviewSavesAndRelocatesClippedQuote(t *testing.T) {
+	dir := gittest.Init(t)
+	src := rundiff.Source{Dir: dir, Branch: "moe/r", Default: "main"}
+	const path = "passage.txt"
+	first := "first selected line"
+	second := strings.Repeat("x", 1998-len(first)-1-len(" ")) + " "
+	passage := first + "\n" + second + "— more text\n/ third selected line"
+	original := "preceding context\n" + passage + "\ntrailing context\n"
+	base := gittest.WriteAndCommit(t, dir, path, original, "base passage")
+	gittest.Run(t, dir, "update-ref", "refs/remotes/origin/main", base)
+	gittest.Run(t, dir, "checkout", "-qb", src.Branch)
+	blob := gittest.Output(t, dir, "rev-parse", base+":"+path)
+	s, root := diffServerFor(t, src)
+
+	form := url.Values{"path": {path}, "side": {"base"}, "start": {"2"}, "end": {"4"},
+		"quote": {""}, "text": {"Review these lines"}, "expect_base": {base}, "expect_blob": {blob}}
+	if code, saved := postComment(t, s, "/run/alpha/fix-it/comments", form); code != http.StatusOK || saved.ID != 1 || saved.Held != 1 {
+		t.Fatalf("range save = %d %+v", code, saved)
+	}
+	entries, err := input.Load(root, "alpha", "fix-it")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := entries.Notes[0].Anchor
+	if a.Path != path || a.Start != 2 || a.End != 4 || a.Base != base || a.Head != base || a.Blob != blob {
+		t.Fatalf("saved range = %+v", a)
+	}
+	want := first + "\n" + second
+	if a.Quote != want {
+		t.Errorf("last bytes of saved quote = %q, want %q (length %d, want %d)",
+			a.Quote[max(0, len(a.Quote)-12):], want[len(want)-12:], len(a.Quote), len(want))
+	}
+
+	journal := gittest.HeadSHA(t, root)
+	form.Set("end", "6")
+	if code, rejected := postComment(t, s, "/run/alpha/fix-it/comments", form); code != http.StatusBadRequest || !strings.Contains(rejected.Error, "outside") {
+		t.Errorf("out-of-range save after clipping = %d %+v", code, rejected)
+	}
+	if gittest.HeadSHA(t, root) != journal {
+		t.Fatal("rejected save changed the journal")
+	}
+
+	link := renderedDiffLink(t, railItem(t, getOK(t, s, diffPage), 1), "Open base file")
+	moved := strings.Repeat("inserted above the passage\n", 10) + original
+	next := gittest.WriteAndCommit(t, dir, path, moved, "move the passage")
+	gittest.Run(t, dir, "update-ref", "refs/remotes/origin/main", next)
+	gittest.WriteAndCommit(t, dir, path, moved+"run edit at EOF\n", "change the reviewed file")
+
+	// The collapsed quote needs the first two selected lines. The closest
+	// intact three-line range starts one row before the moved passage.
+	reader := getOK(t, s, link.RequestURI())
+	card := railItem(t, reader, 1)
+	requireBaseText(t, card, `data-row="base:o:11"`)
+	if strings.Contains(card, "is-changed") {
+		t.Error("base reader marked the moved passage changed")
+	}
+
+	expanded := getOK(t, s, diffHref(diffPage, url.Values{"full": {path}}))
+	card = railItem(t, expanded, 1)
+	requireBaseText(t, card, `data-row="0:o:11"`)
+	if strings.Contains(card, "is-changed") {
+		t.Error("expanded patch marked the moved passage changed")
+	}
+}
+
 func TestBaseReviewFindLiteralDot(t *testing.T) {
 	for _, count := range []int{0, 19, 20, 21} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
