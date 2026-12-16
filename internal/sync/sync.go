@@ -581,12 +581,12 @@ func PRFilesOf(prURL string) ([]string, *int, error) {
 	return paths, count, countErr
 }
 
-// RebaseRecoveryError builds the refuse-with-recovery message used
+// rebaseRecoveryError builds the refuse-with-recovery message used
 // when the bureaucracy worktree has a rebase paused — either because
 // a just-run pull hit a conflict, or because a previous sync left
 // one behind. Names any dirty/unmerged paths from `git status` so the
 // operator knows exactly what to look at; resolution stays plain git.
-func RebaseRecoveryError(root string) error {
+func rebaseRecoveryError(root string) error {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "moe sync: a git rebase is in progress in %s — refusing to sync.", root)
 	if entries, err := git.Status(root); err == nil && len(entries) > 0 {
@@ -599,48 +599,92 @@ func RebaseRecoveryError(root string) error {
 	return errors.New(sb.String())
 }
 
-// AutoPull is the session-open read-edge: pull bureaucracy's upstream
-// onto local main before the operator's first edit lands on a stale
-// canvas. Same pull as `moe sync` (PullRebase, including its one retry
-// over serve's pusher) but with a lighter failure policy. A rebase
-// conflict refuses the open. Headless opens abort a rebase started by
-// their own pull so the next open can retry. Other pull failures warn
-// and allow offline work. The caller holds repolock across the checks,
-// pull and abort.
-//
-// No upstream configured is a silent no-op — brand-new branches with
-// no @{u} are common during local-only setup.
+// AutoPull refreshes the journal before stage admission. A pull failure
+// allows offline work only after the local recovery checks pass. The
+// caller holds repolock across the checks, pull and any abort.
 func AutoPull(root string, headless bool, stdout, stderr io.Writer) error {
-	paused, err := autoPullRebaseState(root, headless)
+	pullErr, err := pullJournal(root, headless, stdout, stderr)
 	if err != nil {
 		return err
 	}
-	if paused {
-		return RebaseRecoveryError(root)
-	}
-	if !HasUpstream(root) {
-		return nil
-	}
-	if err := PullRebase(root, stdout, stderr); err != nil {
-		paused, probeErr := autoPullRebaseState(root, headless)
-		if probeErr != nil {
-			return fmt.Errorf("stage did not start after git pull failed: %w", errors.Join(err, probeErr))
-		}
-		if paused {
-			if headless {
-				return abortStagePullRebase(root, stderr, err)
-			}
-			return RebaseRecoveryError(root)
-		}
-		cliout.Printf(stderr, "[auto-sync skipped] git pull failed: %v — working offline\n", err)
-		return nil
+	if pullErr != nil {
+		cliout.Printf(stderr, "[auto-sync skipped] git pull failed: %v — working offline\n", pullErr)
 	}
 	return nil
 }
 
-// PullRebase is the bureaucracy root's pull, shared by `moe sync`'s
-// first leg and the stage-open AutoPull. Both callers hold the repo lock
-// across it and keep their own policy for a failure it returns.
+// PullRebase refreshes the journal for explicit sync under the caller's
+// repolock. It leaves a paused rebase for manual recovery.
+func PullRebase(root string, stdout, stderr io.Writer) error {
+	pullErr, err := pullJournal(root, false, stdout, stderr)
+	if err != nil {
+		return err
+	}
+	if pullErr != nil {
+		return fmt.Errorf("git pull: %w", pullErr)
+	}
+	return nil
+}
+
+// pullJournal returns a pull error separately only when the index is usable
+// and there is no paused rebase. Callers can then decide whether to work offline.
+func pullJournal(root string, headless bool, stdout, stderr io.Writer) (pullErr, refusal error) {
+	paused, err := inspectPullRebase(root)
+	if err != nil {
+		return nil, err
+	}
+	if paused {
+		return nil, rebaseRecoveryError(root)
+	}
+	if err := checkPullIndex(root, false); err != nil {
+		return nil, err
+	}
+	if !HasUpstream(root) {
+		return nil, nil
+	}
+
+	pullErr = pullRebaseWithRetry(root, stdout, stderr)
+	paused, err = inspectPullRebase(root)
+	if err != nil {
+		if pullErr != nil {
+			err = errors.Join(fmt.Errorf("git pull failed: %w", pullErr), err)
+		}
+		return nil, err
+	}
+	if paused {
+		if headless && pullErr != nil {
+			return nil, abortStagePullRebase(root, stderr, pullErr)
+		}
+		return nil, rebaseRecoveryError(root)
+	}
+	// Check after Git's retry policy has settled. Even a successful pull
+	// can leave conflicts restoring the draft once the rebase is done.
+	if err := checkPullIndex(root, pullErr == nil); err != nil {
+		if pullErr != nil {
+			err = errors.Join(err, fmt.Errorf("git pull failed: %w", pullErr))
+		}
+		return nil, err
+	}
+	return pullErr, nil
+}
+
+func checkPullIndex(root string, pullSucceeded bool) error {
+	unmerged, err := journalIndexUnmerged(context.Background(), root)
+	if err != nil {
+		return fmt.Errorf("cannot inspect the bureaucracy index in %s: %w", root, err)
+	}
+	if !unmerged {
+		return nil
+	}
+	recovery := "Run git status and git stash list there, then resolve and mark the affected paths and retry the original command."
+	if pullSucceeded {
+		return fmt.Errorf("unmerged index in %s after git pull. Restoring a local draft can conflict even when the branch updated. %s", root, recovery)
+	}
+	return fmt.Errorf("unmerged index in %s. %s", root, recovery)
+}
+
+// pullRebaseWithRetry streams the bureaucracy pull and handles a tracking-ref
+// collision with serve's pusher.
 //
 // The command line:
 //
@@ -666,7 +710,7 @@ func AutoPull(root string, headless bool, stdout, stderr io.Writer) error {
 // (pullOverLocalPush has the rule). The notice goes to stderr first,
 // since git's "cannot lock ref" text from the first attempt has already
 // streamed there and would otherwise read as the outcome.
-func PullRebase(root string, stdout, stderr io.Writer) error {
+func pullRebaseWithRetry(root string, stdout, stderr io.Writer) error {
 	return pullOverLocalPush(root, func() error {
 		return pullOnce(root, stdout, stderr)
 	}, func(tracking, tip string) {
@@ -731,11 +775,7 @@ func pullOverLocalPush(root string, pull func() error, retrying func(tracking, t
 	return pull()
 }
 
-func autoPullRebaseState(root string, headless bool) (bool, error) {
-	if !headless {
-		paused, _ := git.RebaseInProgress(root)
-		return paused, nil
-	}
+func inspectPullRebase(root string) (bool, error) {
 	paused, err := git.RebaseInProgress(root)
 	if err != nil {
 		return false, fmt.Errorf("cannot inspect rebase state in %s: %w", root, err)
@@ -766,9 +806,9 @@ func abortPullRebase(ctx context.Context, root string, stream func(context.Conte
 	if git.IsIndexSettlementError(err) {
 		return "", err
 	}
-	paused, probeErr := autoPullRebaseState(root, true)
+	paused, probeErr := inspectPullRebase(root)
 	if paused {
-		probeErr = RebaseRecoveryError(root)
+		probeErr = rebaseRecoveryError(root)
 	}
 	return "", errors.Join(err, probeErr)
 }

@@ -109,25 +109,8 @@ func doSync(root string, stdout, stderr io.Writer) error {
 // bureaucracy worktree, and the only part of sync that needs the repo
 // lock held around it. Runs inside doSync's window.
 func syncWorktree(root string, stdout, stderr io.Writer) error {
-	// If a previous sync left a rebase mid-flight, refuse with a
-	// recovery block instead of charging into another pull. Resolution
-	// is plain git: `git status` → fix → `git rebase --continue` (or
-	// `--abort`). Once the rebase is gone, the next sync proceeds.
-	if paused, _ := git.RebaseInProgress(root); paused {
-		return sync.RebaseRecoveryError(root)
-	}
-
-	// Skipped on a brand-new branch with no upstream — nothing to pull
-	// from. On a rebase conflict git leaves the worktree mid-rebase; we
-	// surface a recovery block rather than git's raw stderr. PullRebase
-	// owns the command line and its one retry over serve's pusher.
-	if sync.HasUpstream(root) {
-		if err := sync.PullRebase(root, stdout, stderr); err != nil {
-			if paused, _ := git.RebaseInProgress(root); paused {
-				return sync.RebaseRecoveryError(root)
-			}
-			return fmt.Errorf("git pull: %w", err)
-		}
+	if err := sync.PullRebase(root, stdout, stderr); err != nil {
+		return err
 	}
 
 	// Walk each project submodule, fast-forward its tracking branch from

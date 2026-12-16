@@ -111,15 +111,20 @@ func finishDiscoveryPull(ctx context.Context, root string, pullErr error, timeou
 	if pullErr != nil {
 		return fmt.Errorf("journal pull failed in %s. Run git status before retrying: %w", root, pullErr)
 	}
-	if err := git.ValidateWorktreeIndex(ctx, root); err != nil {
-		return fmt.Errorf("inspect the journal index after pull: %w", err)
-	}
-	unmerged, err := git.OutputContext(ctx, root, "ls-files", "--unmerged")
+	unmerged, err := journalIndexUnmerged(ctx, root)
 	if err != nil {
 		return fmt.Errorf("inspect the journal index after pull: %w", err)
 	}
-	if unmerged != "" {
+	if unmerged {
 		return fmt.Errorf("unmerged index after pull in %s. Run git status to inspect conflicts", root)
 	}
 	return nil
+}
+
+func journalIndexUnmerged(ctx context.Context, root string) (bool, error) {
+	if err := git.ValidateWorktreeIndex(ctx, root); err != nil {
+		return false, err
+	}
+	out, err := git.OutputContext(ctx, root, "ls-files", "--unmerged")
+	return out != "", err
 }

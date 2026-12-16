@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/journal"
@@ -866,6 +867,465 @@ func TestOpenStageSessionInteractivePreservesRebaseConflict(t *testing.T) {
 	err, _ := f.refusedStageOpen(in)
 	requireSyncText(t, err.Error(), "rebase --continue", "rebase --abort", "shared.txt")
 	f.assertHeadlessKeepsPausedRebase(in)
+}
+
+const autostashDraft = "local draft\n"
+
+func newAutostashFixture(t *testing.T) (*syncFixture, stageTurnInputs) {
+	t.Helper()
+	f := newSyncFixture(t)
+	f.addProjectSubmodule("moe", "main")
+	md := seedParkedRun(t, f.root, "autostash")
+	return f, stageTurnInputs{
+		Project: md.Project, RunSlug: md.ID, DocID: "design", LockPurpose: "stage",
+		ValidateEntry: sdlcSessionEntry,
+	}
+}
+
+func (f *syncFixture) prepareAutostash(replay bool, draftPath string) string {
+	t := f.t
+	t.Helper()
+	gittest.WriteAndCommit(t, f.root, "shared.txt", "base\n", "base shared file")
+	gittest.WriteAndCommit(t, f.root, "draft.txt", "base draft\n", "base draft file")
+	f.initBureaucracyOrigin()
+	peer := f.advanceBureaucracyOrigin("shared.txt", "peer edit\n", "peer edits shared file")
+	if replay {
+		gittest.WriteAndCommit(t, f.root, "journal.txt", "local commit\n", "local journal entry")
+	}
+	gittest.WriteFile(t, filepath.Join(f.root, draftPath), autostashDraft)
+	return peer
+}
+
+type journalPullTrace struct {
+	pulls          []error
+	aborts         int
+	pushes         int
+	projectFetches int
+}
+
+func (f *syncFixture) traceJournalPull() *journalPullTrace {
+	f.t.Helper()
+	trace := &journalPullTrace{}
+	projectPath := filepath.Join(f.root, "projects", "moe", "src")
+	previous := git.Hook
+	f.t.Cleanup(func() { git.Hook = previous })
+	git.Hook = func(dir string, args []string, _ time.Duration, err error) {
+		switch {
+		case dir == f.root && slices.Contains(args, "pull") && slices.Contains(args, "--autostash"):
+			trace.pulls = append(trace.pulls, err)
+		case dir == f.root && slices.Equal(args, []string{"rebase", "--abort"}):
+			trace.aborts++
+		case dir == f.root && len(args) > 0 && args[0] == "push":
+			trace.pushes++
+		case dir == projectPath && slices.Equal(args, []string{"fetch", "origin"}):
+			trace.projectFetches++
+		}
+	}
+	return trace
+}
+
+func (f *syncFixture) assertAutostashConflict(err error, output string, afterSuccess bool) {
+	t := f.t
+	t.Helper()
+	if err == nil {
+		t.Fatalf("expected unmerged-index refusal, got success\n%s", output)
+	}
+	msg := err.Error()
+	requireSyncText(t, msg, f.root, "unmerged index", "git status", "git stash list",
+		"resolve and mark", "retry the original command")
+	if strings.Contains(msg, "Restoring a local draft can conflict") != afterSuccess {
+		t.Errorf("unexpected diagnosis for successful pull=%t:\n%s", afterSuccess, msg)
+	}
+	for _, forbidden := range []string{"working offline", "git rebase --", "stash@{"} {
+		if strings.Contains(msg, forbidden) || strings.Contains(output, forbidden) {
+			t.Errorf("unexpected %q in refusal %q or output %q", forbidden, msg, output)
+		}
+	}
+	paused, probeErr := git.PausedOperation(f.root)
+	if probeErr != nil || paused != nil {
+		t.Fatalf("expected a completed pull, got paused=%v, err=%v", paused, probeErr)
+	}
+}
+
+func (f *syncFixture) assertAutostashStages() string {
+	t := f.t
+	t.Helper()
+	if got := gittest.Output(t, f.root, "status", "--porcelain", "--", "shared.txt"); got != "UU shared.txt" {
+		t.Fatalf("status = %q, want UU shared.txt", got)
+	}
+	for _, entry := range []struct{ rev, content string }{
+		{":1:shared.txt", "base"},
+		{":2:shared.txt", "peer edit"},
+		{":3:shared.txt", strings.TrimSpace(autostashDraft)},
+		{"refs/stash:shared.txt", strings.TrimSpace(autostashDraft)},
+	} {
+		if got := gittest.Output(t, f.root, "show", entry.rev); got != entry.content {
+			t.Fatalf("git show %s = %q, want %q", entry.rev, got, entry.content)
+		}
+	}
+	index := gittest.Output(t, f.root, "ls-files", "--unmerged")
+	if strings.Count(index, "\n") != 2 {
+		t.Fatalf("expected exactly three unmerged entries:\n%s", index)
+	}
+	return index
+}
+
+func (f *syncFixture) resolveAutostashConflict(stash string) {
+	t := f.t
+	t.Helper()
+	const resolved = "peer edit and resolved local draft\n"
+	gittest.WriteFile(t, filepath.Join(f.root, "shared.txt"), resolved)
+	gittest.Run(t, f.root, "add", "shared.txt")
+	gittest.Run(t, f.root, "restore", "--staged", "shared.txt")
+	if got := gittest.Output(t, f.root, "ls-files", "--unmerged"); got != "" {
+		t.Fatalf("resolution left unmerged index entries:\n%s", got)
+	}
+	f.assertRestoredDraft("shared.txt", resolved)
+	if got := gittest.Output(t, f.root, "rev-parse", "refs/stash"); got != stash {
+		t.Fatalf("manual resolution removed or replaced saved stash: %s", got)
+	}
+}
+
+func (f *syncFixture) assertRestoredDraft(path, want string) {
+	t := f.t
+	t.Helper()
+	if got, err := git.Output(f.root, "status", "--porcelain", "--", path); err != nil || got != " M "+path+"\n" {
+		t.Fatalf("expected an unstaged %s draft: %q, %v", path, got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(f.root, path)); err != nil || string(got) != want {
+		t.Fatalf("%s bytes = %q, err=%v, want %q", path, got, err, want)
+	}
+}
+
+func TestOpenStageSessionRefusesAutostashConflict(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		headless bool
+		replay   bool
+	}{
+		{"interactive-rebase", false, true},
+		{"headless-rebase", true, true},
+		{"headless-fast-forward", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, in := newAutostashFixture(t)
+			in.Headless = tc.headless
+			validations := 0
+			validate := in.ValidateEntry
+			in.ValidateEntry = func(md *run.Metadata) error {
+				validations++
+				return validate(md)
+			}
+			peer := f.prepareAutostash(tc.replay, "shared.txt")
+			local := f.bureaucracyHead()
+			trace := f.traceJournalPull()
+
+			err, output := f.refusedStageOpen(in)
+			f.assertAutostashConflict(err, output, true)
+			if !slices.Equal(trace.pulls, []error{nil}) || trace.aborts != 0 || validations != 0 {
+				t.Fatalf("pulls=%v aborts=%d validations=%d", trace.pulls, trace.aborts, validations)
+			}
+			head := f.bureaucracyHead()
+			if got := gittest.Output(t, f.root, "symbolic-ref", "--short", "HEAD"); got != "main" {
+				t.Fatalf("attached branch = %q", got)
+			}
+			if tc.replay {
+				if head == local || gittest.Output(t, f.root, "rev-parse", "HEAD^") != peer {
+					t.Fatalf("local commit was not replayed directly over peer tip %s: HEAD=%s", peer, head)
+				}
+				if got := gittest.Output(t, f.root, "show", "HEAD:journal.txt"); got != "local commit" {
+					t.Fatalf("replayed content = %q", got)
+				}
+			} else if head != peer {
+				t.Fatalf("fast-forward HEAD=%s, want %s", head, peer)
+			}
+			index := f.assertAutostashStages()
+			stash := gittest.Output(t, f.root, "rev-parse", "refs/stash")
+			shared := filepath.Join(f.root, "shared.txt")
+			conflict, err := os.ReadFile(shared)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireSyncText(t, string(conflict), "<<<<<<<", "peer edit\n", autostashDraft, ">>>>>>>")
+
+			err, output = f.refusedStageOpen(in)
+			f.assertAutostashConflict(err, output, false)
+			if output != "" || len(trace.pulls) != 1 || trace.aborts != 0 || validations != 0 {
+				t.Fatalf("unresolved retry pulled, aborted or validated: %+v validations=%d\n%s", trace, validations, output)
+			}
+			if f.bureaucracyHead() != head || f.assertAutostashStages() != index ||
+				gittest.Output(t, f.root, "rev-parse", "refs/stash") != stash {
+				t.Fatal("unresolved retry disturbed HEAD, index or stash")
+			}
+			if got, err := os.ReadFile(shared); err != nil || !bytes.Equal(got, conflict) {
+				t.Fatalf("unresolved retry changed conflict bytes: %q, %v", got, err)
+			}
+
+			f.resolveAutostashConflict(stash)
+			resolved, err := os.ReadFile(shared)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sess := f.admitStage(in)
+			if validations != 1 || !slices.Equal(trace.pulls, []error{nil, nil}) ||
+				gittest.HeadSHA(t, sess.WorktreePath) != head {
+				t.Fatalf("resolved retry did not admit from %s: pulls=%v validations=%d", head, trace.pulls, validations)
+			}
+			f.assertRestoredDraft("shared.txt", string(resolved))
+			if got := gittest.Output(t, f.root, "rev-parse", "refs/stash"); got != stash {
+				t.Fatalf("admission changed saved stash: %s", got)
+			}
+			t.Logf("Git pull exited 0 at %s with three unmerged stages. Retry preserved conflict and stash without pulling. Resolving admitted the stage with its draft intact.", head)
+		})
+	}
+}
+
+func (f *syncFixture) admitStage(in stageTurnInputs) *session.Session {
+	f.t.Helper()
+	var stdout, stderr bytes.Buffer
+	sess, _, cancel, err := openStageSession(f.root, in, &stdout, &stderr)
+	if err != nil {
+		f.t.Fatalf("openStageSession: %v\nstdout=%s\nstderr=%s", err, &stdout, &stderr)
+	}
+	f.t.Cleanup(func() {
+		if err := cancel(); err != nil {
+			f.t.Error(err)
+		}
+	})
+	return sess
+}
+
+func TestOpenStageSessionPreservesNonOverlappingAutostash(t *testing.T) {
+	f, in := newAutostashFixture(t)
+	in.Headless = true
+	peer := f.prepareAutostash(true, "draft.txt")
+	trace := f.traceJournalPull()
+	sess := f.admitStage(in)
+	if !slices.Equal(trace.pulls, []error{nil}) || trace.aborts != 0 ||
+		gittest.Output(t, sess.WorktreePath, "rev-parse", "HEAD^") != peer ||
+		gittest.Output(t, sess.WorktreePath, "show", "HEAD:journal.txt") != "local commit" {
+		t.Fatalf("non-overlapping draft did not survive a real rebase: %+v", trace)
+	}
+	f.assertRestoredDraft("draft.txt", autostashDraft)
+	if got := gittest.Output(t, f.root, "stash", "list"); got != "" {
+		t.Fatalf("clean restoration left a saved stash: %s", got)
+	}
+	t.Log("real pull replayed the local journal commit and admitted the stage with the draft still unstaged")
+}
+
+func TestOpenStageSessionRefusesAutostashConflictOnResume(t *testing.T) {
+	f, in := newAutostashFixture(t)
+	in.Headless = true
+	var released *session.Session
+	if err := repolock.With(f.root, stageLockOptions(in, "open"), func() error {
+		s, stop, err := session.Reserve(f.root, in.Project, in.RunSlug, in.DocID, false)
+		if err != nil {
+			return err
+		}
+		stop()
+		released = s
+		return session.ReleaseOwnership(s)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const saved = "saved session commit"
+	tip := gittest.WriteAndCommit(t, released.WorktreePath, "saved.txt", saved+"\n", "save session work")
+	claimPath := session.ClaimPath(f.root, in.Project, in.RunSlug, in.DocID)
+	claim, err := os.ReadFile(claimPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.prepareAutostash(true, "shared.txt")
+	trace := f.traceJournalPull()
+	validations := 0
+	in.ValidateEntry = func(md *run.Metadata) error {
+		validations++
+		return sdlcSessionEntry(md)
+	}
+
+	var output bytes.Buffer
+	_, _, cancel, err := openStageSession(f.root, in, &output, &output)
+	if err == nil {
+		t.Fatal(errors.Join(errors.New("conflicted resume was admitted"), cancel()))
+	}
+	f.assertAutostashConflict(err, output.String(), true)
+	if !slices.Equal(trace.pulls, []error{nil}) || trace.aborts != 0 || validations != 0 {
+		t.Fatalf("resume refusal: %+v validations=%d", trace, validations)
+	}
+	if got := gittest.HeadSHA(t, released.WorktreePath); got != tip {
+		t.Fatalf("resume refusal moved session tip to %s, want %s", got, tip)
+	}
+	if got, err := os.ReadFile(claimPath); err != nil || !bytes.Equal(got, claim) {
+		t.Fatalf("resume refusal changed released claim: %s, %v", got, err)
+	}
+	f.resolveAutostashConflict(gittest.Output(t, f.root, "rev-parse", "refs/stash"))
+	resumed := f.admitStage(in)
+	if validations != 1 || resumed.WorktreePath != released.WorktreePath ||
+		gittest.Output(t, resumed.WorktreePath, "show", "HEAD:saved.txt") != saved {
+		t.Fatalf("recovered resume lost saved session work: %+v", resumed)
+	}
+	t.Log("conflict preserved the released claim and session tip. After resolution the same worktree resumed with its saved commit.")
+}
+
+func TestDoSyncRefusesAutostashConflictBeforeProjectWork(t *testing.T) {
+	f, in := newAutostashFixture(t)
+	const sub = "projects/moe/src"
+	projectPath := filepath.Join(f.root, sub)
+	projectBefore := gittest.HeadSHA(t, projectPath)
+	gitlinkBefore := f.gitlink(sub)
+	projectNext := f.advanceOrigin(in.Project, "main", "project updated\n")
+	const prRun = "pushed-pr"
+	trailerstest.SeedRun(t, f.root, in.Project, prRun, "sdlc", run.StatusPushed)
+	trailerstest.CommitTrailer(t, f.root, "Record a pushed PR",
+		"MoE-Run: "+prRun+"\nMoE-Project: "+in.Project+"\nMoE-Document: push\nMoE-PR: https://github.com/example/project/pull/1", time.Now())
+	ghCalls := filepath.Join(t.TempDir(), "gh-calls")
+	t.Setenv("TEST_AUTOSTASH_GH_CALLS", ghCalls)
+	agenttest.FakeOnPath(t, "gh", "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$TEST_AUTOSTASH_GH_CALLS\"\nprintf '%s\\n' '{\"state\":\"OPEN\"}'\n")
+	peer := f.prepareAutostash(true, "shared.txt")
+	trace := f.traceJournalPull()
+
+	var output bytes.Buffer
+	err := doSync(f.root, &output, &output)
+	f.assertAutostashConflict(err, output.String(), true)
+	index := f.assertAutostashStages()
+	stash := gittest.Output(t, f.root, "rev-parse", "refs/stash")
+	head := f.bureaucracyHead()
+	if gittest.Output(t, f.root, "rev-parse", "HEAD^") != peer ||
+		gittest.Output(t, f.root, "show", "HEAD:journal.txt") != "local commit" {
+		t.Fatal("successful pull did not replay the local commit over peer history")
+	}
+
+	// A local-only branch with an unresolved index must refuse both callers.
+	gittest.Run(t, f.root, "branch", "--unset-upstream")
+	err, stageOutput := f.refusedStageOpen(in)
+	f.assertAutostashConflict(err, stageOutput, false)
+	output.Reset()
+	err = doSync(f.root, &output, &output)
+	f.assertAutostashConflict(err, output.String(), false)
+	if !slices.Equal(trace.pulls, []error{nil}) || trace.aborts != 0 ||
+		trace.projectFetches != 0 || trace.pushes != 0 {
+		t.Fatalf("conflicted sync allowed a retry, abort, project fetch or push: %+v", trace)
+	}
+	if _, err := os.Stat(ghCalls); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("conflicted sync reached PR reconciliation: %v", err)
+	}
+	if f.originHead() != peer || f.gitlink(sub) != gitlinkBefore ||
+		gittest.HeadSHA(t, projectPath) != projectBefore || f.bureaucracyHead() != head ||
+		f.assertAutostashStages() != index || gittest.Output(t, f.root, "rev-parse", "refs/stash") != stash {
+		t.Fatal("refusal changed project HEAD, gitlink, bureaucracy tips or draft evidence")
+	}
+
+	gittest.Run(t, f.root, "branch", "--set-upstream-to=origin/main")
+	f.resolveAutostashConflict(stash)
+	output.Reset()
+	if err := doSync(f.root, &output, &output); err != nil {
+		t.Fatalf("sync after resolution: %v\n%s", err, &output)
+	}
+	if trace.projectFetches != 1 || trace.pushes != 1 || !slices.Equal(trace.pulls, []error{nil, nil}) ||
+		f.originHead() != f.bureaucracyHead() || f.originHead() == peer ||
+		gittest.HeadSHA(t, projectPath) != projectNext || f.gitlink(sub) != projectNext {
+		t.Fatalf("recovered sync did not advance and publish the project pointer: %+v\n%s", trace, &output)
+	}
+	if got, err := os.ReadFile(ghCalls); err != nil || !strings.Contains(string(got), "pr view") {
+		t.Fatalf("recovered sync missed PR reconciliation: %q, %v", got, err)
+	}
+	t.Log("exit-zero pull stopped sync before fetch, PR reconciliation and push. Unresolved local-only retry refused both callers. After resolution sync advanced the checkout, wrote the gitlink and published it.")
+}
+
+func TestOpenStageSessionRefusesUnreadablePullIndex(t *testing.T) {
+	for _, phase := range []string{"entry", "after-success", "after-transport-failure"} {
+		t.Run(phase, func(t *testing.T) {
+			f, in := newAutostashFixture(t)
+			in.Headless = true
+			t.Setenv("LC_ALL", "C")
+			f.initBureaucracyOrigin()
+			before := f.bureaucracyHead()
+			peer := f.advanceBureaucracyOrigin("peer.txt", "peer\n", "peer update")
+			if phase == "after-transport-failure" {
+				gittest.Run(t, f.root, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing.git"))
+			}
+			indexPath := filepath.Join(f.root, ".git", "index")
+			var original []byte
+			corruptIndex := func() {
+				t.Helper()
+				if original != nil {
+					t.Fatal("unexpected second attempt to replace index")
+				}
+				var err error
+				original, err = os.ReadFile(indexPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				gittest.WriteFile(t, indexPath, "bad index\n")
+			}
+			trace := f.traceJournalPull()
+			observePull := git.Hook
+			git.Hook = func(dir string, args []string, dur time.Duration, err error) {
+				count := len(trace.pulls)
+				observePull(dir, args, dur, err)
+				if len(trace.pulls) != count {
+					corruptIndex()
+				}
+			}
+			if phase == "entry" {
+				corruptIndex()
+			}
+			in.ValidateEntry = func(*run.Metadata) error {
+				t.Error("entry validation ran despite an unreadable index")
+				return nil
+			}
+			err, output := f.refusedStageOpen(in)
+			exit, ok := errors.AsType[*exec.ExitError](err)
+			if !ok || exit.ExitCode() != 128 {
+				t.Fatalf("expected wrapped index probe exit 128, got %v", err)
+			}
+			requireSyncText(t, err.Error(), f.root, "cannot inspect the bureaucracy index", "git ls-files --unmerged", "index file smaller than expected")
+			if strings.Contains(output, "working offline") || trace.aborts != 0 {
+				t.Fatalf("index failure triggered abort or offline fallback: %+v\n%s", trace, output)
+			}
+			switch phase {
+			case "entry":
+				if len(trace.pulls) != 0 || f.bureaucracyHead() != before {
+					t.Fatalf("preflight failure allowed a pull: %+v", trace)
+				}
+			case "after-success":
+				if !slices.Equal(trace.pulls, []error{nil}) || f.bureaucracyHead() != peer {
+					t.Fatalf("postflight did not follow a successful pull: %+v", trace)
+				}
+			case "after-transport-failure":
+				if len(trace.pulls) != 1 || trace.pulls[0] == nil || f.bureaucracyHead() != before {
+					t.Fatalf("expected one transport failure: %+v", trace)
+				}
+				if !errors.Is(err, trace.pulls[0]) {
+					t.Fatalf("index refusal dropped the pull error: %v", err)
+				}
+				requireSyncText(t, err.Error(), "git pull failed")
+				if !strings.Contains(output, "missing.git") {
+					t.Fatalf("transport diagnostics did not stream:\n%s", output)
+				}
+			}
+			git.Hook = observePull
+			gittest.WriteFile(t, indexPath, string(original))
+			in.ValidateEntry = sdlcSessionEntry
+			if phase == "after-transport-failure" {
+				var out bytes.Buffer
+				if err := doSync(f.root, &out, &out); err == nil || !strings.Contains(err.Error(), "git pull:") {
+					t.Fatalf("explicit sync with a usable index should return the transport failure: %v\n%s", err, &out)
+				}
+				_, _, cancel, err := openStageSession(f.root, in, &out, &out)
+				if err != nil {
+					t.Fatalf("stage should admit offline with a usable index: %v\n%s", err, &out)
+				}
+				if err := cancel(); err != nil {
+					t.Fatal(err)
+				}
+				requireSyncText(t, out.String(), "working offline")
+			} else {
+				f.admitStage(in)
+			}
+			t.Logf("corrupt index refused admission at %s: %v", phase, err)
+		})
+	}
 }
 
 func TestOpenStageSessionHeadlessAbortsAndRetriesPull(t *testing.T) {

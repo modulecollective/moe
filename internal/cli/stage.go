@@ -1684,11 +1684,11 @@ func runStageTurn(root string, in stageTurnInputs, stdout, stderr io.Writer) (co
 // path can't drift the lock purpose / Run key away from the open side.
 //
 // An auto-pull runs inside the open window, before session.Reserve, so the
-// operator's first edit lands on current state; a rebase-conflict there
-// refuses-loud (the turn never starts) and a network failure warns and
-// continues. The close window has no network leg of its own — the turn
-// commit lands on local main and serve's pusher drains it to origin
-// within seconds. Heartbeat is on because the pull can sit for several
+// operator's first edit lands on current state. A paused rebase or an
+// unusable index refuses admission. A network failure with a usable index
+// and no paused rebase warns and continues. The close window has no network
+// leg of its own. The turn commit lands on local main and serve's pusher
+// drains it to origin within seconds. Heartbeat is on because the pull can sit for several
 // seconds on a slow link and we don't want a contending invocation to
 // declare the lock stale.
 func openStageSession(root string, in stageTurnInputs, stdout, stderr io.Writer) (*session.Session, func() error, func() error, error) {

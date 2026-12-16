@@ -121,11 +121,14 @@ journal activity in that project and workflow.
 - `moe lore` and `moe knowledge` each offer `list`, `search`, `read`, `add` and
   `edit`. Lore also offers `rm`. See [Knowledge topics](#knowledge-topics) for
   both command groups.
-- `moe sync` explicitly reconciles bureaucracy history, pushed runs, and
-  project submodule pointers. Stage opens also pull bureaucracy history. If
-  that pull leaves a rebase paused on a conflict, a headless open aborts it
-  and reports the conflict. Each later open tries the pull again. Interactive
-  opens and `moe sync` leave the conflict available for manual resolution.
+- `moe sync` pulls bureaucracy history, updates project pointers, reconciles
+  pushed runs, then pushes. Sync and stage opens require a readable index
+  without conflicts before and after pulling. Git can update the branch
+  successfully and then conflict while restoring a draft. Use `git status`
+  and `git stash list`, resolve and mark the affected paths, then retry. A
+  headless stage open aborts a rebase paused by its own failed pull and
+  reports the conflict. Interactive opens and sync leave paused rebases for
+  manual recovery.
 - `moe <workflow> close <project>/<run>` closes a run; for `sdlc` it abandons
   the run instead of shipping it through `sdlc push`.
 
