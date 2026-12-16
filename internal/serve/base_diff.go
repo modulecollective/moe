@@ -125,6 +125,9 @@ func baseCommentHref(p string, q url.Values, file string, line, id int) string {
 
 func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []diffNomination) *diffIndexVM {
 	q := diffPageQuery(r)
+	if q.Get("at") == "" {
+		q.Del("comment")
+	}
 	idx := &diffIndexVM{URL: r.URL.Path, SearchURL: diffHref(r.URL.Path, q), Selected: r.URL.Query().Get("file"), Changed: len(d.Files)}
 	for _, name := range []string{"at", "comment", "full", "view"} {
 		for _, v := range q[name] {
@@ -133,7 +136,6 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 	}
 
 	old, next := map[string]*diffIndexRow{}, map[string]*diffIndexRow{}
-	commentStarts := map[string]int{}
 	comments := []*commentVM{}
 	if vm.Comments != nil {
 		for _, list := range [][]commentVM{vm.Comments.Items, vm.Comments.Away} {
@@ -142,13 +144,6 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 			}
 		}
 		slices.SortFunc(comments, func(a, b *commentVM) int { return a.ID - b.ID })
-		for _, c := range comments {
-			if c.Side == rundiff.Base && !c.Withdrawn {
-				if _, ok := commentStarts[c.Path]; !ok {
-					commentStarts[c.Path] = c.Start
-				}
-			}
-		}
 	}
 	for i, f := range d.Files {
 		row := &diffIndexRow{Path: f.Path(), Status: string(f.Status), Word: statusWord(f), Binary: f.Binary,
@@ -160,7 +155,7 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 			if old[f.OldPath] == nil {
 				old[f.OldPath] = row
 			}
-			row.BaseURL = baseFileHref(r.URL.Path, q, f.OldPath, commentStarts[f.OldPath], 0)
+			row.BaseURL = baseFileHref(r.URL.Path, q, f.OldPath, 0, 0)
 			row.Selected = idx.Selected == f.OldPath
 		}
 		if f.NewPath != "" {
@@ -180,7 +175,7 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 		if row := extra[p]; row != nil {
 			return row
 		}
-		row := &diffIndexRow{Path: p, Href: baseFileHref(r.URL.Path, q, p, commentStarts[p], 0), Selected: idx.Selected == p}
+		row := &diffIndexRow{Path: p, Href: baseFileHref(r.URL.Path, q, p, 0, 0), Selected: idx.Selected == p}
 		extra[p] = row
 		idx.Rows = append(idx.Rows, row)
 		return row

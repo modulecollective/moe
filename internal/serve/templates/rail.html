@@ -33,7 +33,7 @@
      as commented on, the text and the agent's reply. */}}
 {{define "comment_body"}}{{with .Hunk}}<div class="comment-hunk" aria-label="The lines as commented on"><div class="comment-hunk-head mono">{{.Header}}</div>{{range .Rows}}<div class="hrow {{.Kind}}"><span class="ln" data-ln="{{.Old}}"></span><span class="ln" data-ln="{{.New}}"></span><span class="tx">{{.Text}}</span></div>{{end}}</div>{{end}}
     {{with .OpenFile}}<p class="comment-reviewed"><a href="{{.}}" data-open-base-file>Open base file</a></p>{{end}}
-    {{with .AsReviewed}}<p class="comment-reviewed"><a href="{{.}}">Show the diff as reviewed</a></p>{{end}}
+    {{with .AsReviewed}}<p class="comment-reviewed"><a href="{{.}}" data-reviewed-diff>Show the diff as reviewed</a></p>{{end}}
     <p class="comment-text" data-comment-text>{{.TextHTML}}</p>
     {{if .Reply}}<p class="comment-reply"><span class="comment-reply-label">Agent{{if .ReplyLive}} · this turn{{end}}</span> {{.Reply}}</p>{{end}}{{end}}
 

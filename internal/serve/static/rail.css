@@ -60,7 +60,7 @@
 .comment-link.is-lit path { stroke: var(--accent); stroke-width: 2; }
 .comment-slot .comment + .comment { margin-top: 0; }
 @media (min-width: 72rem) {
-  .comment-rail .comment { position: absolute; left: 0; right: 0; }
-  .comment-rail .comment + .comment { margin-top: 0; }
-  .comment-rail .comment-box { position: absolute; left: 0; right: 0; }
+  .comment-rail.is-aligned .comments > .comment { position: absolute; left: 0; right: 0; }
+  .comment-rail.is-aligned .comments > .comment + .comment { margin-top: 0; }
+  .comment-rail .comment-box.is-aligned { position: absolute; left: 0; right: 0; }
 }

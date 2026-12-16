@@ -23,6 +23,8 @@ func TestParseAtCodeForms(t *testing.T) {
 		"code:a:b.go:7":       {Path: "a:b.go", Side: rundiff.Run, Start: 7, End: 7},
 		"code:logo.png":       {Path: "logo.png", Side: rundiff.Run},
 		"base:gone.txt":       {Path: "gone.txt", Side: rundiff.Base},
+		"base: README.md ":    {Path: " README.md ", Side: rundiff.Base},
+		"base: README.md :2":  {Path: " README.md ", Side: rundiff.Base, Start: 2, End: 2},
 		"code:a:b.png":        {Path: "a:b.png", Side: rundiff.Run},
 		"code:12":             {Stage: "code" /* retired-stage: parser treats code:12 as a stage-qualified line range */, Start: 12, End: 12},
 		"design/notes.md:2-3": {Stage: "design", File: "notes.md", Start: 2, End: 3},
@@ -35,6 +37,11 @@ func TestParseAtCodeForms(t *testing.T) {
 		}
 		if got.Path != want.Path || got.Side != want.Side || got.Stage != want.Stage || got.File != want.File || got.Start != want.Start || got.End != want.End {
 			t.Errorf("ParseAt(%q) = %+v, want %+v", spec, got, want)
+		}
+	}
+	for _, spec := range []string{"base:README.md:0", "base:README.md:0-0", "base:README.md:0-2", "base:README.md:2-0", "base:README.md:4-3", "code:mod.go:0", "design:0"} {
+		if _, err := ParseAt(spec); !errors.Is(err, ErrBadAnchor) {
+			t.Errorf("ParseAt(%q) = %v, want invalid address", spec, err)
 		}
 	}
 }

@@ -119,8 +119,17 @@
     }
     function forget() { try { if (storage) storage.removeItem(key()); } catch (_) {} }
     function openBox(address, text) {
-      if (!open || !address) return;
-      current = Object.assign({ mode: 'new' }, address);
+      if (!open || !address || saving) return;
+      if (current && boxText.value.trim()) {
+        boxError.textContent = 'Save or cancel this draft before opening another comment.';
+        boxError.hidden = false;
+        boxText.focus({ preventScroll: true });
+        return;
+      }
+      showBox(Object.assign({ mode: 'new' }, address), text);
+    }
+    function showBox(address, text) {
+      current = address;
       hideAdd();
       boxQuote.textContent = current.mode === 'edit' ? 'Editing #' + current.id : (current.quote || page.label(current));
       boxText.value = text || '';
@@ -145,21 +154,23 @@
       }
     });
     box.addEventListener('submit', e => { e.preventDefault(); save(); });
-    box.querySelector('[data-comment-cancel]').addEventListener('click', closeBox);
+    box.querySelector('[data-comment-cancel]').addEventListener('click', () => { if (!saving) closeBox(); });
 
     boxRefresh.addEventListener('click', async () => {
-      if (!page.refreshPassage || !current) return;
+      if (!page.refreshPassage || !current || saving) return;
+      const draft = current;
       try {
-        const refreshed = await page.refreshPassage(current);
+        const refreshed = await page.refreshPassage(draft);
+        if (current !== draft || saving) return;
         if (!refreshed) {
           boxError.textContent = 'This passage is unavailable. Your draft is saved for this file.';
           return;
         }
-        openBox(refreshed, boxText.value);
+        showBox(refreshed, boxText.value);
         boxError.textContent = 'Review the refreshed passage before saving.';
         boxError.hidden = false;
       } catch (_) {
-        boxError.textContent = 'Could not refresh the passage. Your draft is still available.';
+        if (current === draft) boxError.textContent = 'Could not refresh the passage. Your draft is still available.';
       }
     });
     async function post(url, fields) {
@@ -177,6 +188,7 @@
       const text = boxText.value;
       if (!text.trim()) { boxError.textContent = 'Write a comment first.'; boxError.hidden = false; return; }
       saving = true;
+      boxText.readOnly = true;
       try {
         let done = {};
         if (current.mode === 'edit') done = await post(base + '/' + current.id + '/edit', { text });
@@ -190,7 +202,10 @@
         boxError.textContent = err.message;
         boxError.hidden = false;
         boxRefresh.hidden = !(err.refresh && page.refreshPassage);
-      } finally { saving = false; }
+      } finally {
+        saving = false;
+        boxText.readOnly = false;
+      }
     }
 
     // ---- rail actions --------------------------------------------------
@@ -366,13 +381,16 @@
     function place() {
       const list = rail();
       const body = page.body();
-      if (!list || page.wide()) { restore(); under = []; }
+      const beside = page.wide();
+      aside.classList.toggle('is-aligned', beside);
+      if (!list || beside) { restore(); under = []; }
       if (!body) return;
       if (!list) { afterPlace(); return; }
       const ol = list.querySelector('.comments');
       const boxAt = !box.hidden && current ? page.elementFor(current) : null;
       const at = li => page.elementFor(page.addressOfComment(li), li);
-      if (!page.wide()) {
+      box.classList.toggle('is-aligned', beside && !!boxAt);
+      if (!beside) {
         placeUnder(list, ol, boxAt, at);
         afterPlace();
         drawLinks(false);
@@ -430,6 +448,13 @@
 
     const api = {
       open: openBox, showAdd, hideAdd, place, refresh, status,
+      swapBody(old, fresh) {
+        const focused = doc.activeElement === boxText;
+        if (old.contains(box)) aside.appendChild(box);
+        old.replaceWith(fresh);
+        place();
+        if (focused && doc.activeElement !== boxText) boxText.focus({ preventScroll: true });
+      },
       isOpen: () => !box.hidden, current: () => current, enabled: open,
       // start restores a draft and shows a linked comment; call it once
       // the page has painted.

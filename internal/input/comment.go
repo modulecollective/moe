@@ -224,7 +224,10 @@ func (a Anchor) Address() string {
 // a code address whose text after its last colon is not lines names a
 // whole file.
 func ParseAt(spec string) (At, error) {
-	spec = strings.TrimSpace(spec)
+	spec = strings.TrimLeftFunc(spec, unicode.IsSpace)
+	if !strings.HasPrefix(spec, baseWord+":") {
+		spec = strings.TrimRightFunc(spec, unicode.IsSpace)
+	}
 	if at, ok := parseWholeFile(spec); ok {
 		return at, nil
 	}
@@ -266,6 +269,9 @@ func ParseAt(spec string) (At, error) {
 		if end, err = strconv.Atoi(to); err != nil {
 			return At{}, refusal.Mark(fmt.Errorf("%w: %q: end line is not a number", ErrBadAnchor, spec))
 		}
+	}
+	if start < 1 || end < start {
+		return At{}, refusal.Mark(fmt.Errorf("%w: %q: invalid line range", ErrBadAnchor, spec))
 	}
 	at.Start, at.End = start, end
 	return at, nil

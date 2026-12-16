@@ -4,7 +4,7 @@
   <p class="status-line diff-dirty" id="diff-dirty" role="status" hidden></p>
   <p class="diff-moved" id="diff-moved" role="status" hidden>The diff has changed. <button class="btn small" type="button" data-diff-refresh>Refresh</button></p></div>
   {{if or (not .State) .Index}}{{with .Comments}}<div class="comment-head-slot" id="comment-head-slot" hidden>{{template "comment_head" .}}<p class="comment-status" id="comment-status" role="status"></p></div>{{end}}{{end}}</div>
-  <div class="stage-tabs-row">{{with .Tabs}}{{template "stage_tabs" .}}{{end}}{{if not .State}}<div class="segmented small diff-views" role="group" aria-label="View"><button type="button" data-diff-view="inline" aria-pressed="{{if eq .View "inline"}}true{{else}}false{{end}}">Inline</button><button type="button" data-diff-view="split" aria-pressed="{{if eq .View "split"}}true{{else}}false{{end}}">Side by side</button></div>{{end}}</div></header>
+  <div class="stage-tabs-row">{{with .Tabs}}{{template "stage_tabs" .}}{{end}}<div class="segmented small diff-views" id="diff-views" role="group" aria-label="View"{{if .State}} hidden{{end}}><button type="button" data-diff-view="inline" aria-pressed="{{if eq .View "inline"}}true{{else}}false{{end}}">Inline</button><button type="button" data-diff-view="split" aria-pressed="{{if eq .View "split"}}true{{else}}false{{end}}">Side by side</button></div></div></header>
 <link rel="stylesheet" href="/static/rail.css"><link rel="stylesheet" href="/static/diff.css">
 {{if or (eq .State "notree") (eq .State "unavailable") (eq .State "pending")}}<p class="empty">{{.Reason}}{{with .PRURL}} The PR is the record: <a href="{{.}}">{{.}}</a>.{{end}}</p>
 {{template "diff_orphans" .}}
@@ -29,9 +29,9 @@
 
 {{define "diff_orphans"}}{{with .Comments}}{{if .Away}}<section class="diff-orphans" aria-label="Code comments"><div class="section-head"><h2>Code comments</h2></div>{{template "comment_rail" .}}</section>{{end}}{{end}}{{end}}
 
-{{define "diff_status"}}<p class="status-line diff-status" id="diff-status" data-live data-identity="{{.Identity}}" data-base="{{.BaseShort}}"{{if .Live}} data-worktree{{end}}><span class="badge mono">{{.Branch}}</span>{{if .Identity}} · {{.Commits}} commit{{if ne .Commits 1}}s{{end}} · {{.FileCount}} file{{if ne .FileCount 1}}s{{end}} · <span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span> · <span class="mono" title="{{.Identity}}">{{.BaseShort}}..{{.HeadShort}}</span>{{end}}{{if .Live}} · Commits only{{end}}{{with .CurrentURL}} · <a href="{{.}}">Show the current diff</a>{{end}}{{with .Note}}<span class="diff-kept">{{.}}</span>{{end}}</p>{{end}}
+{{define "diff_status"}}<p class="status-line diff-status" id="diff-status" data-live data-identity="{{.Identity}}" data-base="{{.BaseShort}}"{{if .Live}} data-worktree{{end}}><span class="badge mono">{{.Branch}}</span>{{if .Identity}} · {{.Commits}} commit{{if ne .Commits 1}}s{{end}} · {{.FileCount}} file{{if ne .FileCount 1}}s{{end}} · <span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span> · <span class="mono" title="{{.Identity}}">{{.BaseShort}}..{{.HeadShort}}</span>{{end}}{{if .Live}} · Commits only{{end}}{{with .CurrentURL}} · <a href="{{.}}" data-diff-navigation>Show the current diff</a>{{end}}{{with .Note}}<span class="diff-kept">{{.}}</span>{{end}}</p>{{end}}
 
-{{define "diff_body"}}<div class="diff-body" id="diff-body" data-identity="{{.Identity}}" data-view="{{.View}}">
+{{define "diff_body"}}<div class="diff-body" id="diff-body" data-identity="{{.Identity}}" data-view="{{.View}}"{{if not .State}} data-patch{{end}}>
 {{if .Reader}}{{template "diff_reader" .Reader}}
 {{else if eq .State "empty"}}{{template "diff_empty" .}}
 {{else}}
@@ -50,7 +50,7 @@
     {{template "diff_file_count" .}}
     <a class="btn small diff-find-toggle" href="#find-file" data-find-file>Find file</a>
   </div>
-  <form class="diff-find" id="find-file" action="{{.URL}}" method="get" data-search-url="{{.SearchURL}}">
+  <form class="diff-find" id="find-file" action="{{.URL}}" method="get">
     {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
     <label class="sr-only" for="diff-find-path">Find file at the base</label>
     <input class="field mono" id="diff-find-path" name="file" placeholder="Repository-relative path" autocomplete="off" required>
@@ -71,14 +71,14 @@
 </li>{{end}}</ol>{{end}}</div>{{end}}
 
 {{define "diff_reader"}}<section class="diff-reader" aria-label="Base file">
-  <div class="diff-reader-actions"><a href="{{.Back}}">{{.BackLabel}}</a>{{if .Writable}}<button class="btn small" type="button" data-base-comment>Comment on file</button>{{end}}</div>
+  <div class="diff-reader-actions"><a href="{{.Back}}" data-diff-navigation>{{.BackLabel}}</a>{{if .Writable}}<button class="btn small" type="button" data-base-comment>Comment on file</button>{{end}}</div>
   <details class="diff-file" id="file-base" open data-f="base" data-base-file data-base="{{.Commit}}" data-blob="{{.Blob}}" data-old-path="{{.Path}}" data-path="{{.Path}}"{{with .Lang}} data-lang="{{.}}"{{end}}>
     <summary class="diff-file-head" id="base-file-title"><span class="badge">Base</span><span class="diff-path mono">{{.Path}}</span><span class="meta mono" title="{{.Commit}}">{{.Short}}</span></summary>
     {{with .Note}}<p class="diff-note">{{.}}</p>{{end}}
     {{if .Rows}}<div class="diff-rows" tabindex="0" aria-label="Lines of {{.Path}}. Arrow keys move, Shift extends, Enter comments."><div class="diff-hunk">
       {{range .Rows}}<div class="drow ctx base-row" data-o="{{.Number}}"{{if .Clipped}} data-clipped{{end}}><span class="ln" data-ln="{{.Number}}"></span><span class="tx">{{.Text}}</span>{{if .Clipped}}<span class="base-clipped" aria-label="Line clipped">…</span>{{end}}</div>{{end}}
     </div></div>{{end}}
-    {{with .Next}}<p class="diff-window-nav"><a href="{{.}}">Next lines</a></p>{{end}}
+    {{with .Next}}<p class="diff-window-nav"><a href="{{.}}" data-diff-navigation>Next lines</a></p>{{end}}
   </details>
 </section>{{end}}
 

@@ -68,7 +68,8 @@
   const body = () => doc.getElementById('diff-body');
   const view = () => (body() && body().dataset.view) || 'inline';
   const fileIndex = doc.querySelector('[data-diff-index]');
-  const requested = new URLSearchParams(root.location.search);
+  const query = () => new URLSearchParams(root.location.search);
+  const readerPath = query().get('file');
 
   // ---- addressing ------------------------------------------------------
   // A unit is what a row of the keyboard walk is: a .drow inline, a .dpair
@@ -233,36 +234,56 @@
   }
 
   const rail = open || layout.dataset.comments ? root.moeRail.createRail({
-    layout, scope: requested.has('file') ? 'diff:file:' + requested.get('file') : 'diff', body, blockOf, addressOf, selectionAddress,
+    layout, scope: readerPath === null ? 'diff' : 'diff:file:' + readerPath, body, blockOf, addressOf, selectionAddress,
     fields: a => ({ path: a.path, side: a.side, start: a.start, end: a.end, expect_base: a.base || '', expect_blob: a.blob || '' }),
     tick: worktreeStatus,
     refreshPassage: async a => {
-      await reloadBody();
+      if (!await reloadBody(true)) return null;
       const file = fileFor(a);
       if (!file || !file.dataset.blob || (a.start && (!cellFor(a, a.start) || !cellFor(a, a.end)))) return null;
       return Object.assign({}, a, { base: file.dataset.base, blob: file.dataset.blob, quote: '', selection: false });
     },
     addressOfComment, elementFor, spanOf, label, show,
-    wide: () => wide.matches && (view() === 'inline' || requested.has('file')),
+    wide: () => wide.matches && (view() === 'inline' || readerPath !== null),
     addLeft(outer) { return body().getBoundingClientRect().right - outer.left - 38; },
   }) : null;
 
   // ---- the keyboard walk -----------------------------------------------
-  let cursor = null; // {file, units, at, from}
+  let cursor = null; // {rows, units, at, from, cell}
   function units(rows) { return Array.from(rows.querySelectorAll('.drow, .dpair')); }
-  function paintCursor() {
+  function paintCursor(scroll = true) {
     for (const el of doc.querySelectorAll('.is-cursor')) el.classList.remove('is-cursor');
     if (!cursor) return;
     const lo = Math.min(cursor.at, cursor.from), hi = Math.max(cursor.at, cursor.from);
     for (let i = lo; i <= hi; i++) cursor.units[i].classList.add('is-cursor');
     const el = cursor.units[cursor.at];
-    el.scrollIntoView({ block: 'nearest' });
+    if (scroll) el.scrollIntoView({ block: 'nearest' });
     if (rail) rail.showAdd(el.getBoundingClientRect(), cursorAddress());
   }
   function cursorAddress() {
+    if (cursor.cell) return addressOf(cursor.cell);
     const lo = Math.min(cursor.at, cursor.from), hi = Math.max(cursor.at, cursor.from);
     return addressOfCells(cursor.units.slice(lo, hi + 1).flatMap(cellsOf), '');
   }
+  function pointCursor(e) {
+    const cell = cellOf(e.target);
+    if (!cell) return false;
+    const rows = cell.closest('.diff-rows');
+    const list = cursor && cursor.rows === rows ? cursor.units : units(rows);
+    const at = list.indexOf(unitOf(cell));
+    if (at < 0) return false;
+    cursor = { rows, units: list, at, from: at, cell };
+    return true;
+  }
+  // Pointer focus can enter the keyboard walk before click. Seed it with
+  // the addressed cell, including its side in a paired row.
+  doc.addEventListener('pointerdown', e => {
+    if (e.isPrimary && e.button === 0) pointCursor(e);
+  });
+  doc.addEventListener('click', e => {
+    const selection = root.getSelection();
+    if ((!selection || selection.isCollapsed) && pointCursor(e)) paintCursor(false);
+  });
   doc.addEventListener('focusin', e => {
     const rows = e.target.classList && e.target.classList.contains('diff-rows') ? e.target : null;
     if (!rows) return;
@@ -271,7 +292,7 @@
       if (!list.length) return;
       cursor = { rows, units: list, at: 0, from: 0 };
     }
-    paintCursor();
+    paintCursor(!cursor.cell);
   });
   doc.addEventListener('focusout', e => {
     if (cursor && e.target === cursor.rows && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('#comment-add'))) {
@@ -282,6 +303,7 @@
     if (!cursor || e.target !== cursor.rows || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
+      cursor.cell = null;
       cursor.at = Math.max(0, Math.min(cursor.units.length - 1, cursor.at + (e.key === 'ArrowDown' ? 1 : -1)));
       if (!e.shiftKey) cursor.from = cursor.at;
       paintCursor();
@@ -351,7 +373,7 @@
 
   // ---- swapping the body -----------------------------------------------
   function liveQuery(extra) {
-    const params = new URLSearchParams(root.location.search);
+    const params = query();
     if (!roomy.matches) params.set('view', 'inline');
     for (const [k, v] of Object.entries(extra || {})) params.set(k, v);
     const q = params.toString();
@@ -365,23 +387,63 @@
   function closedPaths() {
     return new Set(Array.from(doc.querySelectorAll('#diff-body details.diff-file:not([open])')).map(d => d.dataset.path));
   }
-  function swapIn(fresh, closed) {
-    for (const d of fresh.querySelectorAll('details.diff-file')) if (closed.has(d.dataset.path)) d.open = false;
+  function replaceValues(target, source, key) {
+    target.delete(key);
+    for (const value of source.getAll(key)) target.append(key, value);
   }
-  async function reloadBody(extra) {
-    const page = await fetchPage(liveQuery(extra));
+  function navigationURL(href, params) {
+    const target = new URL(href, root.location.href);
+    // Each link owns its destination and comment or window selector.
+    // Only the view and expanded paths are edited in place.
+    for (const key of ['view', 'full']) replaceValues(target.searchParams, params, key);
+    return target;
+  }
+  function syncNavigation() {
+    const params = query();
+    for (const link of doc.querySelectorAll('#diff-index-rows .diff-index-row a, [data-diff-navigation], [data-open-base-file], [data-reviewed-diff]')) {
+      if (link.getAttribute('href').startsWith('#')) continue;
+      link.href = navigationURL(link.href, params);
+    }
+    for (const link of doc.querySelectorAll('[data-diff-whole]')) {
+      const path = link.closest('.diff-file').dataset.path;
+      const target = navigationURL(link.href, params);
+      target.searchParams.delete('full', path);
+      if (!params.getAll('full').includes(path)) target.searchParams.append('full', path);
+      link.href = target;
+    }
+    if (finder) finder.syncNavigation(params);
+  }
+  function syncView() {
+    doc.getElementById('diff-views').hidden = !body().hasAttribute('data-patch');
+    for (const b of doc.querySelectorAll('[data-diff-view]')) b.setAttribute('aria-pressed', String(b.dataset.diffView === view()));
+  }
+  let bodyRequest = 0;
+  async function reloadBody(allowMoved = false) {
+    const request = ++bodyRequest;
+    const url = liveQuery();
+    const page = await fetchPage(url);
+    if (request !== bodyRequest || url !== liveQuery()) return false;
     const fresh = page.getElementById('diff-body');
     const old = body();
-    if (!fresh || !old) { root.location.reload(); return; }
-    swapIn(fresh, closedPaths());
-    cursor = null;
-    old.replaceWith(doc.importNode(fresh, true));
-    body().parentElement.dataset.view = view();
     const moved = doc.getElementById('diff-moved');
-    if (moved) moved.hidden = true;
-    decorate(body());
-    for (const b of doc.querySelectorAll('[data-diff-view]')) b.setAttribute('aria-pressed', String(b.dataset.diffView === view()));
+    if (!allowMoved && rail && rail.isOpen() && fresh?.dataset.identity !== old?.dataset.identity) {
+      moved.hidden = false;
+      return false;
+    }
+    if (!fresh || !old) { root.location.reload(); return false; }
+    const closed = closedPaths();
+    for (const d of fresh.querySelectorAll('details.diff-file')) if (closed.has(d.dataset.path)) d.open = false;
+    cursor = null;
+    const node = doc.importNode(fresh, true);
+    old.parentElement.dataset.view = fresh.dataset.view;
+    if (rail) rail.swapBody(old, node);
+    else old.replaceWith(node);
+    moved.hidden = true;
+    decorate(node);
+    syncView();
+    syncNavigation();
     if (rail) await rail.refresh();
+    return true;
   }
   doc.addEventListener('click', async e => {
     const fileButton = e.target.closest && e.target.closest('[data-base-comment]');
@@ -397,34 +459,33 @@
       const target = new URL(root.location.href);
       target.searchParams.set('view', v);
       root.history.replaceState(root.history.state, '', target);
-      if (v !== view()) await reloadBody();
+      syncNavigation();
+      await reloadBody();
       return;
     }
     const whole = e.target.closest && e.target.closest('[data-diff-whole]');
     if (whole) {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
-      const file = whole.closest('.diff-file');
-      const href = whole.getAttribute('href');
-      const target = new URL(href, root.location.href);
-      if (!roomy.matches) target.searchParams.set('view', 'inline');
-      const page = await fetchPage(target.pathname + target.search);
-      const fresh = Array.from(page.querySelectorAll('.diff-file')).find(d => d.dataset.path === file.dataset.path);
-      root.history.replaceState(root.history.state, '', href);
-      if (!fresh) { await reloadBody(); return; }
-      if (cursor && file.contains(cursor.rows)) cursor = null;
-      const node = doc.importNode(fresh, true);
-      file.replaceWith(node);
-      colourFile(node);
-      paintMarks();
-      if (rail) rail.place();
+      const path = whole.closest('.diff-file').dataset.path;
+      const target = new URL(whole.href);
+      target.hash = root.location.hash;
+      root.history.replaceState(root.history.state, '', target);
+      syncNavigation();
+      const focused = doc.activeElement === whole;
+      if (await reloadBody() && focused && doc.activeElement === doc.body) {
+        const file = Array.from(body().querySelectorAll('.diff-file')).find(d => d.dataset.path === path);
+        file?.querySelector('[data-diff-whole]')?.focus({ preventScroll: true });
+      }
       return;
     }
-    if (e.target.closest && e.target.closest('[data-diff-refresh]')) await reloadBody();
+    if (e.target.closest && e.target.closest('[data-diff-refresh]')) await reloadBody(true);
   });
 
   // The live refresh swaps the status line and the rail; the body follows
   // only when the identity they carry moves, and never under an open box.
   doc.addEventListener('moe:swapped', () => {
+    syncNavigation();
     const st = doc.getElementById('diff-status');
     const b = body();
     if (!st || !b || st.dataset.identity === b.dataset.identity) return;
@@ -439,7 +500,8 @@
   // Below the width two columns fit the page is inline; above it, the
   // cookie's view returns.
   roomy.addEventListener('change', () => {
-    const want = roomy.matches && /(?:^|; )moe-diff-view=split/.test(doc.cookie) ? 'split' : 'inline';
+    const chosen = query().get('view') || (/(?:^|; )moe-diff-view=split/.test(doc.cookie) ? 'split' : 'inline');
+    const want = roomy.matches ? chosen : 'inline';
     if (want !== view()) reloadBody().catch(() => {});
   });
   wide.addEventListener('change', () => { if (rail) rail.place(); });
@@ -479,6 +541,7 @@
     const scroll = index.querySelector('.diff-index-scroll');
     const baseOf = () => doc.getElementById('diff-status').dataset.identity.split('..')[0];
     let base = baseOf(), opener, timer, request, active = -1, generation = 0;
+    let navigation = '';
     form.hidden = true;
     index.classList.add('is-enhanced');
     field.setAttribute('role', 'combobox');
@@ -486,6 +549,30 @@
     field.setAttribute('aria-autocomplete', 'list');
     field.setAttribute('aria-expanded', 'false');
     list.setAttribute('role', 'listbox');
+    function searchURL(params = query()) {
+      const url = new URL(form.action);
+      for (const key of ['at', 'full', 'view']) replaceValues(url.searchParams, params, key);
+      if (params.get('at')) replaceValues(url.searchParams, params, 'comment');
+      return url;
+    }
+    function syncNavigation(params) {
+      const url = searchURL(params);
+      if (url.href === navigation) return;
+      navigation = url.href;
+      for (const input of form.querySelectorAll('input[type="hidden"]')) input.remove();
+      for (const [name, value] of url.searchParams) {
+        const input = doc.createElement('input');
+        input.type = 'hidden';
+        input.name = name;
+        input.value = value;
+        form.appendChild(input);
+      }
+      for (const option of list.querySelectorAll('a')) {
+        const target = new URL(url);
+        target.searchParams.set('file', option.textContent);
+        option.href = target;
+      }
+    }
     function clear() {
       generation++;
       root.clearTimeout(timer);
@@ -509,7 +596,7 @@
       const query = field.value;
       timer = root.setTimeout(async () => {
         request = new AbortController();
-        const target = new URL(form.dataset.searchUrl, root.location.href);
+        const target = searchURL();
         target.searchParams.set('find', query);
         try {
           const response = await root.fetch(target, { signal: request.signal, cache: 'no-store' });
@@ -522,7 +609,7 @@
             const li = doc.createElement('li');
             li.setAttribute('role', 'presentation');
             const a = doc.createElement('a');
-            const href = new URL(form.dataset.searchUrl, root.location.href);
+            const href = searchURL();
             href.searchParams.set('file', path);
             a.href = href;
             a.textContent = path;
@@ -578,9 +665,11 @@
     });
     const selected = scroll.querySelector('.is-selected');
     if (selected) scroll.scrollTop = selected.offsetTop - scroll.offsetTop;
-    return { baseChanged(value) { if (base !== value) { base = value; schedule(); } } };
+    return { syncNavigation, baseChanged(value) { if (base !== value) { base = value; schedule(); } } };
   }
   const finder = setupFinder(fileIndex);
+  syncNavigation();
+  if (rail && fileIndex) new ResizeObserver(() => rail.place()).observe(fileIndex);
 
   if (!roomy.matches && view() === 'split') reloadBody().catch(() => {});
   else decorate(body());

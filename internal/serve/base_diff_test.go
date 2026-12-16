@@ -3,7 +3,9 @@ package serve
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -215,6 +217,83 @@ func TestBaseReviewHistoricalPair(t *testing.T) {
 	page := getOK(t, s, baseFileHref(diffPage, url.Values{"at": {second}, "comment": {"2"}}, literalBasePath, 1, 2))
 	requireBaseText(t, page, "was not pinned")
 	requireBaseText(t, page, "second base")
+}
+
+func TestBaseReviewIndexOpensFirstWindow(t *testing.T) {
+	src := baseReviewSource(t)
+	s, root := diffServerFor(t, src)
+	if _, err := input.AddWithOrigin(root, "alpha", "fix-it", "End of file", nil,
+		codeAtFor(t, src, "base:wide.txt:5002")); err != nil {
+		t.Fatal(err)
+	}
+	newBase := gittest.WriteAndCommit(t, src.Dir, "wide.txt", "last line\n", "move the quote to line one")
+	gittest.Run(t, src.Dir, "update-ref", "refs/remotes/origin/main", newBase)
+
+	checkIndex := func(label string) {
+		t.Helper()
+		page := getOK(t, s, diffPage)
+		index := strings.SplitN(strings.SplitN(page, `id="diff-index-rows"`, 2)[1], `id="diff-body"`, 2)[0]
+		if !strings.Contains(index, `href="`+diffPage+`?file=wide.txt"`) || strings.Contains(index, "line=5002") {
+			t.Fatalf("%s index does not link to the first window: %s", label, index)
+		}
+		requireBaseText(t, getOK(t, s, diffPage+"?file=wide.txt"), `data-o="1"`)
+	}
+	checkIndex("comment-only")
+	writeCanvas(t, root, "alpha", "fix-it", "design", "# Review wide.txt")
+	s.opts.CanvasGate = func(stage, file, body string) CanvasGate {
+		return CanvasGate{ReviewFiles: []rundiff.ReviewFile{{Path: "wide.txt", Reason: "Inspect the base."}}}
+	}
+	checkIndex("nomination")
+	gittest.WriteAndCommit(t, src.Dir, "wide.txt", "last line\nadded\n", "change the file on the run")
+	checkIndex("changed Base link")
+	requireBaseText(t, getOK(t, s, baseCommentHref(diffPage, nil, "wide.txt", 5002, 1)), `data-row="base:o:1"`)
+}
+
+func TestBaseReviewHistoricalPictureLinks(t *testing.T) {
+	src := baseReviewSource(t)
+	first := gittest.WriteAndCommit(t, src.Dir, "logo.png", "\x00first picture", "first picture")
+	second := gittest.WriteAndCommit(t, src.Dir, "logo.png", "\x00second picture", "second picture")
+	head := gittest.WriteAndCommit(t, src.Dir, "logo.png", "\x00new picture", "new picture")
+	s, root := diffServerFor(t, src)
+	for _, base := range []string{first, second} {
+		gittest.Run(t, src.Dir, "update-ref", "refs/remotes/origin/main", base)
+		if _, err := input.AddWithOrigin(root, "alpha", "fix-it", "Picture feedback", nil,
+			codeAtFor(t, src, "base:logo.png")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	q := url.Values{"at": {head}, "comment": {"2"}, "view": {"split"}, "full": {"wide.txt", "logo.png"}}
+	reader := getOK(t, s, baseFileHref(diffPage, q, "logo.png", 0, 0))
+	back := diffHref(diffPage, q)
+	requireBaseText(t, reader, `href="`+html.EscapeString(back)+`"`)
+	page := getOK(t, s, back)
+	requireBaseText(t, page, `data-identity="`+second+".."+head+`"`)
+	pair := url.Values{"at": {head}, "comment": {"2"}}
+	for _, side := range []struct{ commit, content, caption, alt string }{
+		{second, "\x00second picture", "Before", "logo.png before"},
+		{head, "\x00new picture", "After", "logo.png"},
+	} {
+		blob := gittest.Output(t, src.Dir, "rev-parse", side.commit+":logo.png")
+		link := diffHref(diffPage+"/blob/"+blob, pair)
+		escaped := html.EscapeString(link)
+		requireBaseText(t, page, `<figcaption>`+side.caption+`</figcaption><a href="`+escaped+
+			`"><img src="`+escaped+`" alt="`+side.alt+`"`)
+		if got := getOK(t, s, link); got != side.content {
+			t.Errorf("%s body = %q", side.caption, got)
+		}
+	}
+	for _, target := range []string{
+		diffHref(diffPage+"/blob/"+gittest.Output(t, src.Dir, "rev-parse", first+":logo.png"), pair),
+		diffHref(diffPage+"/blob/"+gittest.Output(t, src.Dir, "rev-parse", head+":logo.png"), url.Values{"at": {head}, "comment": {"999"}}),
+		diffHref(diffPage+"/blob/"+gittest.Output(t, src.Dir, "rev-parse", head+":wide.txt"), pair),
+	} {
+		rr := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", target, nil))
+		if rr.Code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", target, rr.Code)
+		}
+	}
 }
 
 func requireBaseText(t *testing.T, body, want string) {

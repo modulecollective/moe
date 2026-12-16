@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -314,7 +315,9 @@ func TestReviewBaseCommentsCLIAndSharedWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	gittest.InitAt(t, clone)
-	gittest.WriteAndCommit(t, clone, "README.md", "original\n", "base")
+	gittest.WriteFile(t, filepath.Join(clone, "README.md"), "original\n")
+	gittest.WriteFile(t, filepath.Join(clone, "README.md "), "different blob\n")
+	gittest.Commit(t, clone, "literal filenames")
 	gittest.Run(t, clone, "branch", "moe/work")
 	var out, errOut bytes.Buffer
 	if code := runInputAdd([]string{"tele/work", "--at", "base:README.md:1", "CLI feedback"}, &out, &errOut); code != 0 {
@@ -323,8 +326,33 @@ func TestReviewBaseCommentsCLIAndSharedWriter(t *testing.T) {
 	if _, err := conversationRunInput(context.Background(), root, runInputRequest{Project: "tele", Run: "work", Text: "Shared feedback", At: "base:README.md"}, nil, false); err != nil {
 		t.Fatal(err)
 	}
+	for _, spec := range []string{"base:README.md:0", "base:README.md:0-0", "base:README.md:1-0"} {
+		errOut.Reset()
+		if code := runInputAdd([]string{"tele/work", "--at", spec, "Invalid CLI feedback"}, &out, &errOut); code == 0 || !strings.Contains(errOut.String(), "invalid line range") {
+			t.Errorf("input add --at %q = %d, %s", spec, code, errOut.String())
+		}
+		if _, err := conversationRunInput(context.Background(), root, runInputRequest{Project: "tele", Run: "work", Text: "Invalid shared feedback", At: spec}, nil, false); !errors.Is(err, input.ErrBadAnchor) {
+			t.Errorf("note_run at %q = %v", spec, err)
+		}
+	}
+	if code := runInputAdd([]string{"tele/work", "--at", "base:README.md ", "Literal CLI feedback"}, &out, &errOut); code != 0 {
+		t.Fatal(errOut.String())
+	}
+	if _, err := conversationRunInput(context.Background(), root, runInputRequest{Project: "tele", Run: "work", Text: "Literal shared feedback", At: "base:README.md :1"}, nil, false); err != nil {
+		t.Fatal(err)
+	}
+
 	f, err := input.Load(root, "tele", "work")
-	if err != nil || len(f.Held()) != 2 || f.Notes[0].Anchor.Quote != "original" || !f.Notes[1].Anchor.IsWholeFile() {
+	if err != nil || len(f.Held()) != 4 || f.Notes[0].Anchor.Quote != "original" || !f.Notes[1].Anchor.IsWholeFile() {
 		t.Fatalf("held base anchors = %+v, %v", f, err)
+	}
+	wantBlob := gittest.Output(t, clone, "rev-parse", "HEAD:README.md ")
+	for _, e := range f.Notes[2:] {
+		if a := e.Anchor; a.Path != "README.md " || a.Blob != wantBlob {
+			t.Errorf("literal address resolved to %+v, want README.md with a trailing space at %s", a, wantBlob)
+		}
+	}
+	if !f.Notes[2].Anchor.IsWholeFile() || f.Notes[3].Anchor.Quote != "different blob" {
+		t.Fatal("literal whole-file and line addresses lost their shape")
 	}
 }

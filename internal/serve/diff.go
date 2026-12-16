@@ -102,7 +102,7 @@ var imageTypes = map[string]string{
 func imageType(p string) string { return imageTypes[strings.ToLower(path.Ext(p))] }
 
 // diffImage is f's picture sides, nil when f is not a picture. base is
-// the page's path, query its own query (?at=…) or empty.
+// the page's path and query selects its recorded comparison, if any.
 func diffImage(base, query string, f *rundiff.File) *diffImageVM {
 	if f.Submodule || imageType(f.Path()) == "" || (f.OldBlob == "" && f.NewBlob == "") {
 		return nil
@@ -614,8 +614,9 @@ func (s *server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "diff: "+err.Error(), http.StatusNotFound)
 		return
 	}
-	at := r.URL.Query().Get("at")
-	shown, err := s.showDiff(md, src, stage, at, r.URL.Query().Get("comment"))
+	query := r.URL.Query()
+	at, comment := query.Get("at"), query.Get("comment")
+	shown, err := s.showDiff(md, src, stage, at, comment)
 	switch {
 	case errors.Is(err, errNoDiffTab):
 		http.Error(w, "diff: "+stage+" is not where this run's code is written or shipped", http.StatusNotFound)
@@ -629,7 +630,6 @@ func (s *server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	review := stage == s.diffStage(projectID, slug)
-	query := r.URL.Query()
 	if query.Has("find") || query.Has("worktree") {
 		if !review {
 			http.NotFound(w, r)
@@ -652,9 +652,12 @@ func (s *server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		vm.Branch = shown.branch
 	}
 	if at != "" {
-		vm.CurrentURL = r.URL.Path
+		q := diffPageQuery(r)
+		q.Del("at")
+		q.Del("comment")
+		vm.CurrentURL = diffHref(r.URL.Path, q)
 	}
-	full := r.URL.Query()["full"]
+	full := query["full"]
 	// A comment's stored hunk and its link to the diff it was made on,
 	// for a comment the page cannot show as it was.
 	keep := func(c *commentVM, a input.Anchor) {
@@ -811,6 +814,7 @@ func (s *server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	}
 
 	split := vm.View == "split"
+	imageQuery := reviewPairQuery(at, comment)
 	for i, f := range files {
 		fv := diffFileVM{
 			N: i, Status: string(f.Status), Word: statusWord(f), Path: f.Path(),
@@ -831,7 +835,7 @@ func (s *server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		case f.Submodule:
 			fv.Note = "Submodule pointer: no lines to show."
 		case f.Binary:
-			if fv.Image = diffImage(r.URL.Path, atQuery(at), f); fv.Image == nil {
+			if fv.Image = diffImage(r.URL.Path, imageQuery, f); fv.Image == nil {
 				fv.Note = "Binary file: no lines to show."
 			}
 		case f.TooLarge:
@@ -868,12 +872,16 @@ func (s *server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, "diff.html", diffMeta(vm), vm)
 }
 
-// atQuery is the ?at= query a page's own links carry, empty for none.
-func atQuery(at string) string {
+// reviewPairQuery carries the selector already validated by showDiff.
+func reviewPairQuery(at, comment string) string {
 	if at == "" {
 		return ""
 	}
-	return url.Values{"at": {at}}.Encode()
+	q := url.Values{"at": {at}}
+	if comment != "" {
+		q.Set("comment", comment)
+	}
+	return q.Encode()
 }
 
 func diffMeta(vm diffVM) pageMeta {
@@ -895,19 +903,15 @@ func diffView(r *http.Request) string {
 // fullHrefs are the page's own address with path added to, and taken
 // from, the whole-file query.
 func fullHrefs(r *http.Request, p string) (more, less string) {
-	q := r.URL.Query()
-	q.Del("live")
+	q := diffPageQuery(r)
 	paths := slices.DeleteFunc(q["full"], func(s string) bool { return s == p })
-	q["full"] = paths
-	if len(paths) == 0 {
-		q.Del("full")
+	q.Del("full")
+	for _, path := range paths {
+		q.Add("full", path)
 	}
-	less = r.URL.Path
-	if enc := q.Encode(); enc != "" {
-		less += "?" + enc
-	}
-	q["full"] = append(slices.Clone(paths), p)
-	more = r.URL.Path + "?" + q.Encode()
+	less = diffHref(r.URL.Path, q)
+	q.Add("full", p)
+	more = diffHref(r.URL.Path, q)
 	return
 }
 
