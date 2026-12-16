@@ -461,31 +461,48 @@ func TestPushNoShipGateRefusesBranchWithCommits(t *testing.T) {
 	}
 }
 
-// TestPushWithoutNoShipGateKeepsNothingToPushRefusal pins the accident
-// detector. Push must still refuse when build left no commits and
-// made no ship declaration.
+func TestPushRefusesMissingBuildTestCanvas(t *testing.T) {
+	f := newPushFixture(t)
+	f.rewindBranchToDefault()
+	path := run.ContentFilePath(f.projectID, f.runID, "build", "test.md")
+	gittest.Run(t, f.root, "rm", "--", path)
+	gittest.Run(t, f.root, "commit", "--only", "-m", "Remove build test canvas", "--", path)
+	f.requireCleanRoot()
+
+	stdout, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)
+	if code != 1 || !strings.Contains(stderr, "build test.md not written yet") {
+		t.Fatalf("want exit 1 and missing test canvas refusal, got exit %d\nstdout=%s\nstderr=%s", code, stdout, stderr)
+	}
+	t.Logf("moe sdlc push %s/%s exit %d: %s", f.projectID, f.runID, code, strings.TrimSpace(stderr))
+	if md := f.reloadRun(); md.Status != run.StatusInProgress {
+		t.Fatalf("status = %s, want in_progress", md.Status)
+	}
+	if !sandbox.Exists(f.root, f.projectID, f.runID) {
+		t.Error("expected the sandbox kept on a refusal")
+	}
+}
+
+// TestPushWithoutNoShipGateKeepsNothingToPushRefusal covers a present
+// test canvas without a ship declaration on a branch with no commits ahead.
 func TestPushWithoutNoShipGateKeepsNothingToPushRefusal(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		canvas string
 	}{
 		{"ready gate without ship", plainReadyGate},
-		{"no test.md at all", ""},
+		{"file without a gate", "# Test\n\n## What was verified\n\nThe branch has no project changes.\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPushFixture(t)
 			f.rewindBranchToDefault()
-			if tc.canvas != "" {
-				f.writeTestGate(tc.canvas)
-			}
+			f.writeTestGate(tc.canvas)
+			f.requireCleanRoot()
 
 			stdout, stderr, code := f.runInRoot("sdlc", "push", f.projectID+"/"+f.runID)
-			if code == 0 {
-				t.Fatalf("exit=0, want a refusal\nstdout=%s\nstderr=%s", stdout, stderr)
+			if code != 1 || !strings.Contains(stderr, "no commits ahead") {
+				t.Fatalf("want exit 1 and nothing-to-push refusal, got exit %d\nstdout=%s\nstderr=%s", code, stdout, stderr)
 			}
-			if !strings.Contains(stderr, "no commits ahead") {
-				t.Errorf("stderr = %q, want today's nothing-to-push refusal", stderr)
-			}
+			t.Logf("moe sdlc push %s/%s exit %d: %s", f.projectID, f.runID, code, strings.TrimSpace(stderr))
 			if md := f.reloadRun(); md.Status != run.StatusInProgress {
 				t.Fatalf("status = %s, want in_progress", md.Status)
 			}
