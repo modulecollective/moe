@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/rundiff"
 )
 
 // canvasFile is one declared canvas of a directory-form stage: a file
@@ -70,7 +72,8 @@ func seedCanvasFiles(workRoot string, md *run.Metadata, docID string, files []ca
 // It runs at every admitted stage entry, so a resumed stage has to
 // restamp each file against the current revision before it can
 // advance again. A `ship` declaration rides the fence and drops with
-// it; the agent restates it when it restamps.
+// it; the agent restates it when it restamps. A valid review file list
+// survives and can still be read while its gate is blocked.
 func resetCanvasGates(workRoot string, md *run.Metadata, docID string) error {
 	canvases, err := run.DocCanvases(filepath.Join(workRoot, run.DocDir(md.Project, md.ID, docID)))
 	if err != nil {
@@ -81,7 +84,19 @@ func resetCanvasGates(workRoot string, md *run.Metadata, docID string) error {
 		if err != nil {
 			return err
 		}
-		reset := resetGate(string(body))
+		var reset string
+		if gate, err := parseStageGate(string(body), docID, c.Name); err == nil && gate.ReviewFiles != nil {
+			payload, err := json.MarshalIndent(struct {
+				Status      string               `json:"status"`
+				ReviewFiles []rundiff.ReviewFile `json:"review_files"`
+			}{"blocked", gate.ReviewFiles}, "", "  ")
+			if err != nil {
+				return err
+			}
+			reset = replaceGateFence(string(body), "```json\n"+string(payload)+"\n```\n")
+		} else {
+			reset = resetGate(string(body))
+		}
 		if reset == string(body) {
 			continue
 		}
@@ -101,33 +116,7 @@ func resetCanvasGates(workRoot string, md *run.Metadata, docID string) error {
 // gate reader binds.
 func resetGate(body string) string {
 	if _, ok := stageGateJSON(parseTestCanvasSections(body)["Gate"]); ok {
-		lines := strings.SplitAfter(body, "\n")
-		inGate, inFence := false, false
-		var out strings.Builder
-		replaced := false
-		for _, ln := range lines {
-			trimmed := strings.TrimSpace(ln)
-			if replaced {
-				out.WriteString(ln)
-				continue
-			}
-			if strings.HasPrefix(ln, "## ") {
-				inGate = strings.TrimSpace(strings.TrimPrefix(ln, "## ")) == "Gate"
-			}
-			switch {
-			case inGate && !inFence && trimmed == "```json":
-				inFence = true
-				out.WriteString(blockedGateFence)
-			case inFence && trimmed == "```":
-				inFence = false
-				replaced = true
-			case inFence:
-				// Old fence payload: dropped.
-			default:
-				out.WriteString(ln)
-			}
-		}
-		return out.String()
+		return replaceGateFence(body, blockedGateFence)
 	}
 	section := "## Gate\n\n" + blockedGateFence + "\n"
 	lines := strings.SplitAfter(body, "\n")
@@ -141,6 +130,36 @@ func resetGate(body string) string {
 		}
 	}
 	return section + body
+}
+
+func replaceGateFence(body, fence string) string {
+	lines := strings.SplitAfter(body, "\n")
+	inGate, inFence := false, false
+	var out strings.Builder
+	replaced := false
+	for _, ln := range lines {
+		trimmed := strings.TrimSpace(ln)
+		if replaced {
+			out.WriteString(ln)
+			continue
+		}
+		if strings.HasPrefix(ln, "## ") {
+			inGate = strings.TrimSpace(strings.TrimPrefix(ln, "## ")) == "Gate"
+		}
+		switch {
+		case inGate && !inFence && trimmed == "```json":
+			inFence = true
+			out.WriteString(fence)
+		case inFence && trimmed == "```":
+			inFence = false
+			replaced = true
+		case inFence:
+			// Old fence payload: dropped.
+		default:
+			out.WriteString(ln)
+		}
+	}
+	return out.String()
 }
 
 // snapshotCanvases records the bytes of a file-form canvas or every

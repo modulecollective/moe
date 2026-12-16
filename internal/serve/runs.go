@@ -684,7 +684,7 @@ func (s *server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 			}
 			gate := ""
 			if s.opts.CanvasGate != nil {
-				gate = s.opts.CanvasGate(stage, f.Name, string(f.Body))
+				gate = s.opts.CanvasGate(stage, f.Name, string(f.Body)).Status
 			}
 			fileURL := link.URL
 			if f.Name != "" {

@@ -813,22 +813,32 @@ each comment by its address, linked to the passage.
 
 ### Comments on the run's diff
 
-Build's canvas page has a third tab, **Diff**: the run's committed branch diff
-against its merge base with the default branch, the diff review judges. The
-Build card links to it with the lines added and removed; a run with no Build
-card yet shows no diff on its run page. It shows commits only; a line says
-when the working tree has uncommitted changes. It is read and commented on as
-a canvas is, through the same rail and the same **Send to agent**: hover a row
-and press `c` or the button, select text inside a line, or select a run of
-lines. A row added or kept is a line of the run's file; a removed row is a
-line of the base file. Hover a file's header bar to comment on the file as a
-whole, which is how a picture or another binary file takes a comment. Changed
-pictures show before and after.
+Build's **Diff** shows the run's committed branch diff against its merge base
+with the default branch. The Build card links to it with the patch totals.
+The **Files** list starts with changed paths in patch order. **Base** opens
+the original file, including the old name of a rename. The list also shows
+nominations with their stage and reason, and paths with saved base feedback.
+**Find file** searches the base by path or basename. Paste a repository-relative
+path and press Enter to jump to it. Opening a file gives it a bookmarkable URL.
+A saved base comment adds its path to the list.
 
-Each file starts with its changes and three lines round them; **Show whole
-file** opens the rest. **Inline** and **Side by side** switch the view, and
-the choice is kept. Code is coloured by language, and a changed word inside a
-line is marked. The CLI does the same:
+Use this to review a package before making changes. In Design's first gate,
+add a `review_files` array of entries such as
+`{"path":"internal/example.go","reason":"Defines the behavior under review."}`.
+End Design and park the run. Follow **Review N files** on the Design canvas
+to Build's Diff, even before the Build card exists. Save feedback on file
+headers or lines, then click **Send to agent**. Start `moe sdlc build` for
+the run to receive it. Build's `code.md` and Review's canvas can also
+nominate files. On a review-only run with zero commits, declare
+`"ship":"none"` in Build's `test.md` to close through the ordinary ship gate.
+
+The Diff uses the canvas comment rail. Hover a row and press `c` or the
+comment button, select text inside a line, or select a range. Hover a file
+header to comment on the whole file, including a binary file or gitlink.
+The base reader uses one numbered column. The patch starts with its changes
+and three lines around them. **Show whole file** expands it, and **Inline**
+and **Side by side** switch its view. The status says **Commits only** and
+checks for uncommitted changes separately.
 
 ```
 moe input add moe/change-auth-defaults --at code:internal/auth/flags.go:40-44 "Why a flag?"
@@ -836,15 +846,12 @@ moe input add moe/change-auth-defaults --at base:internal/auth/old.go:12 "Still 
 moe input add moe/change-auth-defaults --at code:docs/logo.png "Lighter, please."
 ```
 
-A code comment records the file's path, its side and the file's Git blob id,
-so it survives the rebase that ships the run. It also records the diff it was
-made on (its base and head commits) and a copy of the rows the page showed
-around it. As the code moves the page keeps a comment beside its quoted lines,
-marks it when they have been rewritten, and lists one whose file has left the
-diff under **Not in the diff now**; either way the rail shows the stored rows
-and links **Show the diff as reviewed**, which opens the Diff tab at that
-comment's own diff. The agent receives it as `code `<path>` L<lines>`, quoting
-the lines.
+A code comment records its path, side, Git object, base and head. A line
+comment also saves a bounded excerpt. As code moves, the rail looks for the
+quoted text and marks a passage that changed. Other base comments show their
+stored context and an **Open base file** link. **Show the diff as reviewed**
+opens the recorded comparison or base file at the comment. The agent receives
+the address, quote and feedback when the comment is sent.
 
 A run's commits live in its source tree until they ship, so MoE keeps them in
 the project's canonical repository, `projects/<p>/src`, under
@@ -853,8 +860,8 @@ when the run is pushed and again when the tree is released (a merge, a
 reconciled PR, a close, a rebind or a reap), `final`, the branch tip, and
 `base`, its merge base. A comment whose pin fails is saved all the same, with a
 warning. The refs stay on this box: nothing pushes them, and a fresh checkout
-of the bureaucracy has none. Once the tree is gone, build's Diff tab shows
-`base..final`, read-only. A merged run's push page carries a Diff tab of its
+of the bureaucracy has none. Once the tree is gone, Build's Diff tab can show
+`base..final` or an individual comment's pinned comparison, read-only. A merged run's push page carries a Diff tab of its
 own, linked from the Push card, of what the merge shipped, worked out from the
 merged commit and the two pins by comparing trees, so a squash, a rebase and a
 merge commit all show the run's own change; when the merged result was altered

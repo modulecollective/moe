@@ -20,16 +20,18 @@ import (
 
 // canvasVM backs the canvas read-only page.
 type canvasVM struct {
-	Project  string
-	Slug     string
-	Stage    string
-	File     string        // the canvas file shown, empty for a file-form canvas
-	Body     template.HTML // rendered markdown (empty when no file)
-	ModTime  string        // relTime text, empty when no file
-	ModTitle string        // the exact modified time
-	Missing  bool          // true when the canvas file isn't on disk yet
-	Gate     string        // the file's gate status, as its card shows it; empty for none
-	Path     string        // absolute path; surfaced in the empty-state message
+	Project     string
+	Slug        string
+	Stage       string
+	File        string        // the canvas file shown, empty for a file-form canvas
+	Body        template.HTML // rendered markdown (empty when no file)
+	ModTime     string        // relTime text, empty when no file
+	ModTitle    string        // the exact modified time
+	Missing     bool          // true when the canvas file isn't on disk yet
+	ReviewURL   string
+	ReviewCount int
+	Gate        string // the file's gate status, as its card shows it; empty for none
+	Path        string // absolute path; surfaced in the empty-state message
 	// Comments is the comment rail; nil leaves the page read-only.
 	Comments *commentsVM
 	// Tabs switches between a stage's views: Canvas for a file-form stage
@@ -90,8 +92,18 @@ func (s *server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	vm.Comments = s.canvasComments(projectID, slug, stage, file, checkout)
 	vm.Tabs.withStageCount(vm.Comments)
 	body, raw, mod, err := readCanvas(checkout, projectID, slug, stage, file, refs, imageURL(canvasImageBase(projectID, slug, stage)))
-	if err == nil && s.opts.CanvasGate != nil {
-		vm.Gate = s.opts.CanvasGate(stage, file, raw)
+	if err == nil {
+		if s.opts.CanvasGate != nil {
+			gate := s.opts.CanvasGate(stage, file, raw)
+			vm.Gate = gate.Status
+			if vm.ReviewURL = s.diffURL(projectID, slug); vm.ReviewURL != "" {
+				paths := map[string]bool{}
+				for _, n := range gate.ReviewFiles {
+					paths[n.Path] = true
+				}
+				vm.ReviewCount = len(paths)
+			}
+		}
 	}
 	if err == nil && stage == dash.IntentDocID {
 		body, mod, err = withIntentStatus(checkout, projectID, slug, body, mod, refs)

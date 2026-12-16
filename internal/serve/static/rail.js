@@ -59,6 +59,7 @@
     const boxText = doc.getElementById('comment-box-text');
     const boxQuote = doc.getElementById('comment-box-quote');
     const boxError = doc.getElementById('comment-box-error');
+    const boxRefresh = box.querySelector('[data-comment-refresh]');
     const add = doc.getElementById('comment-add');
     const storage = (() => { try { return root.localStorage; } catch (_) { return null; } })();
     aside.hidden = false;
@@ -124,6 +125,7 @@
       boxQuote.textContent = current.mode === 'edit' ? 'Editing #' + current.id : (current.quote || page.label(current));
       boxText.value = text || '';
       boxError.hidden = true;
+      boxRefresh.hidden = true;
       box.hidden = false;
       place();
       boxText.focus();
@@ -145,13 +147,28 @@
     box.addEventListener('submit', e => { e.preventDefault(); save(); });
     box.querySelector('[data-comment-cancel]').addEventListener('click', closeBox);
 
+    boxRefresh.addEventListener('click', async () => {
+      if (!page.refreshPassage || !current) return;
+      try {
+        const refreshed = await page.refreshPassage(current);
+        if (!refreshed) {
+          boxError.textContent = 'This passage is unavailable. Your draft is saved for this file.';
+          return;
+        }
+        openBox(refreshed, boxText.value);
+        boxError.textContent = 'Review the refreshed passage before saving.';
+        boxError.hidden = false;
+      } catch (_) {
+        boxError.textContent = 'Could not refresh the passage. Your draft is still available.';
+      }
+    });
     async function post(url, fields) {
       const form = new FormData();
       for (const [k, v] of Object.entries(fields || {})) form.append(k, v);
       const r = await root.fetch(url, { method: 'POST', body: form, headers: { Accept: 'application/json' } });
       let data = {};
       try { data = await r.json(); } catch (_) { data = { error: r.statusText }; }
-      if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+      if (!r.ok) throw Object.assign(new Error(data.error || ('HTTP ' + r.status)), { refresh: data.refresh });
       return data;
     }
     let saving = false;
@@ -172,6 +189,7 @@
       } catch (err) {
         boxError.textContent = err.message;
         boxError.hidden = false;
+        boxRefresh.hidden = !(err.refresh && page.refreshPassage);
       } finally { saving = false; }
     }
 
@@ -404,7 +422,11 @@
     // What a page shows changes in places the board signal does not
     // watch (a live session's worktree, a source tree): refetch on a short
     // clock while the page shows.
-    root.setInterval(() => { if (!doc.hidden && root.moeLive) root.moeLive.refresh(); }, 4000);
+    root.setInterval(() => {
+      if (doc.hidden) return;
+      if (root.moeLive) root.moeLive.refresh();
+      if (page.tick) page.tick();
+    }, 4000);
 
     const api = {
       open: openBox, showAdd, hideAdd, place, refresh, status,

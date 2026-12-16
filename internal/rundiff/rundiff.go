@@ -8,10 +8,12 @@
 package rundiff
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/modulecollective/moe/internal/git"
 )
@@ -512,16 +514,18 @@ func splitLines(text string) []string {
 	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 }
 
-// Dirty reports whether dir has the run branch checked out with changes
-// that are not committed: the page says so in a line and shows commits
-// only. A tree parked on another branch is not this run's work.
-func Dirty(src Source) bool {
-	ref, err := git.OutputLocal(src.Dir, "symbolic-ref", "-q", "HEAD")
-	if err != nil || strings.TrimSpace(ref) != "refs/heads/"+src.Branch {
-		return false
+// WorktreeDirty inspects the working tree only when it holds the run
+// branch. Failed or out-of-scope probes report an unknown result.
+func WorktreeDirty(ctx context.Context, src Source) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	ref, err := git.Inspect(ctx, src.Dir, 4096, "symbolic-ref", "-q", "HEAD")
+	if err != nil {
+		return false, err
 	}
-	// No optional locks: a page polls this while the agent commits in the
-	// same tree, and a status that refreshed the index would take its lock.
-	out, err := git.OutputLocal(src.Dir, "--no-optional-locks", "status", "--porcelain")
-	return err == nil && strings.TrimSpace(out) != ""
+	if strings.TrimSpace(ref) != "refs/heads/"+src.Branch {
+		return false, errors.New("the run branch is not checked out")
+	}
+	status, err := git.Inspect(ctx, src.Dir, 1<<20, "status", "--porcelain")
+	return status != "", err
 }

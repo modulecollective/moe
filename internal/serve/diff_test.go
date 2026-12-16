@@ -308,6 +308,7 @@ func TestDiffPageBounds(t *testing.T) {
 	dir := gittest.Init(t)
 	gittest.Run(t, dir, "checkout", "-q", "-B", "main")
 	gittest.WriteFile(t, filepath.Join(dir, "keep.txt"), "x\n")
+	gittest.WriteFile(t, filepath.Join(dir, "many/f399.txt"), "original omitted file\n")
 	gittest.Commit(t, dir, "base")
 	gittest.Run(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 	gittest.Run(t, dir, "checkout", "-q", "-b", rundifftest.Branch)
@@ -324,9 +325,11 @@ func TestDiffPageBounds(t *testing.T) {
 	if n := strings.Count(page, `<details class="diff-file"`); n != rundiff.MaxFiles {
 		t.Errorf("%d sections, want %d", n, rundiff.MaxFiles)
 	}
-	if !strings.Contains(page, "1 more file not shown:") || !strings.Contains(page, "<li>many/f399.txt</li>") {
+	if !strings.Contains(page, "Patch omitted") || !strings.Contains(page, "many/f399.txt</span>") ||
+		!strings.Contains(page, "file=many%2Ff399.txt") {
 		t.Error("the file past the bound is not listed")
 	}
+	requireBaseText(t, getOK(t, s, diffPage+"?file=many%2Ff399.txt"), "original omitted file")
 }
 
 // TestDiffPageStates: no commits past the base, no source tree, a run
@@ -339,8 +342,11 @@ func TestDiffPageStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	gittest.WriteFile(t, filepath.Join(src.Dir, "mod.go"), "dirty\n")
-	if page := getOK(t, s, diffPage); !strings.Contains(page, "Uncommitted changes in the working tree are not shown.") {
-		t.Error("a dirty tree is not named")
+	if page := getOK(t, s, diffPage); !strings.Contains(page, "Commits only") {
+		t.Error("the Diff page does not say it shows commits only")
+	}
+	if status := getOK(t, s, diffPage+"?worktree=1"); !strings.Contains(status, `"dirty":true`) {
+		t.Fatalf("working-tree status = %s", status)
 	}
 
 	empty := gittest.Init(t)

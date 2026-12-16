@@ -1,12 +1,14 @@
 package input
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/git"
@@ -22,6 +24,7 @@ var (
 	// ErrBadAnchor reports a comment address the run does not have: an
 	// unknown stage or file, or lines outside the file as it stands.
 	ErrBadAnchor = errors.New("input: no such passage")
+	ErrStaleBase = errors.New("the base file changed; refresh to review it again")
 	// ErrNotHeld reports an edit or withdrawal of an entry that is not a
 	// held comment. Once sent, a comment is fixed.
 	ErrNotHeld = errors.New("input: entry is not a held comment")
@@ -41,9 +44,9 @@ const maxReply = 2000
 // inclusive source line range. Quote, when set, is a selection inside
 // those lines; empty means the lines themselves.
 //
-// A code address names Path, a file of the run's diff, and Side in place
-// of Stage and File: rundiff.Base for a line of the base file, empty for
-// a line of the run's file.
+// A code address names Path and Side in place of Stage and File.
+// The base side accepts any file at the merge base. The run side
+// addresses files changed by the run.
 //
 // Locate resolves the checkout a stage's canvas is read from — the same
 // routing the canvas page reads through, so a live session's worktree is
@@ -51,14 +54,15 @@ const maxReply = 2000
 // code address, as the Diff page reads it. The writer calls them under
 // its lock.
 type At struct {
-	Stage      string
-	File       string
-	Path       string
-	Side       string
-	Start, End int
-	Quote      string
-	Locate     func(stage string) (checkout string, err error)
-	Source     func() (rundiff.Source, error)
+	Stage                      string
+	File                       string
+	Path                       string
+	Side                       string
+	Start, End                 int
+	Quote                      string
+	ExpectedBase, ExpectedBlob string
+	Locate                     func(stage string) (checkout string, err error)
+	Source                     func() (rundiff.Source, error)
 	// PinErr is set by the writer when a code comment's diff could not be
 	// pinned in the canonical repository. The comment is saved all the
 	// same, its hunk copy standing in; the caller reports the failure.
@@ -275,7 +279,8 @@ func parseWholeFile(spec string) (At, bool) {
 	if !ok || rest == "" || word != codeWord && word != baseWord {
 		return At{}, false
 	}
-	if isLines(rest[strings.LastIndex(rest, ":")+1:]) {
+	cut := strings.LastIndex(rest, ":")
+	if (cut >= 0 || word == codeWord) && isLines(rest[cut+1:]) {
 		return At{}, false
 	}
 	side := rundiff.Run
@@ -375,13 +380,20 @@ func (at *At) resolveCode(runID string) (*Anchor, error) {
 	if err != nil {
 		return nil, refusal.Mark(fmt.Errorf("%w: %v", ErrBadAnchor, err))
 	}
-	d, err := rundiff.Read(src)
+	base, head, err := rundiff.Ends(src)
 	switch {
 	case errors.Is(err, rundiff.ErrNoTree):
 		return nil, refusal.Mark(fmt.Errorf("%w: the run has no source tree on this box", ErrBadAnchor))
 	case errors.Is(err, rundiff.ErrNoBranch):
 		return nil, refusal.Mark(fmt.Errorf("%w: the source tree has no run branch %s", ErrBadAnchor, src.Branch))
 	case err != nil:
+		return nil, err
+	}
+	if at.Side == rundiff.Base {
+		return at.resolveBase(src, runID, base, head)
+	}
+	d, err := rundiff.ReadBetween(src.Dir, base, head)
+	if err != nil {
 		return nil, err
 	}
 	f := d.FileOn(at.Path, at.Side)
@@ -391,9 +403,9 @@ func (at *At) resolveCode(runID string) (*Anchor, error) {
 		}
 		return nil, refusal.Mark(fmt.Errorf("%w: %s is not a file of the run's diff", ErrBadAnchor, at.Path))
 	}
-	at.PinErr = rundiff.PinHead(src, runID, d.Head)
 	if at.Start == 0 && at.End == 0 {
 		// The file as a whole: any file of the diff, lines or none.
+		at.PinErr = rundiff.PinHead(src, runID, d.Head)
 		return &Anchor{Path: at.Path, Side: at.Side, Blob: f.BlobOn(at.Side), Base: d.Base, Head: d.Head}, nil
 	}
 	switch {
@@ -424,14 +436,116 @@ func (at *At) resolveCode(runID string) (*Anchor, error) {
 	if f.Lines() {
 		other, err := rundiff.Blob(src.Dir, f.BlobOn(otherSide(at.Side)))
 		if err == nil {
-			oldLines, newLines := other, lines
-			if at.Side == rundiff.Base {
-				oldLines, newLines = lines, other
-			}
-			a.Hunk = storedHunk(rundiff.Excerpt(f, oldLines, newLines, at.Side, at.Start, at.End, maxHunkRows, maxHunkBytes))
+			a.Hunk = storedHunk(rundiff.Excerpt(f, other, lines, at.Side, at.Start, at.End, maxHunkRows, maxHunkBytes))
 		}
 	}
+	at.PinErr = rundiff.PinHead(src, runID, d.Head)
 	return a, nil
+}
+
+func (at *At) resolveBase(src rundiff.Source, runID, base, head string) (*Anchor, error) {
+	ctx := context.Background()
+	if at.ExpectedBase != "" && at.ExpectedBase != base {
+		return nil, refusal.Mark(ErrStaleBase)
+	}
+	f, err := rundiff.ResolveBase(ctx, src.Dir, base, at.Path)
+	if errors.Is(err, rundiff.ErrBasePath) {
+		if at.ExpectedBlob != "" {
+			return nil, refusal.Mark(ErrStaleBase)
+		}
+		return nil, refusal.Mark(fmt.Errorf("%w: %q: %v", ErrBadAnchor, at.Path, err))
+	}
+	if err != nil {
+		return nil, err
+	}
+	if at.ExpectedBlob != "" && at.ExpectedBlob != f.Blob {
+		return nil, refusal.Mark(ErrStaleBase)
+	}
+	a := &Anchor{Path: f.Path, Side: rundiff.Base, Blob: f.Blob, Base: base, Head: head, Start: at.Start, End: at.End}
+	if !a.IsWholeFile() || a.End != 0 {
+		if err := at.basePassage(ctx, src.Dir, f, a); err != nil {
+			return nil, err
+		}
+	}
+	at.PinErr = rundiff.PinHead(src, runID, head)
+	return a, nil
+}
+
+func (at *At) basePassage(ctx context.Context, dir string, f rundiff.BaseFile, a *Anchor) error {
+	if a.Start < 1 || a.End < a.Start {
+		return refusal.Mark(fmt.Errorf("%w: invalid line range for %q", ErrBadAnchor, f.Path))
+	}
+	excerptStart := max(1, a.Start-rundiff.ContextLines)
+	var h rundiff.Hunk
+	var quote strings.Builder
+	last, bytesLeft, nonblank := 0, maxHunkBytes, false
+	note, err := rundiff.ScanBase(ctx, dir, f, func(line rundiff.BaseLine) bool {
+		last = line.Number
+		if line.Number >= a.Start && line.Number <= a.End {
+			nonblank = nonblank || line.Nonblank
+			if quote.Len() < maxQuote {
+				text := line.Text
+				if quote.Len() == 0 {
+					text = strings.TrimLeftFunc(text, unicode.IsSpace)
+					if text == "" {
+						text = line.FirstContent
+					}
+				} else {
+					quote.WriteByte('\n')
+				}
+				quote.WriteString(clip(text, maxQuote-quote.Len()))
+			}
+		}
+		if line.Number >= excerptStart && len(h.Rows) < maxHunkRows && bytesLeft > 0 {
+			text := clip(line.Text, bytesLeft)
+			h.Rows = append(h.Rows, rundiff.Row{Kind: rundiff.Context, Old: line.Number, Text: text})
+			bytesLeft -= len(text)
+		}
+		return line.Number < a.End || line.Number-a.End < rundiff.ContextLines
+	})
+	if err != nil {
+		return err
+	}
+	if last < a.End {
+		return refusal.Mark(fmt.Errorf("%w: lines %d-%d are outside %q. %s", ErrBadAnchor, a.Start, a.End, a.Path, note))
+	}
+	if !nonblank || strings.TrimSpace(quote.String()) == "" {
+		return refusal.Mark(fmt.Errorf("%w: lines %d-%d of %q are blank", ErrBadAnchor, a.Start, a.End, a.Path))
+	}
+	a.Quote = strings.TrimSpace(quote.String())
+	if q := strings.TrimSpace(at.Quote); q != "" {
+		a.Quote = clip(q, maxQuote)
+	}
+	h.OldStart, h.OldCount = excerptStart, len(h.Rows)
+	a.Hunk = storedHunk(&h)
+
+	// Changed text keeps its ordinary patch context when both sides
+	// fit. The bounded neutral excerpt remains for other base files.
+	if a.Base != a.Head {
+		if d, err := rundiff.ReadBetween(dir, a.Base, a.Head); err == nil {
+			if changed := d.FileOn(f.Path, rundiff.Base); changed != nil && changed.Lines() {
+				old, oldErr := rundiff.BlobBytes(dir, f.Blob, rundiff.BaseWindowBytes)
+				var next []byte
+				var nextErr error
+				if changed.NewBlob != "" {
+					next, nextErr = rundiff.BlobBytes(dir, changed.NewBlob, rundiff.BaseWindowBytes)
+				}
+				if oldErr == nil && nextErr == nil {
+					if patch := rundiff.Excerpt(changed, baseExcerptLines(old), baseExcerptLines(next), rundiff.Base, a.Start, a.End, maxHunkRows, maxHunkBytes); patch != nil {
+						a.Hunk = storedHunk(patch)
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func baseExcerptLines(blob []byte) []string {
+	if len(blob) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(string(blob), "\n"), "\n")
 }
 
 func otherSide(side string) string {

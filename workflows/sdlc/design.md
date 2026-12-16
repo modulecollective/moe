@@ -27,6 +27,9 @@ complete format (the JSON fence is required):
   set the first gate to close. The harness closes without another question;
   `moe sdlc reopen` is the takeback.
 
+The gate may include `"review_files":[{"path":"internal/example.go","reason":"Defines the behavior under review."}]` on any verdict. Each entry names one literal repository-relative file and gives a one-line plain-text reason of up to 240 characters. Build · Diff links to these files at the run's merge base.
+Design entry preserves a valid list when it resets the verdict.
+
 Missing, malformed, bare JSON and unknown statuses are unready. A ready stamp
 permits normal advancement under existing consent; it starts nothing by itself.
 

@@ -19,19 +19,20 @@
     {{template "comment_body" .}}
     {{if and .Held $.Open}}<div class="comment-actions"><button class="btn small" type="button" data-comment-edit>Edit</button><button class="btn small danger" type="button" data-comment-withdraw>Withdraw</button></div>{{end}}
   </li>{{end}}</ol>
-  {{if .Away}}<div class="comment-away"><h3>Not in the diff now</h3>
+  {{if .Away}}<div class="comment-away"><h3>{{if .BaseReader}}Other comments{{else}}Not in the diff now{{end}}</h3>
   <ol class="comments-away">{{range .Away}}<li class="comment{{if .Held}} is-held{{end}}{{if .Withdrawn}} is-withdrawn{{end}}" id="comment-{{.ID}}" data-id="{{.ID}}" data-quote="{{.Quote}}">
     <div class="comment-meta"><span class="badge{{if .Held}} badge-mark{{end}}">{{.State}}</span><a class="mono" href="#comment-{{.ID}}" title="Entry #{{.ID}} at {{.Version}}">#{{.ID}}</a>{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}</div>
     <p class="comment-where mono">{{.Where}}</p>
     <blockquote class="comment-quote">{{.Quote}}</blockquote>
     {{template "comment_body" .}}
-    {{if and .Held $.Open}}<div class="comment-actions"><button class="btn small danger" type="button" data-comment-withdraw>Withdraw</button></div>{{end}}
+    {{if and .Held $.Open}}<div class="comment-actions"><button class="btn small" type="button" data-comment-edit>Edit</button><button class="btn small danger" type="button" data-comment-withdraw>Withdraw</button></div>{{end}}
   </li>{{end}}</ol></div>{{end}}
 </div>{{end}}
 
 {{/* The part of a saved comment both lists show under its quote: the hunk
      as commented on, the text and the agent's reply. */}}
 {{define "comment_body"}}{{with .Hunk}}<div class="comment-hunk" aria-label="The lines as commented on"><div class="comment-hunk-head mono">{{.Header}}</div>{{range .Rows}}<div class="hrow {{.Kind}}"><span class="ln" data-ln="{{.Old}}"></span><span class="ln" data-ln="{{.New}}"></span><span class="tx">{{.Text}}</span></div>{{end}}</div>{{end}}
+    {{with .OpenFile}}<p class="comment-reviewed"><a href="{{.}}" data-open-base-file>Open base file</a></p>{{end}}
     {{with .AsReviewed}}<p class="comment-reviewed"><a href="{{.}}">Show the diff as reviewed</a></p>{{end}}
     <p class="comment-text" data-comment-text>{{.TextHTML}}</p>
     {{if .Reply}}<p class="comment-reply"><span class="comment-reply-label">Agent{{if .ReplyLive}} · this turn{{end}}</span> {{.Reply}}</p>{{end}}{{end}}
@@ -43,7 +44,7 @@
   <label class="sr-only" for="comment-box-text">Comment</label>
   <textarea class="field" id="comment-box-text" name="text" rows="3" placeholder="{{.}}" aria-describedby="comment-box-hint"></textarea>
   <p class="input-hint" id="comment-box-hint"><kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> saves · <kbd>Esc</kbd> closes. Saved comments wait for Send.</p>
-  <p class="comment-error" id="comment-box-error" role="alert" hidden></p>
+  <p class="comment-error" id="comment-box-error" role="alert" hidden></p><button class="btn small" type="button" data-comment-refresh hidden>Refresh file</button>
   <div class="comment-actions"><button class="btn small primary" type="submit">Save</button><button class="btn small" type="button" data-comment-cancel>Cancel</button></div>
 </form>
 {{end}}

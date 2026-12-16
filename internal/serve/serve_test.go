@@ -837,11 +837,11 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 		CanvasCheckout: func(_, _, _ string) (string, error) {
 			return root, nil
 		},
-		CanvasGate: func(_, _, body string) string {
+		CanvasGate: func(_, _, body string) CanvasGate {
 			if strings.Contains(body, `"ready"`) {
-				return "ready"
+				return CanvasGate{Status: "ready"}
 			}
-			return ""
+			return CanvasGate{}
 		},
 		RunStages:   ladderStages,
 		CanvasFiles: buildCanvasFiles,

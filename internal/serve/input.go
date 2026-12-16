@@ -23,6 +23,7 @@ import (
 
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/rundiff"
 )
 
 // inputFormVM is a run's one input box, on its page.
@@ -79,8 +80,12 @@ func (vm inputEntryVM) withComment(projectID, slug string, e input.Entry, diffUR
 	}
 	vm.CommentAt = e.Anchor.Address()
 	if e.Anchor.IsCode() {
-		if url := diffURL(projectID, slug); url != "" {
-			vm.CommentURL = fmt.Sprintf("%s#comment-%d", url, e.ID)
+		if href := diffURL(projectID, slug); href != "" {
+			if e.Anchor.Side == rundiff.Base {
+				vm.CommentURL = baseCommentHref(href, nil, e.Anchor.Path, e.Anchor.Start, e.ID)
+			} else {
+				vm.CommentURL = fmt.Sprintf("%s#comment-%d", href, e.ID)
+			}
 		}
 		return vm
 	}

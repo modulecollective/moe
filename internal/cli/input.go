@@ -39,7 +39,7 @@ func init() {
 		Run:     runInputAdd,
 		Shared: []sharedOperation{sharedRunInput("note_run", "Give a run input for its next turn; when it is waiting for input, this answers it. "+
 			"With at it is instead a comment on those lines, saved and held until send_comments: <stage>[/<file>]:<start>[-<end>] for canvas lines, "+
-			"code:<path>:<start>[-<end>] for lines of the run's file in its committed diff, base:<path>:<start>[-<end>] for lines of the base file, "+
+			"code:<path>:<start>[-<end>] for lines of the run's file in its committed diff, base:<path>:<start>[-<end>] for lines of any file at the run's merge base, "+
 			"code:<path> or base:<path> for the file as a whole.")},
 		argKind: argProjectRun,
 	})
@@ -79,7 +79,7 @@ func runInputAdd(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "With --at the text is a comment on those lines, quoted from the source:")
 		moePrintln(stderr, "<stage>[/<file>]:<start>[-<end>] for a stage's canvas,")
 		moePrintln(stderr, "code:<path>:<start>[-<end>] for the run's file in its committed diff,")
-		moePrintln(stderr, "base:<path>:<start>[-<end>] for the base file; code:<path> or")
+		moePrintln(stderr, "base:<path>:<start>[-<end>] for any file at the run's merge base; code:<path> or")
 		moePrintln(stderr, "base:<path> for the file as a whole, a picture or other binary included.")
 		moePrintln(stderr, "A comment is saved and held: nothing reaches the agent until")
 		moePrintln(stderr, "`moe input send <project>/<run>`.")

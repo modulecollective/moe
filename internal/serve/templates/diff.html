@@ -1,16 +1,19 @@
 {{with .Page}}{{template "shell_open" $.Shell}}
 <header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>{{sentence .Stage}}</h1>
   {{template "diff_status" .}}
+  <p class="status-line diff-dirty" id="diff-dirty" role="status" hidden></p>
   <p class="diff-moved" id="diff-moved" role="status" hidden>The diff has changed. <button class="btn small" type="button" data-diff-refresh>Refresh</button></p></div>
-  {{if not .State}}{{with .Comments}}<div class="comment-head-slot" id="comment-head-slot" hidden>{{template "comment_head" .}}<p class="comment-status" id="comment-status" role="status"></p></div>{{end}}{{end}}</div>
+  {{if or (not .State) .Index}}{{with .Comments}}<div class="comment-head-slot" id="comment-head-slot" hidden>{{template "comment_head" .}}<p class="comment-status" id="comment-status" role="status"></p></div>{{end}}{{end}}</div>
   <div class="stage-tabs-row">{{with .Tabs}}{{template "stage_tabs" .}}{{end}}{{if not .State}}<div class="segmented small diff-views" role="group" aria-label="View"><button type="button" data-diff-view="inline" aria-pressed="{{if eq .View "inline"}}true{{else}}false{{end}}">Inline</button><button type="button" data-diff-view="split" aria-pressed="{{if eq .View "split"}}true{{else}}false{{end}}">Side by side</button></div>{{end}}</div></header>
 <link rel="stylesheet" href="/static/rail.css"><link rel="stylesheet" href="/static/diff.css">
 {{if or (eq .State "notree") (eq .State "unavailable") (eq .State "pending")}}<p class="empty">{{.Reason}}{{with .PRURL}} The PR is the record: <a href="{{.}}">{{.}}</a>.{{end}}</p>
 {{template "diff_orphans" .}}
-{{else if eq .State "empty"}}<p class="empty">{{if .Merged}}<code>{{.Branch}}</code> has merged into <code>{{.Default}}</code>, so nothing is left past its base.{{with .PRURL}} The PR is the record: <a href="{{.}}">{{.}}</a>.{{end}}{{else}}No changes yet on <code>{{.Branch}}</code>.{{end}}</p>
-{{template "diff_orphans" .}}
+{{else if and (eq .State "empty") (not .Index)}}{{template "diff_empty" .}}{{template "diff_orphans" .}}
 {{else}}<div class="diff-layout" id="diff-layout"{{with .Comments}} data-comments="{{if .Open}}open{{else}}closed{{end}}" data-run="{{.Project}}/{{.Slug}}"{{end}}>
+<div class="diff-main" data-view="{{.View}}">
+{{with .Index}}{{template "diff_files" .}}{{end}}
 {{template "diff_body" .}}
+</div>
 {{with .Comments}}<aside class="comment-rail" aria-label="Comments" hidden>
 {{template "comment_rail" .}}
 {{template "comment_box" "Comment on these lines"}}
@@ -22,17 +25,62 @@
 
 {{/* The live response: the status line carries the diff's identity, so
      the page refetches its body only when the pair of commits moves. */}}
-{{define "diff.html:live"}}{{with .Page}}{{with .Tabs}}{{template "stage_tabs" .}}{{end}}{{template "diff_status" .}}{{if not .State}}{{with .Comments}}{{template "comment_head" .}}{{template "comment_rail" .}}{{end}}{{end}}{{end}}{{end}}
+{{define "diff.html:live"}}{{with .Page}}{{with .Tabs}}{{template "stage_tabs" .}}{{end}}{{template "diff_status" .}}{{with .Index}}{{template "diff_file_count" .}}{{template "diff_index_rows" .}}{{end}}{{if or (not .State) .Index}}{{with .Comments}}{{template "comment_head" .}}{{template "comment_rail" .}}{{end}}{{end}}{{end}}{{end}}
 
 {{define "diff_orphans"}}{{with .Comments}}{{if .Away}}<section class="diff-orphans" aria-label="Code comments"><div class="section-head"><h2>Code comments</h2></div>{{template "comment_rail" .}}</section>{{end}}{{end}}{{end}}
 
-{{define "diff_status"}}<p class="status-line diff-status" id="diff-status" data-live data-identity="{{.Identity}}"><span class="badge mono">{{.Branch}}</span>{{if .Identity}} · {{.Commits}} commit{{if ne .Commits 1}}s{{end}} · {{.FileCount}} file{{if ne .FileCount 1}}s{{end}} · <span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span> · <span class="mono" title="{{.Identity}}">{{.BaseShort}}..{{.HeadShort}}</span>{{end}}{{if .Dirty}}<span class="diff-dirty">Uncommitted changes in the working tree are not shown.</span>{{end}}{{with .CurrentURL}} · <a href="{{.}}">Show the current diff</a>{{end}}{{with .Note}}<span class="diff-kept">{{.}}</span>{{end}}</p>{{end}}
+{{define "diff_status"}}<p class="status-line diff-status" id="diff-status" data-live data-identity="{{.Identity}}" data-base="{{.BaseShort}}"{{if .Live}} data-worktree{{end}}><span class="badge mono">{{.Branch}}</span>{{if .Identity}} · {{.Commits}} commit{{if ne .Commits 1}}s{{end}} · {{.FileCount}} file{{if ne .FileCount 1}}s{{end}} · <span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span> · <span class="mono" title="{{.Identity}}">{{.BaseShort}}..{{.HeadShort}}</span>{{end}}{{if .Live}} · Commits only{{end}}{{with .CurrentURL}} · <a href="{{.}}">Show the current diff</a>{{end}}{{with .Note}}<span class="diff-kept">{{.}}</span>{{end}}</p>{{end}}
 
 {{define "diff_body"}}<div class="diff-body" id="diff-body" data-identity="{{.Identity}}" data-view="{{.View}}">
-<nav class="diff-index" aria-label="Files"><ol>{{range .Files}}<li><a href="#file-{{.N}}"><span class="diff-st st-{{.Status}}" title="{{.Word}}">{{.Status}}</span><span class="diff-index-path mono">{{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}</span><span class="diff-index-stat">{{if .Binary}}binary{{else}}<span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span>{{end}}</span>{{if .Comments}}<span class="n" title="{{.Comments}} comment{{if ne .Comments 1}}s{{end}}">{{.Comments}}</span>{{end}}</a></li>{{end}}</ol>
+{{if .Reader}}{{template "diff_reader" .Reader}}
+{{else if eq .State "empty"}}{{template "diff_empty" .}}
+{{else}}
+{{if not .Index}}<nav class="diff-index" aria-label="Files"><ol>{{range .Files}}<li><a href="#file-{{.N}}"><span class="diff-st st-{{.Status}}" title="{{.Word}}">{{.Status}}</span><span class="diff-index-path mono">{{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}</span><span class="diff-index-stat">{{if .Binary}}binary{{else}}<span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span>{{end}}</span>{{if .Comments}}<span class="n" title="{{.Comments}} comment{{if ne .Comments 1}}s{{end}}">{{.Comments}}</span>{{end}}</a></li>{{end}}</ol>
 {{if .Omitted}}<p class="meta">{{len .Omitted}} more file{{if ne (len .Omitted) 1}}s{{end}} not shown:</p><ul class="diff-omitted mono">{{range .Omitted}}<li>{{.}}</li>{{end}}</ul>{{end}}</nav>
+{{end}}
 {{range .Files}}{{template "diff_file" .}}{{end}}
+{{end}}
 </div>{{end}}
+
+{{define "diff_empty"}}<p class="empty">{{if .Merged}}<code>{{.Branch}}</code> has merged into <code>{{.Default}}</code>, so nothing is left past its base.{{with .PRURL}} The PR is the record: <a href="{{.}}">{{.}}</a>.{{end}}{{else}}No changes yet on <code>{{.Branch}}</code>.{{end}}{{if and .Index (not .Index.Rows)}} <a href="#find-file" data-find-file>Find file</a>{{end}}</p>{{end}}
+
+{{define "diff_files"}}<nav class="diff-index" aria-label="Files" data-diff-index>
+  <div class="diff-index-controls">
+    <button class="btn small diff-files-toggle" type="button" id="diff-files-toggle" aria-controls="diff-index-scroll" aria-expanded="true">Files</button>
+    {{template "diff_file_count" .}}
+    <a class="btn small diff-find-toggle" href="#find-file" data-find-file>Find file</a>
+  </div>
+  <form class="diff-find" id="find-file" action="{{.URL}}" method="get" data-search-url="{{.SearchURL}}">
+    {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+    <label class="sr-only" for="diff-find-path">Find file at the base</label>
+    <input class="field mono" id="diff-find-path" name="file" placeholder="Repository-relative path" autocomplete="off" required>
+    <button class="btn small" type="submit">Open</button>
+    <button class="btn small" type="button" data-find-close>Close</button>
+    <ul class="diff-find-results" id="diff-find-results" aria-label="Matching files" hidden></ul>
+    <p class="meta diff-find-message" id="diff-find-message" role="status"></p>
+  </form>
+  <div id="diff-index-scroll" class="diff-index-scroll">{{template "diff_index_rows" .}}</div>
+</nav>{{end}}
+
+{{define "diff_file_count"}}<span class="meta" id="diff-file-count" data-live>{{if .Changed}}{{.Changed}} changed{{end}}{{if .Nominated}}{{if .Changed}} · {{end}}{{.Nominated}} nominated{{end}}{{if .Commented}}{{if or .Changed .Nominated}} · {{end}}{{.Commented}} with comments{{end}}</span>{{end}}
+
+{{define "diff_index_rows"}}<div id="diff-index-rows" data-live>{{if .Rows}}<ol>{{range .Rows}}<li{{if .Selected}} class="is-selected"{{end}}>
+  <div class="diff-index-row">{{if .Href}}<a href="{{.Href}}"{{if and .Selected (not .Status)}} aria-current="page"{{end}}>{{else}}<span class="diff-index-label">{{end}}{{if .Status}}<span class="diff-st st-{{.Status}}" title="{{.Word}}">{{.Status}}</span>{{end}}<span class="diff-index-path mono">{{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}</span>{{if .Status}}<span class="diff-index-stat">{{if .Binary}}binary{{else}}<span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span>{{end}}</span>{{end}}{{if .Comments}}<span class="n" title="{{.Comments}} comment{{if ne .Comments 1}}s{{end}}">{{.Comments}}</span>{{end}}{{if .Href}}</a>{{else}}</span>{{end}}
+  {{if .Omitted}}<span class="meta">Patch omitted</span>{{end}}{{with .BaseURL}}<a class="diff-index-base" href="{{.}}">Base</a>{{end}}</div>
+  {{range .Reasons}}<p class="meta diff-index-reason"><strong>{{sentence .Stage}}</strong> · {{.Reason}}</p>{{end}}
+</li>{{end}}</ol>{{end}}</div>{{end}}
+
+{{define "diff_reader"}}<section class="diff-reader" aria-label="Base file">
+  <a class="diff-back" href="{{.Back}}">{{.BackLabel}}</a>
+  <details class="diff-file" id="file-base" open data-f="base" data-base-file data-base="{{.Commit}}" data-blob="{{.Blob}}" data-old-path="{{.Path}}" data-path="{{.Path}}"{{with .Lang}} data-lang="{{.}}"{{end}}>
+    <summary class="diff-file-head" id="base-file-title"><span class="badge">Base</span><span class="diff-path mono">{{.Path}}</span><span class="meta mono" title="{{.Commit}}">{{.Short}}</span>{{if .Writable}}<button class="btn small" type="button" data-base-comment>Comment on file</button>{{end}}</summary>
+    {{with .Note}}<p class="diff-note">{{.}}</p>{{end}}
+    {{if .Rows}}<div class="diff-rows" tabindex="0" aria-label="Lines of {{.Path}}. Arrow keys move, Shift extends, Enter comments."><div class="diff-hunk">
+      {{range .Rows}}<div class="drow ctx base-row" data-o="{{.Number}}"{{if .Clipped}} data-clipped{{end}}><span class="ln" data-ln="{{.Number}}"></span><span class="tx">{{.Text}}</span>{{if .Clipped}}<span class="base-clipped" aria-label="Line clipped">…</span>{{end}}</div>{{end}}
+    </div></div>{{end}}
+    {{with .Next}}<p class="diff-window-nav"><a href="{{.}}">Next lines</a></p>{{end}}
+  </details>
+</section>{{end}}
 
 {{define "diff_file"}}<details class="diff-file" id="file-{{.N}}" open data-f="{{.N}}" data-status="{{.Status}}" data-path="{{.Path}}"{{if ne .Status "A"}} data-old-path="{{or .OldPath .Path}}"{{end}}{{with .Lang}} data-lang="{{.}}"{{end}}>
 <summary class="diff-file-head"><span class="diff-st st-{{.Status}}" title="{{.Word}}">{{.Status}}</span><span class="diff-path mono">{{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}</span>{{if not .Binary}}<span class="diff-file-stat"><span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span></span>{{end}}{{with .Mode}}<span class="meta mono">{{.}}</span>{{end}}{{if .Lines}}<a class="diff-whole" href="{{if .Whole}}{{.LessHref}}{{else}}{{.FullHref}}{{end}}" data-diff-whole>{{if .Whole}}Show changes only{{else}}Show whole file{{end}}</a>{{end}}</summary>

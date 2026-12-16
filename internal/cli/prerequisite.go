@@ -106,7 +106,9 @@ func stageGateSection(root string, md *run.Metadata, stage string) (blocked bool
 			continue
 		}
 		blocked = true
-		for _, m := range gateTokenRE.FindAllStringSubmatch(parseTestCanvasSections(string(body))["Gate"], -1) {
+		section := parseTestCanvasSections(string(body))["Gate"]
+		prose := replaceGateFence("## Gate\n"+section, "\n")
+		for _, m := range gateTokenRE.FindAllStringSubmatch(prose, -1) {
 			names[m[1]] = true
 		}
 	}

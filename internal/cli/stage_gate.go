@@ -6,19 +6,23 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"github.com/modulecollective/moe/internal/rundiff"
 )
 
 var errNoStageGate = errors.New("no gate")
 
 // stageGate contains the validated fields from one canvas's first Gate.
 type stageGate struct {
-	Status   string
-	Ship     string
-	Serves   string
-	Chores   []string
-	Escalate bool
-	Reason   string
+	Status      string
+	Ship        string
+	Serves      string
+	Chores      []string
+	Escalate    bool
+	Reason      string
+	ReviewFiles []rundiff.ReviewFile
 }
 
 func parseStageGate(body, stage, file string) (stageGate, error) {
@@ -57,6 +61,18 @@ func parseStageGate(body, stage, file string) (stageGate, error) {
 			if err == nil && gate.Ship != "none" {
 				err = fmt.Errorf("invalid ship verdict %q", gate.Ship)
 			}
+		case key == "review_files" && (stage == "design" && file == "" || stage == "build" && file == "code.md" || stage == "review" && file == ""):
+			var entries []json.RawMessage
+			err = decodeGateValue(dec, &entries)
+			gate.ReviewFiles = make([]rundiff.ReviewFile, 0, len(entries))
+			for _, entry := range entries {
+				if err != nil {
+					break
+				}
+				var f rundiff.ReviewFile
+				f, err = parseReviewFile(entry)
+				gate.ReviewFiles = append(gate.ReviewFiles, f)
+			}
 		case key == "serves" && stage == "review":
 			err = decodeGateValue(dec, &gate.Serves)
 		case key == "chores" && stage == "review":
@@ -87,6 +103,43 @@ func parseStageGate(body, stage, file string) (stageGate, error) {
 	default:
 		return stageGate{}, fmt.Errorf("invalid gate status %q", gate.Status)
 	}
+}
+
+func parseReviewFile(raw json.RawMessage) (rundiff.ReviewFile, error) {
+	var f rundiff.ReviewFile
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
+		return f, errors.New("review file must be an object")
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		token, _ := dec.Token()
+		key := token.(string)
+		if seen[key] {
+			return f, fmt.Errorf("duplicate review file field %q", key)
+		}
+		seen[key] = true
+		var field *string
+		switch key {
+		case "path":
+			field = &f.Path
+		case "reason":
+			field = &f.Reason
+		default:
+			return f, fmt.Errorf("unknown review file field %q", key)
+		}
+		if err := decodeGateValue(dec, field); err != nil {
+			return f, fmt.Errorf("review file %s: %w", key, err)
+		}
+	}
+	if strings.TrimSpace(f.Path) == "" || !rundiff.ValidPath(f.Path) {
+		return f, errors.New("review file path must be a repository-relative filename")
+	}
+	if strings.TrimSpace(f.Reason) == "" || utf8.RuneCountInString(f.Reason) > 240 ||
+		strings.ContainsFunc(f.Reason, func(r rune) bool { return unicode.IsControl(r) || r == 0x2028 || r == 0x2029 }) {
+		return f, errors.New("review file reason must be one nonblank line of at most 240 characters")
+	}
+	return f, nil
 }
 
 func decodeGateValue[T any](dec *json.Decoder, dst *T) error {

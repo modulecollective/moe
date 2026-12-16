@@ -20,7 +20,7 @@ import (
 // and lore entries.
 func TestStagePromptsTeachEveryParsedToken(t *testing.T) {
 	followupGrammar := []string{"/projects/tele/runs/<slug>/documents/design/content.md", "`lore/<slug>.md`", "`## Gate`"}
-	gate := []string{"## Gate", "```json", `{"status":"blocked"}`}
+	gate := []string{"## Gate", "```json", `{"status":"blocked"}`, `"review_files":[{"path":`}
 	stages := map[string][]string{
 		"design": {`"status"`, "**blocked:**", "**ready:**", "**close:**", "## Design review"},
 		"build": {"code.md", "test.md", `{"status":"close"}`, `{"status":"ready","ship":"none"}`,

@@ -47,7 +47,7 @@
   function rangeAddress(rows) {
     const run = rows.filter(r => r.kind !== 'del' && r.n).map(r => r.n);
     if (run.length) return { side: '', start: Math.min(...run), end: Math.max(...run) };
-    const base = rows.filter(r => r.kind === 'del' && r.o).map(r => r.o);
+    const base = rows.filter(r => (r.kind === 'del' || r.kind === 'base') && r.o).map(r => r.o);
     if (base.length) return { side: 'base', start: Math.min(...base), end: Math.max(...base) };
     return null;
   }
@@ -67,6 +67,8 @@
   const roomy = root.matchMedia('(min-width: 64rem)');
   const body = () => doc.getElementById('diff-body');
   const view = () => (body() && body().dataset.view) || 'inline';
+  const fileIndex = doc.querySelector('[data-diff-index]');
+  const requested = new URLSearchParams(root.location.search);
 
   // ---- addressing ------------------------------------------------------
   // A unit is what a row of the keyboard walk is: a .drow inline, a .dpair
@@ -78,7 +80,7 @@
     return cell && body() && body().contains(cell) ? cell : null;
   }
   function unitOf(cell) { return cell.closest('.dpair') || cell; }
-  function kindOf(cell) { return cell.classList.contains('del') ? 'del' : cell.classList.contains('add') ? 'add' : 'ctx'; }
+  function kindOf(cell) { return cell.classList.contains('base-row') ? 'base' : cell.classList.contains('del') ? 'del' : cell.classList.contains('add') ? 'add' : 'ctx'; }
   function rowOf(cell) { return { kind: kindOf(cell), o: Number(cell.dataset.o) || 0, n: Number(cell.dataset.n) || 0 }; }
   function cellsOf(unit) { return unit.classList.contains('dpair') ? Array.from(unit.querySelectorAll('.dcell:not(.empty)')) : [unit]; }
   function addressOfCells(cells, quote) {
@@ -90,6 +92,7 @@
     if (!a.path) return null;
     a.f = file.dataset.f;
     a.row = rowKey(a.f, a.side, a.start);
+    if (file.hasAttribute('data-base-file')) Object.assign(a, { base: file.dataset.base, blob: file.dataset.blob });
     a.quote = quote || '';
     a.selection = !!quote;
     return a;
@@ -103,10 +106,12 @@
   }
   function blockOf(node) { return cellOf(node) || headOf(node); }
   function fileAddress(file) {
-    const side = file.dataset.status === 'D' ? 'base' : '';
+    const baseFile = file.hasAttribute('data-base-file');
+    if (baseFile && !file.dataset.blob) return null;
+    const side = baseFile || file.dataset.status === 'D' ? 'base' : '';
     const path = side ? file.dataset.oldPath : file.dataset.path;
     if (!path) return null;
-    return { f: file.dataset.f, row: file.dataset.f + ':file', path, side, start: 0, end: 0, quote: '', selection: false };
+    return { f: file.dataset.f, row: file.dataset.f + ':file', path, side, start: 0, end: 0, quote: '', selection: false, base: file.dataset.base, blob: file.dataset.blob };
   }
   function addressOf(el, quote) {
     if (el.classList.contains('diff-file-head')) return fileAddress(el.closest('.diff-file'));
@@ -196,7 +201,11 @@
   }
   function show(li) {
     clearShown();
-    if (!li.dataset.path) return;
+    if (!li.dataset.path || !li.dataset.row) {
+      const link = li.querySelector('[data-open-base-file]');
+      if (link && new URL(link.href).search !== root.location.search) root.location.assign(link.href);
+      return;
+    }
     const a = addressOfComment(li);
     const first = elementFor(a);
     if (!first) return;
@@ -224,10 +233,17 @@
   }
 
   const rail = open || layout.dataset.comments ? root.moeRail.createRail({
-    layout, scope: 'diff', body, blockOf, addressOf, selectionAddress,
-    fields: a => ({ path: a.path, side: a.side, start: a.start, end: a.end }),
+    layout, scope: requested.has('file') ? 'diff:file:' + requested.get('file') : 'diff', body, blockOf, addressOf, selectionAddress,
+    fields: a => ({ path: a.path, side: a.side, start: a.start, end: a.end, expect_base: a.base || '', expect_blob: a.blob || '' }),
+    tick: worktreeStatus,
+    refreshPassage: async a => {
+      await reloadBody();
+      const file = fileFor(a);
+      if (!file || !file.dataset.blob || (a.start && (!cellFor(a, a.start) || !cellFor(a, a.end)))) return null;
+      return Object.assign({}, a, { base: file.dataset.base, blob: file.dataset.blob, quote: '', selection: false });
+    },
     addressOfComment, elementFor, spanOf, label, show,
-    wide: () => wide.matches && view() === 'inline',
+    wide: () => wide.matches && (view() === 'inline' || requested.has('file')),
     addLeft(outer) { return body().getBoundingClientRect().right - outer.left - 38; },
   }) : null;
 
@@ -291,7 +307,7 @@
         const tx = cell.querySelector('.tx');
         if (cell.classList.contains('dcell')) {
           (cell.previousElementSibling ? sides.n : sides.o).push({ tx, own: true });
-        } else if (kind === 'del') sides.o.push({ tx, own: true });
+        } else if (kind === 'del' || kind === 'base') sides.o.push({ tx, own: true });
         else if (kind === 'add') sides.n.push({ tx, own: true });
         else { sides.o.push({ tx, own: false }); sides.n.push({ tx, own: true }); }
       }
@@ -360,6 +376,7 @@
     swapIn(fresh, closedPaths());
     cursor = null;
     old.replaceWith(doc.importNode(fresh, true));
+    body().parentElement.dataset.view = view();
     const moved = doc.getElementById('diff-moved');
     if (moved) moved.hidden = true;
     decorate(body());
@@ -367,10 +384,19 @@
     if (rail) await rail.refresh();
   }
   doc.addEventListener('click', async e => {
+    const fileButton = e.target.closest && e.target.closest('[data-base-comment]');
+    if (fileButton && rail) {
+      e.preventDefault();
+      rail.open(fileAddress(fileButton.closest('.diff-file')));
+      return;
+    }
     const viewBtn = e.target.closest && e.target.closest('[data-diff-view]');
     if (viewBtn) {
       const v = viewBtn.dataset.diffView;
       doc.cookie = 'moe-diff-view=' + v + '; path=/; max-age=31536000; samesite=lax';
+      const target = new URL(root.location.href);
+      target.searchParams.set('view', v);
+      root.history.replaceState(root.history.state, '', target);
       if (v !== view()) await reloadBody();
       return;
     }
@@ -402,6 +428,7 @@
     const st = doc.getElementById('diff-status');
     const b = body();
     if (!st || !b || st.dataset.identity === b.dataset.identity) return;
+    if (finder) finder.baseChanged(st.dataset.identity.split('..')[0]);
     if (rail && rail.isOpen()) {
       const moved = doc.getElementById('diff-moved');
       if (moved) moved.hidden = false;
@@ -417,7 +444,150 @@
   });
   wide.addEventListener('change', () => { if (rail) rail.place(); });
 
+  // The existing visible-page tick also checks working-tree status.
+  // Keep its last confirmed warning until a check for this pair succeeds.
+  let checking = false;
+  async function worktreeStatus() {
+    const status = doc.getElementById('diff-status');
+    const warning = doc.getElementById('diff-dirty');
+    if (checking || !warning || !status || !status.hasAttribute('data-worktree')) return;
+    const pair = body().dataset.identity;
+    if (status.dataset.identity !== pair) { warning.hidden = true; return; }
+    const address = root.location.href;
+    checking = true;
+    try {
+      const response = await root.fetch(liveQuery({ worktree: '1' }), { cache: 'no-store' });
+      if (!response.ok) return;
+      const result = await response.json();
+      if (root.location.href === address && body().dataset.identity === pair && result.pair === pair &&
+          doc.getElementById('diff-status').dataset.identity === pair) {
+        warning.textContent = result.dirty ? 'Uncommitted changes in the working tree are not shown.' : '';
+        warning.hidden = !result.dirty;
+      }
+    } catch (_) {
+      // Status is optional and the page continues to show committed data.
+    } finally { checking = false; }
+  }
+
+  function setupFinder(index) {
+    if (!index) return null;
+    const form = index.querySelector('.diff-find');
+    const field = form.querySelector('input[name="file"]');
+    const list = index.querySelector('.diff-find-results');
+    const message = index.querySelector('.diff-find-message');
+    const toggle = index.querySelector('.diff-files-toggle');
+    const scroll = index.querySelector('.diff-index-scroll');
+    const baseOf = () => doc.getElementById('diff-status').dataset.identity.split('..')[0];
+    let base = baseOf(), opener, timer, request, active = -1, generation = 0;
+    form.hidden = true;
+    index.classList.add('is-enhanced');
+    field.setAttribute('role', 'combobox');
+    field.setAttribute('aria-controls', list.id);
+    field.setAttribute('aria-autocomplete', 'list');
+    field.setAttribute('aria-expanded', 'false');
+    list.setAttribute('role', 'listbox');
+    function clear() {
+      generation++;
+      root.clearTimeout(timer);
+      if (request) request.abort();
+      active = -1;
+      list.replaceChildren();
+      list.hidden = true;
+      field.setAttribute('aria-expanded', 'false');
+      field.removeAttribute('aria-activedescendant');
+      message.textContent = '';
+    }
+    function close() {
+      clear();
+      form.hidden = true;
+      if (opener) opener.focus();
+    }
+    function schedule() {
+      clear();
+      if (!field.value || form.hidden) return;
+      const expected = generation;
+      const query = field.value;
+      timer = root.setTimeout(async () => {
+        request = new AbortController();
+        const target = new URL(form.dataset.searchUrl, root.location.href);
+        target.searchParams.set('find', query);
+        try {
+          const response = await root.fetch(target, { signal: request.signal, cache: 'no-store' });
+          if (!response.ok) throw new Error();
+          const result = await response.json();
+          if (expected !== generation || form.hidden || baseOf() !== base) return;
+          if (result.error) { message.textContent = result.error; return; }
+          if (result.base !== base) return;
+          for (const [i, path] of result.paths.entries()) {
+            const li = doc.createElement('li');
+            li.setAttribute('role', 'presentation');
+            const a = doc.createElement('a');
+            const href = new URL(form.dataset.searchUrl, root.location.href);
+            href.searchParams.set('file', path);
+            a.href = href;
+            a.textContent = path;
+            a.className = 'mono';
+            a.id = 'diff-find-option-' + i;
+            a.setAttribute('role', 'option');
+            a.setAttribute('aria-selected', 'false');
+            a.tabIndex = -1;
+            li.appendChild(a);
+            list.appendChild(li);
+          }
+          list.hidden = !result.paths.length;
+          field.setAttribute('aria-expanded', String(!list.hidden));
+          message.textContent = result.more ? 'More matches. Refine the search.' :
+            result.paths.length ? result.paths.length + ' matching files.' : 'No matching files.';
+        } catch (_) {
+          if (expected === generation && !form.hidden) message.textContent = 'File suggestions are unavailable. Exact paths still work.';
+        }
+      }, 150);
+    }
+    doc.addEventListener('click', e => {
+      const find = e.target.closest && e.target.closest('[data-find-file]');
+      if (find) {
+        e.preventDefault();
+        opener = find;
+        form.hidden = false;
+        field.focus();
+        field.select();
+        schedule();
+      }
+      if (e.target.closest && e.target.closest('[data-find-close]')) close();
+    });
+    toggle.addEventListener('click', () => {
+      scroll.hidden = !scroll.hidden;
+      toggle.setAttribute('aria-expanded', String(!scroll.hidden));
+    });
+    form.addEventListener('input', schedule);
+    form.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+      if (e.target !== field || list.hidden) return;
+      const options = Array.from(list.querySelectorAll('[role="option"]'));
+      if (e.key === 'Enter' && active >= 0) {
+        e.preventDefault();
+        root.location.assign(options[active].href);
+        return;
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      active = e.key === 'ArrowDown' ? (active + 1) % options.length : (active < 0 ? options.length - 1 : (active - 1 + options.length) % options.length);
+      options.forEach((option, i) => option.setAttribute('aria-selected', String(i === active)));
+      field.setAttribute('aria-activedescendant', options[active].id);
+      options[active].scrollIntoView({ block: 'nearest' });
+    });
+    const selected = scroll.querySelector('.is-selected');
+    if (selected) scroll.scrollTop = selected.offsetTop - scroll.offsetTop;
+    return { baseChanged(value) { if (base !== value) { base = value; schedule(); } } };
+  }
+  const finder = setupFinder(fileIndex);
+
   if (!roomy.matches && view() === 'split') reloadBody().catch(() => {});
   else decorate(body());
   if (rail) rail.start();
+  if (!root.location.hash && (!rail || !rail.isOpen())) {
+    const title = doc.getElementById('base-file-title');
+    if (title) title.focus();
+  }
+  worktreeStatus();
 })(globalThis);

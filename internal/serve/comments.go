@@ -28,6 +28,7 @@ import (
 // page's.
 type commentsVM struct {
 	Project, Slug, Stage string
+	BaseReader           bool
 	// Open says the run can take input: the rail offers new comments and
 	// Send. A run that can no longer take input keeps its comments,
 	// read-only.
@@ -75,6 +76,7 @@ type commentVM struct {
 	// the diff the comment was made on, when this box still has it.
 	Hunk       *commentHunkVM
 	AsReviewed string
+	OpenFile   string
 }
 
 // commentHunkVM is a stored hunk as the rail shows it.
@@ -227,11 +229,12 @@ func plainWords(s string) string {
 
 // commentReply is the JSON a comment write answers with.
 type commentReply struct {
-	ID    int    `json:"id,omitempty"`
-	State string `json:"state,omitempty"`
-	Sent  []int  `json:"sent,omitempty"`
-	Held  int    `json:"held"`
-	Error string `json:"error,omitempty"`
+	ID      int    `json:"id,omitempty"`
+	State   string `json:"state,omitempty"`
+	Sent    []int  `json:"sent,omitempty"`
+	Held    int    `json:"held"`
+	Error   string `json:"error,omitempty"`
+	Refresh bool   `json:"refresh,omitempty"`
 	// Warning reports a save that succeeded short of something: a code
 	// comment whose diff could not be pinned.
 	Warning string `json:"warning,omitempty"`
@@ -251,14 +254,14 @@ func (s *server) commentFailure(w http.ResponseWriter, ref string, err error) {
 	switch {
 	case errors.Is(err, run.ErrRunNotFound):
 		code = http.StatusNotFound
-	case errors.Is(err, input.ErrNotLive), errors.Is(err, input.ErrNotHeld):
+	case errors.Is(err, input.ErrNotLive), errors.Is(err, input.ErrNotHeld), errors.Is(err, input.ErrStaleBase):
 		code = http.StatusConflict
 	case refusal.Is(err), errors.Is(err, input.ErrEmpty), errors.Is(err, input.ErrBadAnchor):
 		code = http.StatusBadRequest
 	default:
 		s.logf("comment %s: %v", ref, err)
 	}
-	s.writeCommentJSON(w, code, commentReply{Error: err.Error()})
+	s.writeCommentJSON(w, code, commentReply{Error: err.Error(), Refresh: errors.Is(err, input.ErrStaleBase)})
 }
 
 func (s *server) heldCount(projectID, slug string) int {
@@ -290,6 +293,7 @@ func (s *server) handleCommentAdd(w http.ResponseWriter, r *http.Request) {
 		Stage: r.FormValue("stage"), File: r.FormValue("file"),
 		Path: r.FormValue("path"), Side: r.FormValue("side"),
 		Start: start, End: end, Quote: formText(r, "quote"),
+		ExpectedBase: r.FormValue("expect_base"), ExpectedBlob: r.FormValue("expect_blob"),
 	}
 	switch {
 	case at.Path != "" && s.opts.RunSource == nil:

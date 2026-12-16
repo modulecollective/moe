@@ -106,12 +106,12 @@ func TestReadParsesEveryFileKind(t *testing.T) {
 			}
 		}
 	}
-	if rundiff.Dirty(src) {
-		t.Error("fresh fixture reads dirty")
+	if dirty, err := rundiff.WorktreeDirty(t.Context(), src); dirty || err != nil {
+		t.Errorf("fresh fixture dirty = %t, %v", dirty, err)
 	}
 	gittest.WriteFile(t, filepath.Join(src.Dir, "scratch.txt"), "x")
-	if !rundiff.Dirty(src) {
-		t.Error("untracked file does not read dirty")
+	if dirty, err := rundiff.WorktreeDirty(t.Context(), src); !dirty || err != nil {
+		t.Errorf("untracked file dirty = %t, %v", dirty, err)
 	}
 }
 

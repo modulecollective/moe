@@ -98,6 +98,8 @@ round's blocker or the decision the operator needs to make. Escalate when:
 Otherwise a plain `blocked` means "build can fix this; send it back".
 `escalate` means nothing on a `ready` gate.
 
+The gate may include `"review_files":[{"path":"internal/example.go","reason":"Defines the behavior under review."}]` on any verdict. Each entry names one literal repository-relative file and gives a one-line plain-text reason of up to 240 characters. Build · Diff links to these files at the run's merge base.
+
 ## Canvas Shape
 
 Your canvas opens seeded: a `## Gate` section whose ```json fence reads

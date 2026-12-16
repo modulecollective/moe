@@ -46,6 +46,9 @@ stage advances only when **every** file is stamped: its gate reads
 `(agent fills: …)` placeholder. An extra Markdown file you add to
 `content/` is a canvas too and needs its own stamped gate.
 
+The gate may include `"review_files":[{"path":"internal/example.go","reason":"Defines the behavior under review."}]` on any verdict. Each entry names one literal repository-relative file and gives a one-line plain-text reason of up to 240 characters. Build · Diff links to these files at the run's merge base.
+Only `code.md` accepts this field. Build entry preserves a valid list and resets the verdict.
+
 - `ready` means the file is true for the current revision. On a resume,
   earlier results carry over only for unchanged behavior, and the file
   says why.

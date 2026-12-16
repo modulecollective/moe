@@ -105,8 +105,8 @@ func TestWholeFileCodeComment(t *testing.T) {
 
 // TestTypeChangedFileComments: a diff holding a type change still takes
 // comments. A whole-file comment on the type-changed path resolves on
-// each side with that side's blob; a line range on it is refused for the
-// type change; a line comment on another file of the diff resolves.
+// each side with that side's object. The original regular text also
+// accepts ranges while the changed side takes whole-file comments.
 func TestTypeChangedFileComments(t *testing.T) {
 	root := seedRoot(t)
 	seedRun(t, root, "cache")
@@ -131,11 +131,14 @@ func TestTypeChangedFileComments(t *testing.T) {
 			t.Errorf("%s: anchor = %+v, want whole file at %s", spec, e.Anchor, blob)
 		}
 	}
-	for _, spec := range []string{"code:" + rundifftest.Turned + ":1", "base:" + rundifftest.Turned + ":1-2"} {
-		_, err := AddWithOrigin(root, "moe", "cache", "x", nil, codeAt(t, src, spec))
-		if !errors.Is(err, ErrBadAnchor) || !strings.Contains(err.Error(), "changed type and has no lines") {
-			t.Errorf("%s: %v, want the type-change refusal", spec, err)
-		}
+	spec := "code:" + rundifftest.Turned + ":1"
+	if _, err := AddWithOrigin(root, "moe", "cache", "x", nil, codeAt(t, src, spec)); !errors.Is(err, ErrBadAnchor) || !strings.Contains(err.Error(), "changed type and has no lines") {
+		t.Errorf("%s: %v, want the type-change refusal", spec, err)
+	}
+	spec = "base:" + rundifftest.Turned + ":1-2"
+	entry, err := AddWithOrigin(root, "moe", "cache", "Original text", nil, codeAt(t, src, spec))
+	if err != nil || entry.Anchor.Blob != turned.OldBlob || entry.Anchor.Hunk == nil || entry.Anchor.Start != 1 || entry.Anchor.End != 2 {
+		t.Fatalf("%s: %+v, %v", spec, entry, err)
 	}
 	e, err := AddWithOrigin(root, "moe", "cache", "And this?", nil, codeAt(t, src, "code:mod.go:20"))
 	if err != nil {

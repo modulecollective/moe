@@ -142,7 +142,7 @@ type Options struct {
 	// CanvasGate reads a canvas file's gate status ("ready", "blocked",
 	// "close", or "" when it has none) for the run page's cards. The
 	// parser is the stages' own.
-	CanvasGate func(stage, file, body string) string
+	CanvasGate func(stage, file, body string) CanvasGate
 
 	// CanvasFiles returns a directory-form stage's declared canvas file
 	// names (e.g. code.md, test.md) for an on-disk run, or nil for a

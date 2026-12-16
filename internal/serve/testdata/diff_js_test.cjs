@@ -47,3 +47,7 @@ test('rowKey names a side and line as the server does', () => {
   assert.equal(diff.rowKey('3', '', 58), '3:n:58');
   assert.equal(diff.rowKey('1', 'base', 3), '1:o:3');
 });
+
+test('neutral reader rows address the original file', () => {
+  assert.deepEqual(diff.rangeAddress([{ kind: 'base', o: 5001 }, { kind: 'base', o: 5002 }]), { side: 'base', start: 5001, end: 5002 });
+});

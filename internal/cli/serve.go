@@ -168,15 +168,15 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 			}
 			return location.checkout, nil
 		},
-		CanvasGate: func(stage, file, body string) string {
+		CanvasGate: func(stage, file, body string) serve.CanvasGate {
 			g, err := parseStageGate(body, stage, file)
 			if errors.Is(err, errNoStageGate) {
-				return ""
+				return serve.CanvasGate{}
 			}
 			if err != nil {
-				return "malformed"
+				return serve.CanvasGate{Status: "malformed"}
 			}
-			return g.Status
+			return serve.CanvasGate{Status: g.Status, ReviewFiles: g.ReviewFiles}
 		},
 		RunReplies: func(project, runID string) (map[int]string, error) {
 			return runPendingReplies(root, project, runID)
