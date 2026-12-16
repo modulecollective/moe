@@ -270,9 +270,13 @@ Web run details and `moe control show` name the stage, gate problems and the
 canvas command for the explanation.
 
 Use these controls to steer a stageful run (SDLC today) from the terminal or
-the run's web page. The web page's action bar keeps each control in the same
-place whatever the run's state; one that does not apply now is greyed, with
-the reason on hover.
+the run's web page. The web page's header keeps **Docket** or **Undocket** and
+**Close** one tap away and puts Advance, Pause or Resume, Hand off, Finish and
+Hold or Release merge under **More**, each with a line saying what it does.
+Every control stays in the same place whatever the run's state; one that does
+not apply now is greyed, with the reason shown under it in More and on focus
+or tap for the direct controls. More opens in place without JavaScript, and
+Hold merge takes an optional reason there.
 
 ```
 moe control pause   moe/change-auth   # hold it once its current work settles

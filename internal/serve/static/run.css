@@ -1,0 +1,82 @@
+/* run.css: a staged run's header (run.html's run_actions), loaded only on
+ * the run page. Docket or Undocket and Close sit one tap away, the rest
+ * behind More. On a phone the group fills the row and More opens in flow,
+ * pushing the page down; on a wide screen with script it drops down from
+ * the group's right edge. Palette and button shape come from style.css.
+ */
+
+.run-actions { flex: 1 1 100%; flex-wrap: wrap; gap: .5rem; position: relative; }
+.run-actions .btn { min-height: 2.75rem; justify-content: center; padding: .55rem .85rem; font-size: .9rem; }
+.run-actions > form, .run-actions > .slot { flex: 1 1 auto; display: flex; }
+.run-actions > form > .btn, .run-actions > .slot > .btn { flex: 1 1 auto; }
+.run-actions .btn[aria-disabled="true"] { border-style: solid; background: var(--surface); }
+
+/* Docket and Undocket swap in place: the word reserves Undocket's width. */
+.run-docket:not([aria-disabled="true"]) { color: var(--accent); background: var(--bubble); border-color: var(--bubble); }
+.run-docket:not([aria-disabled="true"]):hover { background: var(--hover); }
+.run-docket .run-word { display: inline-grid; justify-items: center; }
+.run-docket .run-word::after { content: "Undocket"; visibility: hidden; height: 0; overflow: hidden; }
+
+.run-close.danger { background: color-mix(in srgb, var(--warn) 8%, var(--bg)); border-color: transparent; }
+.run-close.danger:hover { background: color-mix(in srgb, var(--warn) 16%, var(--bg)); }
+.run-actions-sep { flex: none; width: 1px; align-self: stretch; margin: .55rem .3rem; background: var(--hairline); }
+
+/* More: its panel takes the whole row below the controls. */
+.run-more { display: contents; }
+.run-more > summary { list-style: none; flex: 1 1 auto; }
+.run-more > summary::-webkit-details-marker, .run-row > summary::-webkit-details-marker { display: none; }
+.run-more[open] > summary { border-color: var(--accent); color: var(--accent); background: var(--bubble); }
+.run-more > summary .icon { width: 1rem; height: 1rem; transition: transform .15s ease; }
+.run-more[open] > summary .icon { transform: rotate(180deg); }
+.run-more::details-content { order: 1; flex: 0 0 100%; }
+.run-more:not([open])::details-content { display: none; }
+.run-more-panel {
+  display: grid; padding: .3rem .9rem; border: 1px solid var(--hairline); border-radius: var(--r-md);
+  background: var(--bg); box-shadow: var(--shadow);
+}
+
+/* One row: icon, label, and a line under it. */
+.run-row { margin: 0; position: relative; display: block; }
+.run-row + .run-row { border-top: 1px solid var(--hairline); }
+.run-row > button, .run-row > summary {
+  appearance: none; display: block; width: 100%; min-height: 2.75rem; padding: .65rem .2rem .65rem 2.2rem;
+  border: 0; background: transparent; color: var(--fg); font: 600 .95rem/1.3 var(--sans);
+  text-align: left; cursor: pointer; list-style: none; border-radius: var(--r-sm);
+}
+.run-row > button:hover, .run-row > summary:hover { background: var(--hover); }
+.run-row .icon { position: absolute; left: .3rem; top: .75rem; }
+.run-hint, .run-row > .slot-reason { display: block; font-weight: 400; font-size: .84rem; color: var(--muted); }
+.run-row.slot > button { color: var(--muted); font-weight: 500; cursor: not-allowed; padding-bottom: 0; min-height: 0; }
+.run-row.slot > button:hover { background: transparent; }
+.run-row > .slot-reason { position: static; width: auto; max-width: none; background: none; padding: .1rem .2rem .65rem 2.2rem; border-radius: 0; }
+.run-merge-form { display: grid; gap: .5rem; padding: 0 .2rem .8rem 2.2rem; }
+.run-merge-form label { display: grid; gap: .3rem; font-size: .84rem; color: var(--muted); }
+.run-merge-form input { color: var(--fg); background: var(--bg); border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: .45rem .6rem; }
+.run-merge-form .btn { justify-self: start; }
+
+/* Tight phones, or a phone row that also carries Edit: decorative icons
+   and padding go before any label. */
+@media (max-width: 22.5rem) {
+  .run-actions { gap: .4rem; }
+  .run-actions .btn { padding-inline: .6rem; }
+  .run-actions .btn > .icon { display: none; }
+  .run-actions-sep { margin-inline: .1rem; }
+}
+@media (max-width: 47.99rem) {
+  .run-actions:has(> .run-edit) .btn { padding-inline: .6rem; }
+  .run-actions:has(> .run-edit) .btn > .icon { display: none; }
+}
+
+/* Wide: a compact group right of the title; it wraps below as one when
+   the column narrows. Pointer-sized buttons, but 44 px under touch. */
+@media (min-width: 48rem) {
+  .run-actions { flex: 0 1 auto; flex-wrap: nowrap; }
+  .run-actions .btn { min-height: 2.5rem; }
+  .run-actions > form, .run-actions > .slot, .run-more > summary { flex: none; }
+  html.js .run-more { display: block; }
+  html.js .run-more-panel { position: absolute; z-index: 25; right: 0; top: calc(100% + .4rem); width: 22rem; }
+  html:not(.js) .run-actions { flex-wrap: wrap; max-width: 24rem; }
+}
+@media (min-width: 48rem) and (pointer: coarse) {
+  .run-actions .btn { min-height: 2.75rem; }
+}

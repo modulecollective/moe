@@ -29,6 +29,17 @@ var tips = map[string]string{
 	"input": "Give the run input it reads on its next turn. When it is waiting for input, this answers it. Input does not stop the run.",
 }
 
+// hints are the run header's More panel lines: what an enabled control
+// does, short enough for a phone row. Keyed like tips.
+var hints = map[string]string{
+	"pause":         "Stop after this step until you resume.",
+	"resume":        "Continue at the next docket ride.",
+	"handoff":       "Pause so you can continue in a terminal.",
+	"finish":        "Run remaining stages unattended and ship.",
+	"hold-merge":    "Keep the PR from merging automatically.",
+	"release-merge": "Let the PR merge automatically again.",
+}
+
 // tip is the template func behind title="{{tip .}}".
 func tip(name string) string { return tips[name] }
 

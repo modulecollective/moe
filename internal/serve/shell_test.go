@@ -434,6 +434,11 @@ func TestFirstPartyBytesStayInBudget(t *testing.T) {
 		for _, m := range regexp.MustCompile(`(?:src|href)="(/static/[^"]+)"`).FindAllStringSubmatch(body, -1) {
 			switch m[1] {
 			case "/static/style.css", "/static/live.js", "/static/copy.js", "/static/moe.js", "/static/moe.css", "/static/favicon.svg", "/static/docket.js":
+			case "/static/run.css", "/static/run.js":
+				// The staged run header's sheet and script, on its page only.
+				if !strings.HasPrefix(path, "/run/") {
+					t.Errorf("%s requests %s", path, m[1])
+				}
 			default:
 				t.Errorf("%s requests %s", path, m[1])
 			}
@@ -502,7 +507,7 @@ func TestTextControlsSizeFromOneRule(t *testing.T) {
 	}
 	compound := regexp.MustCompile(`[ >+~]+`)
 	control := regexp.MustCompile(`^(input|textarea|select)([^-\w]|$)|\.field([^-\w]|$)`)
-	for _, name := range []string{"style.css", "moe.css", "rail.css", "canvas.css", "diff.css"} {
+	for _, name := range []string{"style.css", "moe.css", "rail.css", "canvas.css", "diff.css", "run.css"} {
 		for scope, rules := range cssScopes(t, name) {
 			for _, r := range rules {
 				if name == "style.css" && scope == "" && strings.Join(r.Selectors, ",") == "input,textarea,select" {

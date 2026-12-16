@@ -66,6 +66,9 @@ type slotVM struct {
 	Href   string
 	Hidden []hiddenField
 	Title  string
+	// Hint is the short line the run header's More panel shows under an
+	// enabled action's label; a disabled one shows its Reason there.
+	Hint string
 	// Reason is why a disabled slot cannot act now; empty means enabled.
 	Reason      string
 	Destructive bool
@@ -136,9 +139,9 @@ func (s *server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 			adv.Reason = sentence(nextStage) + "'s gate is not ready."
 		}
 		if markable {
-			adv.Title = advanceTip(nextStage)
+			adv.Title, adv.Hint = advanceTip(nextStage), "Approve "+nextStage+" as it stands."
 		} else {
-			adv.Title = advanceAnyTip
+			adv.Title, adv.Hint = advanceAnyTip, "Approve the current stage as it stands."
 		}
 		out = append(out, adv)
 	}
@@ -170,7 +173,7 @@ func controlSlots(st runStatusVM) []slotVM {
 	}
 	has := func(a string) bool { return slices.Contains(actions, a) }
 	form := func(id, label, action, title string) slotVM {
-		slot := slotVM{ID: id, Label: label, Kind: "post", Href: st.ControlURL, Title: title}
+		slot := slotVM{ID: id, Label: label, Kind: "post", Href: st.ControlURL, Title: title, Hint: hints[action]}
 		if st.Control == nil {
 			return slot
 		}
@@ -211,4 +214,28 @@ func controlSlots(st runStatusVM) []slotVM {
 		merge.Reason = "Only while the run's PR is open."
 	}
 	return []slotVM{pause, handoff, finish, merge}
+}
+
+// runActionsVM is a staged run's header: runSlots grouped once by ID. Lead
+// holds the direct controls (Edit, then Docket or Undocket), More the
+// stage and control slots behind one disclosure, and Tail the Close slot.
+// Every slot lands in exactly one group, in runSlots' order.
+type runActionsVM struct {
+	Lead, More, Tail []slotVM
+}
+
+// groupRunActions groups a staged run's slots for its header.
+func groupRunActions(slots []slotVM) *runActionsVM {
+	g := &runActionsVM{}
+	for _, slot := range slots {
+		switch slot.ID {
+		case "edit", "docket":
+			g.Lead = append(g.Lead, slot)
+		case "close":
+			g.Tail = append(g.Tail, slot)
+		default:
+			g.More = append(g.More, slot)
+		}
+	}
+	return g
 }

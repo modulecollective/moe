@@ -76,7 +76,8 @@ func testServeLiveControlRevision(t *testing.T, status string) {
 		if err := json.Unmarshal(raw, &got); err != nil || got != want {
 			t.Fatalf("row = %s (%v), want %+v", raw, err, want)
 		}
-		actions := htmlBetween(get(page+"?live=1"), `id="actions" data-live>`, "</div>")
+		// The live render's #actions region runs up to the input section.
+		actions := htmlBetween(get(page+"?live=1"), `id="actions" data-live>`, "<section")
 		form := htmlBetween(actions, `data-slot="pause"`, "</form>")
 		fields := resumeFields.FindStringSubmatch(form)
 		if fields == nil || fields[2] != strconv.Itoa(revision) {

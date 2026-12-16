@@ -1,4 +1,5 @@
 {{with .Page}}{{template "shell_open" $.Shell}}
+{{if .Actions}}<link rel="stylesheet" href="/static/run.css"><script defer src="/static/run.js"></script>{{end}}
 <header class="page-head">
   {{template "crumbs" $.Shell}}
   <div class="page-head-row">
@@ -59,7 +60,31 @@
 
 {{define "run_statusline"}}<p class="status-line" id="run-statusline" data-live>{{template "statusparts" .Parts}}{{with .RowNote}} · {{.}}{{end}}</p>{{end}}
 
-{{define "run_actions"}}<div class="action-bar" id="actions" data-live>{{range .Slots}}{{template "slot" .}}{{end}}</div>{{end}}
+{{/* A staged run's header groups its slots: Edit and Docket direct, the
+     stage and control slots behind More, Close last. An intent keeps the
+     flat bar. */}}
+{{define "run_actions"}}<div class="action-bar{{if .Actions}} run-actions{{end}}" id="actions" data-live>{{with .Actions}}
+{{range .Lead}}{{template "run_direct" .}}{{end}}
+{{if .More}}<details class="run-more" id="run-more"><summary class="btn" title="The run's other actions.">More{{template "run_icon" "chevron"}}</summary><div class="run-more-panel">
+{{range .More}}{{template "run_more_row" .}}{{end}}</div></details>{{end}}
+{{range .Tail}}<span class="run-actions-sep" aria-hidden="true"></span>{{template "run_direct" .}}{{end}}
+{{else}}{{range .Slots}}{{template "slot" .}}{{end}}{{end}}</div>{{end}}
+
+{{/* A direct control in a staged run's header. */}}
+{{define "run_direct"}}{{if .Disabled}}<span class="slot" data-slot="{{.ID}}"><button class="btn run-{{.ID}}" type="button" aria-disabled="true" title="{{.Reason}}" aria-describedby="why-{{.ID}}">{{template "run_icon" .ID}}<span class="run-word">{{.Label}}</span></button><span class="slot-reason" id="why-{{.ID}}" role="tooltip">{{.Reason}}</span></span>
+{{else if eq .Kind "link"}}<a class="btn run-{{.ID}}" data-slot="{{.ID}}" href="{{.Href}}" title="{{.Title}}">{{.Label}}</a>
+{{else}}<form method="post" action="{{.Href}}" data-slot="{{.ID}}">{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button class="btn run-{{.ID}}{{if .Destructive}} danger{{end}}" type="submit" title="{{.Title}}">{{template "run_icon" .ID}}<span class="run-word">{{.Label}}</span></button></form>
+{{end}}{{end}}
+
+{{/* One row of the More panel: label and a line under it, the hint when
+     enabled, the reason when not. Hold merge opens its Reason field. */}}
+{{define "run_more_row"}}{{if .Disabled}}<span class="run-row slot" data-slot="{{.ID}}"><button type="button" aria-disabled="true" title="{{.Reason}}" aria-describedby="why-{{.ID}}">{{template "run_icon" .Label}}{{.Label}}</button><span class="slot-reason" id="why-{{.ID}}">{{.Reason}}</span></span>
+{{else if eq .Kind "text"}}<details class="run-row" id="run-merge" data-slot="{{.ID}}"><summary title="{{.Title}}" aria-describedby="hint-{{.ID}}">{{template "run_icon" .Label}}{{.Label}}<span class="run-hint" id="hint-{{.ID}}">{{.Hint}}</span></summary><form class="run-merge-form" method="post" action="{{.Href}}">{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<label><span>{{.TextLabel}} <span class="muted">(optional)</span></span><input type="text" name="{{.TextName}}" autocomplete="off"></label><button class="btn primary small" type="submit">{{.Label}}</button></form></details>
+{{else}}<form class="run-row" method="post" action="{{.Href}}" data-slot="{{.ID}}">{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit" title="{{.Title}}" aria-describedby="hint-{{.ID}}">{{template "run_icon" .Label}}{{.Label}}<span class="run-hint" id="hint-{{.ID}}">{{.Hint}}</span></button></form>
+{{end}}{{end}}
+
+{{/* The run header's decorative icons, by slot ID or label. */}}
+{{define "run_icon"}}{{if eq . "docket"}}{{template "icon" "list"}}{{else if eq . "edit"}}{{else}}<svg class="icon" aria-hidden="true" viewBox="0 0 24 24">{{if eq . "chevron"}}<path d="m7 10 5 5 5-5"/>{{else if eq . "close"}}<circle cx="12" cy="12" r="8.5"/><path d="m9.2 9.2 5.6 5.6m0-5.6-5.6 5.6"/>{{else if eq . "Advance"}}<path d="M5 12h14m-6-6 6 6-6 6"/>{{else if eq . "Pause"}}<path d="M9 6v12m6-12v12"/>{{else if eq . "Resume"}}<path d="M8 5.5v13l10-6.5z"/>{{else if eq . "Hand off"}}<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7.5 10 3 2.5-3 2.5m5 0h4"/>{{else if eq . "Finish"}}<path d="M6 21V4h11l-2.5 4L17 12H6"/>{{else if eq . "Hold merge" "Release merge"}}<circle cx="7" cy="5.5" r="2"/><circle cx="7" cy="18.5" r="2"/><circle cx="17" cy="15" r="2"/><path d="M7 7.5v9M7 8c0 4 3.5 7 8 7"/>{{end}}</svg>{{end}}{{end}}
 
 {{define "run_inputs"}}{{if .Inputs.Any}}<section id="run-inputs" data-live>
   <div class="section-head"><h2>Input</h2></div>

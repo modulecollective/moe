@@ -366,13 +366,13 @@ func TestRunPageDocketSlot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	on := htmlSection(t, getBody(t, s, "/run/alpha/fix-it"), `id="actions"`, "</div>")
+	on := actionRegion(t, getBody(t, s, "/run/alpha/fix-it"))
 	for _, want := range []string{`data-slot="docket"`, `action="/docket"`, `value="rm"`, `value="` + doc.Hash + `"`, `value="/run/alpha/fix-it"`, ">Undocket<"} {
 		if !strings.Contains(on, want) {
 			t.Errorf("docketed run bar missing %q:\n%s", want, on)
 		}
 	}
-	off := htmlSection(t, getBody(t, s, "/run/alpha/parked"), `id="actions"`, "</div>")
+	off := actionRegion(t, getBody(t, s, "/run/alpha/parked"))
 	for _, want := range []string{`data-slot="docket"`, `value="add"`, `value="alpha/parked"`, ">Docket<"} {
 		if !strings.Contains(off, want) {
 			t.Errorf("parked run bar missing %q:\n%s", want, off)

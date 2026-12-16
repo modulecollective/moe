@@ -78,6 +78,9 @@ type runVM struct {
 	Provenance []ProvHop
 	// Slots is the run's action bar (actionbar.go): a fixed set per kind.
 	Slots []slotVM
+	// Actions groups Slots for a staged run's header; nil renders Slots
+	// as a flat bar (an intent).
+	Actions *runActionsVM
 	// Inputs is the run's human-input history: every question it put to
 	// the operator, the answers, and the choice buttons for the one still
 	// open. Zero value renders no section, which is nearly every run.
@@ -511,6 +514,9 @@ func (s *server) buildRunVM(projectID, slug string) (runVM, error) {
 	vm.Provenance = s.gatherProvenance(projectID, slug)
 	vm.RunStatus = s.runStatusVM(projectID, slug)
 	vm.Slots = s.runSlots(projectID, slug, vm.NextStage, md, vm.RunStatus)
+	if !dash.IsCapture(md.Workflow) && len(vm.Slots) > 0 {
+		vm.Actions = groupRunActions(vm.Slots)
+	}
 	vm.Status = displayStatus(md.Status)
 	if c := vm.RunStatus.Control; c != nil && c.Summary != "" {
 		vm.Status = displayStatus(c.Summary)

@@ -1058,7 +1058,7 @@ func TestStartedRunPageHasNoEdit(t *testing.T) {
 		EditableCanvas: func(*run.Metadata) (string, error) { return "", runopen.ErrNotCapture }})
 
 	body := getRunPage(t, s, "/run/alpha/fix-it")
-	for _, want := range []string{`id="actions"`, `<form method="post" action="/run/alpha/fix-it/close"`, `>Close</button>`} {
+	for _, want := range []string{`id="actions"`, `<form method="post" action="/run/alpha/fix-it/close"`, `>Close</span></button>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("sdlc page missing %q\n%s", want, body)
 		}
@@ -1232,7 +1232,7 @@ func TestRunPageRendersTheAdvanceMark(t *testing.T) {
 	assertTitled(t, body, "Approve the build stage as it stands.", "Close this run without shipping")
 	for _, want := range []string{
 		`action="/run/alpha/fix-it/advance"`,
-		`>Advance</button>`,
+		`>Advance<span class="run-hint"`,
 		`action="/run/alpha/fix-it/close"`, // base close chip still present
 	} {
 		if !strings.Contains(body, want) {

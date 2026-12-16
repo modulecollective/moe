@@ -163,7 +163,7 @@ func TestRunPageFoldsEarlierInput(t *testing.T) {
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root})
 	page := getBody(t, s, "/run/alpha/fix-it")
 	fold := strings.Index(page, `<details class="input-earlier"><summary>Show 2 earlier</summary>`)
-	end := strings.Index(page, "</details>")
+	end := fold + strings.Index(page[max(fold, 0):], "</details>")
 	if fold < 0 {
 		t.Fatalf("no fold:\n%s", page)
 	}
