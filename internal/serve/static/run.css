@@ -75,7 +75,7 @@
   .run-actions > form, .run-actions > .slot, .run-more > summary { flex: none; }
   html.js .run-more { display: block; }
   html.js .run-more-panel { position: absolute; z-index: 25; right: 0; top: calc(100% + .4rem); width: 22rem; }
-  html:not(.js) .run-actions { flex-wrap: wrap; max-width: 24rem; }
+  html:not(.js) .run-actions { flex-wrap: wrap; max-width: 26rem; }
 }
 @media (min-width: 48rem) and (pointer: coarse) {
   .run-actions .btn { min-height: 2.75rem; }
