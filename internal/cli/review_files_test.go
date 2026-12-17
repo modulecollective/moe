@@ -16,6 +16,7 @@ import (
 	moe "github.com/modulecollective/moe"
 	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/run"
@@ -240,11 +241,82 @@ printf '# Followup\n\nInvestigate a separately scoped package change.\n' > "$(di
 	const prefix = "/run/tele/work"
 	const diff = prefix + "/canvas/build/diff"
 	get := func(p string) string { return reviewFilesHTTP(t, h, "GET", p, nil) }
-	if !strings.Contains(get(prefix+"/canvas/design"), "Review 1 file") || strings.Contains(get(prefix), `href="`+diff+`"`) {
-		t.Fatal("review link was missing from Design or an extra Build card appeared")
+	if !strings.Contains(get(prefix+"/canvas/design"), "Review 1 file") {
+		t.Fatal("review link was missing from Design")
 	}
-	if page := get(diff + "?file=README.md"); !strings.Contains(page, "No changes yet") && !strings.Contains(page, "Back to files") {
-		t.Fatal("expected review of an equal-base branch")
+	// cards is the run page's Stages, one entry per card: its stage link
+	// target and label, its highlight and the card's HTML.
+	type card struct {
+		href, stage, html string
+		current           bool
+	}
+	cards := func() []card {
+		t.Helper()
+		_, region, ok := strings.Cut(get(prefix), `id="run-stages"`)
+		if !ok {
+			t.Fatal("run page has no Stages region")
+		}
+		region, _, _ = strings.Cut(region, "</section>")
+		var out []card
+		for i, li := range strings.Split(region, `<li class="canvas-card`) {
+			if i == 0 {
+				continue
+			}
+			_, link, _ := strings.Cut(li, `class="stage" href="`)
+			href, rest, _ := strings.Cut(link, `">`)
+			stage, _, _ := strings.Cut(rest, "</a>")
+			out = append(out, card{href, stage, li, strings.HasPrefix(li, " is-current")})
+		}
+		return out
+	}
+	buildCard := func(label string, current bool) card {
+		t.Helper()
+		got := cards()
+		if len(got) != 2 || got[0].stage != "Design" || got[1].stage != "Build" || got[1].current != current || got[0].current == current {
+			t.Fatalf("%s: stages %+v", label, got)
+		}
+		return got[1]
+	}
+	journal, err := git.HEAD(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buildCode := filepath.Join(root, run.ContentFilePath("tele", "work", "build", "code.md"))
+	// Build's early card opens the review from the run page, before and
+	// after Advance: Design keeps the highlight until Build is next.
+	for _, advance := range []bool{false, true} {
+		if advance {
+			req := httptest.NewRequest("POST", prefix+"/advance", nil)
+			req.Header.Set("Origin", "http://example.com")
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, req)
+			if rr.Code != http.StatusSeeOther {
+				t.Fatalf("advance: %d %s", rr.Code, rr.Body.String())
+			}
+			if journal, err = git.HEAD(root); err != nil {
+				t.Fatal(err)
+			}
+		}
+		build := buildCard(fmt.Sprintf("advanced=%t", advance), advance)
+		if build.href != diff || !strings.Contains(build.html, `<a class="canvas-card-file" href="`+diff+`">Diff · Review 1 file</a>`) ||
+			strings.Contains(build.html, "/canvas/build/code.md") || strings.Contains(build.html, "<time") {
+			t.Fatalf("early Build card:\n%s", build.html)
+		}
+		review := get(build.href)
+		for _, want := range []string{"No changes yet", `README.md</span>`, "Review the package before changing it.", `data-read="`} {
+			if !strings.Contains(review, want) {
+				t.Fatalf("Build card's Diff lacks %q", want)
+			}
+		}
+		if page := get(diff + "?file=README.md"); !strings.Contains(page, "Back to files") || !strings.Contains(page, "seed") {
+			t.Fatal("expected the base file of an equal-base branch")
+		}
+		if head, err := git.HEAD(root); err != nil || head != journal {
+			t.Fatalf("reading the review moved the journal: %s %v", head, err)
+		}
+		if _, err := os.Stat(buildCode); !os.IsNotExist(err) {
+			t.Fatalf("reading the review created a Build canvas: %v", err)
+		}
 	}
 	post := func(path string, values url.Values) string { return reviewFilesHTTP(t, h, "POST", prefix+path, values) }
 	for i, fields := range []url.Values{
@@ -259,8 +331,14 @@ printf '# Followup\n\nInvestigate a separately scoped package change.\n' > "$(di
 	if count, err := input.Load(root, "tele", "work"); err != nil || len(count.Held()) != 3 {
 		t.Fatalf("held before send: %+v %v", count, err)
 	}
+	if got := cards(); !strings.Contains(got[0].html, "1 comment · 1 saved, not sent") || !strings.Contains(got[1].html, "2 comments · 2 saved, not sent") {
+		t.Fatalf("held counts: %+v", got)
+	}
 	if body := post("/comments/send", nil); !strings.Contains(body, `"sent":[1,2,3]`) {
 		t.Fatalf("run-wide Send: %s", body)
+	}
+	if got := buildCard("sent", true); !strings.Contains(got.html, "2 comments · 2 unread") || strings.Contains(got.html, "saved") {
+		t.Fatalf("sent counts:\n%s", got.html)
 	}
 	if code := openSdlcBuild("tele", "work", true, "", &out, &errOut); code != 0 {
 		t.Fatalf("build = %d %s\n%s", code, out.String(), errOut.String())
@@ -277,6 +355,10 @@ printf '# Followup\n\nInvestigate a separately scoped package change.\n' > "$(di
 	record, err := input.Load(root, "tele", "work")
 	if err != nil || record.Notes[0].Reply != "Confirmed the seed." || record.Notes[0].DeliveredTo != "build" {
 		t.Fatalf("Build delivery/reply = %+v %v", record, err)
+	}
+	if got := cards(); len(got) != 2 || got[1].href != prefix+"/canvas/build" || !strings.Contains(got[1].html, prefix+"/canvas/build/code.md") ||
+		strings.Contains(got[1].html, "Review 1 file") || strings.Count(get(prefix), `">Build</a>`) != 1 {
+		t.Fatalf("after Build, want its one ordinary card: %+v", got)
 	}
 	if _, err := run.Load(root, "tele", "review-seed-followup"); err != nil {
 		t.Fatalf("Build followup was not opened: %v", err)
@@ -303,7 +385,7 @@ printf '# Followup\n\nInvestigate a separately scoped package change.\n' > "$(di
 	if !strings.Contains(pinned, "seed") || strings.Contains(pinned, "Send to agent") {
 		t.Fatal("pinned comment view was not readable after closure")
 	}
-	t.Log("Design linked to an empty Diff, Build received and replied to all released feedback, and verified ship:none closed the run.")
+	t.Log("Design and the early Build card linked to an empty Diff before and after Advance, Build received and replied to all released feedback, and verified ship:none closed the run.")
 }
 
 func TestReviewBaseCommentsCLIAndSharedWriter(t *testing.T) {
