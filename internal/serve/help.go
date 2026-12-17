@@ -60,7 +60,7 @@ const (
 	reopenIntentTip = "Put this closed intent back on the board. Work linked to it stays linked."
 	reopenRunTip    = "Open a new parked run from this design. This run stays in Closed."
 	editTip         = "Edit the text."
-	editBriefTip    = "Edit the brief. Open while nobody has started on the run."
+	editBriefTip    = "Edit the brief. Open while the run is in progress, design is still next and no session holds the run."
 	docketTip       = "Put this on the docket: the machine starts docketed work in order."
 	undocketTip     = "Take this off the docket. A ride in flight keeps going."
 )

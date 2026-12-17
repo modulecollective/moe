@@ -62,6 +62,18 @@ func editBriefLink(ref string) string {
 	return `<div class="canvas-edit" id="canvas-edit" data-live><a class="btn small" href="/run/` + ref + `/edit"`
 }
 
+var editBriefTitleRE = regexp.MustCompile(`id="canvas-edit" data-live><a class="btn small" href="[^"]*" title="([^"]*)">Edit brief</a>`)
+
+// editBriefTitle is the title attribute of body's Edit brief link.
+func editBriefTitle(t *testing.T, body string) string {
+	t.Helper()
+	m := editBriefTitleRE.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no titled Edit brief link:\n%s", body)
+	}
+	return m[1]
+}
+
 // assertNoWrite runs fn and fails if the journal moved or the tree changed.
 func assertNoWrite(t *testing.T, root string, fn func()) {
 	t.Helper()
@@ -147,13 +159,38 @@ func TestServeBriefNewRunDesignEditSave(t *testing.T) {
 		t.Fatal("build canvas offers Edit brief")
 	}
 
-	// A blocked design turn keeps the brief editable.
+	// A blocked design turn keeps the brief editable, and the link's
+	// tooltip says so on the page and in its live render: it names the
+	// design-is-next rule rather than calling the run unstarted.
 	commitDesignTurnFor(t, root, "new-one", "# New one\n\n## Gate\n\n```json\n{\"status\":\"blocked\"}\n```\n\nNeeds a decision.\n")
+	for _, path := range []string{"/run/tele/new-one/canvas/design", "/run/tele/new-one/canvas/design?live=1"} {
+		_, canvas := getPage(t, h, path)
+		if !strings.Contains(canvas, editBriefLink("tele/new-one")) {
+			t.Fatalf("a blocked design lost Edit brief at %s", path)
+		}
+		title := editBriefTitle(t, canvas)
+		for _, want := range []string{"in progress", "design is still next", "no session holds the run"} {
+			if !strings.Contains(title, want) {
+				t.Errorf("%s Edit brief title %q lacks %q", path, title, want)
+			}
+		}
+		if strings.Contains(title, "started") {
+			t.Errorf("%s Edit brief title %q still ties editing to a start", path, title)
+		}
+	}
+	if code, _ := getPage(t, h, "/run/tele/new-one/edit"); code != http.StatusOK {
+		t.Fatalf("edit form after a blocked design = %d", code)
+	}
+	// A ready turn alone leaves design next until the run advances, so the
+	// brief stays editable: the cutoff is advancement, not the gate.
+	commitDesignTurnFor(t, root, "new-one", "# New one\n\n## Gate\n\n```json\n{\"status\":\"ready\"}\n```\n")
 	if _, canvas := getPage(t, h, "/run/tele/new-one/canvas/design"); !strings.Contains(canvas, editBriefLink("tele/new-one")) {
-		t.Fatal("a blocked design lost Edit brief")
+		t.Fatal("a ready but unadvanced design lost Edit brief")
+	}
+	if code, _ := getPage(t, h, "/run/tele/new-one/edit"); code != http.StatusOK {
+		t.Fatalf("edit form after a ready, unadvanced design = %d", code)
 	}
 	// Advanced past design: no Edit brief, and the form refuses.
-	commitDesignTurnFor(t, root, "new-one", "# New one\n\n## Gate\n\n```json\n{\"status\":\"ready\"}\n```\n")
 	if err := runopen.MarkAdvanced(root, "tele", "new-one", "design"); err != nil {
 		t.Fatal(err)
 	}

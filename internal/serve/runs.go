@@ -999,12 +999,12 @@ func (s *server) gatherNewCaptureVM(kind string) (newCaptureVM, error) {
 }
 
 // editCaptureVM backs the edit page (GET /run/{p}/{s}/edit) for an
-// intent and for an unstarted run's first-stage canvas. Body is the
-// current canvas content (seeded into the textarea); a missing file
-// falls back to empty and the operator can save into it. Revision is the
-// canvas revision the form opened, so a save over someone else's lands
-// as a refusal rather than a silent overwrite. Kind is the run's
-// workflow, so the page's chrome says "edit intent" on an intent.
+// intent and for a run's first-stage canvas while that stage is next.
+// Body is the current canvas content (seeded into the textarea); a
+// missing file falls back to empty and the operator can save into it.
+// Revision is the canvas revision the form opened, so a save over someone
+// else's lands as a refusal rather than a silent overwrite. Kind is the
+// run's workflow, so the page's chrome says "edit intent" on an intent.
 // ErrorBanner is populated on POST validation failure.
 type editCaptureVM struct {
 	Project     string

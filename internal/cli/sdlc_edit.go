@@ -17,12 +17,14 @@ import (
 	"github.com/modulecollective/moe/internal/runopen"
 )
 
-// `moe sdlc edit` rewrites an unstarted run's brief: its design canvas,
-// while design has not advanced and no session holds the run. It writes
-// through runopen.EditCanvas, the one writer the web edit form and the
-// conversation also use. Past design, the canvas is steered with notes.
+// `moe sdlc edit` rewrites a run's brief, its design canvas, while the run
+// is in progress, design is still next and no session holds the run. A
+// blocked design turn leaves design next, so the brief is editable again
+// once that session closes. It writes through runopen.EditCanvas, the one
+// writer the web edit form and the conversation also use. Past design, the
+// canvas is steered with notes.
 
-var sdlcEditOperation = runOperation(runRef, sharedMutation("", "Replace the exact unstarted sdlc run's design canvas with the operator's supplied wording. Read its revision first. Refused once design has advanced or a session holds the run.",
+var sdlcEditOperation = runOperation(runRef, sharedMutation("", "Replace the exact sdlc run's design canvas with the operator's supplied wording. Read its revision first. Allowed while the run is in progress, design is still next and no session holds the run; a blocked design turn leaves design next, so the brief is editable once that session closes. Refused once design has advanced.",
 	properties{"revision": textProperty, "body": textProperty}, []string{"revision", "body"},
 	func(q captureEditRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 	func(_ context.Context, root string, q captureEditRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
@@ -60,9 +62,10 @@ func runSDLCEdit(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() {
 		moePrintln(stderr, "usage: moe sdlc edit <project>/<slug>")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "Edits the run's design canvas in $EDITOR while nobody has started on it:")
-		moePrintln(stderr, "design not advanced and no session open. `moe sdlc design` opens an agent")
-		moePrintln(stderr, "session on it instead.")
+		moePrintln(stderr, "Edits the run's design canvas in $EDITOR while the run is in progress,")
+		moePrintln(stderr, "design is still next and no session holds the run. A blocked design turn")
+		moePrintln(stderr, "leaves design next, so the brief is editable again once that session")
+		moePrintln(stderr, "closes. `moe sdlc design` opens an agent session on it instead.")
 	}
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return 2

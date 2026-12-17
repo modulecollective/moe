@@ -40,7 +40,7 @@ func init() {
 	g.Register(newRun)
 	g.Register(&command{Shared: []sharedOperation{sdlcEditOperation},
 		Name:    "edit",
-		Summary: "edit an unstarted run's design canvas in $EDITOR",
+		Summary: "edit the run's design canvas in $EDITOR while design is still next",
 		Run:     runSDLCEdit,
 		argKind: argProjectRun,
 	})

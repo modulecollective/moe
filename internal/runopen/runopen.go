@@ -361,8 +361,8 @@ func ReopenIntentWithReceipt(root, projectID, slug string, bound trailers.Block)
 // keeps its draft and offers to reload or discard it.
 var ErrCaptureChanged = errors.New("runopen: capture changed since it was opened")
 
-// Edit is one operator edit of a run's canvas: an intent's, or an
-// unstarted sdlc run's first-stage canvas.
+// Edit is one operator edit of a run's canvas: an intent's, or an sdlc
+// run's first-stage canvas while that stage is still next.
 type Edit struct {
 	// Workflow, when set, is the workflow the caller expects the run to
 	// be in; a run in another workflow is refused.
