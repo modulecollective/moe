@@ -534,5 +534,5 @@ a.canvas-card-file:hover { background: var(--hover); }
 .badge-ready { color: var(--live); background: color-mix(in srgb, var(--live) 10%, transparent); }
 .canvas-card-head time { margin-left: auto; font-size: .82rem; color: var(--muted); }
 .canvas-card-file { display: inline-flex; gap: .3rem; align-items: baseline; font-size: .8rem; color: var(--muted); }
-.canvas-card-lede { margin: .35rem 0 0; color: var(--fg); font-size: .92rem; line-height: 1.45; }
+.canvas-card-lede { margin: .35rem 0 0; color: var(--fg); font-size: .92rem; line-height: 1.45; overflow-wrap: anywhere; }
 .canvas-card-meta { margin: .35rem 0 0; font-size: .82rem; color: var(--muted); }

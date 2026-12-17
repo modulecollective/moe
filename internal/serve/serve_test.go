@@ -934,6 +934,21 @@ func TestRunPageRendersDiskCanvases(t *testing.T) {
 	}
 }
 
+// A card's preview keeps the canvas's inline link syntax, so one long
+// URL or identifier can be the widest unbreakable token on the page.
+// The preview itself must offer break points inside such a token, or
+// it sets the grid column's minimum width and pushes every card past a
+// phone's right edge.
+func TestCanvasCardLedeWrapsLongTokens(t *testing.T) {
+	lede, ok := hasSelector(cssScopes(t, "style.css")[""], ".canvas-card-lede")
+	if !ok {
+		t.Fatal("no top-level .canvas-card-lede rule")
+	}
+	if got := cssDecls(lede.Body)["overflow-wrap"]; got != "anywhere" {
+		t.Errorf(".canvas-card-lede overflow-wrap = %q, want anywhere", got)
+	}
+}
+
 // TestRunPageInProgressRunSurfacesWorktreeCanvas: the bug fix.
 // For an in-progress run, projects/<p>/runs/<r>/ holds only run.json
 // — the documents/ tree lives under .moe/worktrees/<id>/… and is
