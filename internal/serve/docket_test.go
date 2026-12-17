@@ -627,7 +627,7 @@ func TestBoardSlugsCarryCopyButtons(t *testing.T) {
 	}
 
 	// Rows elsewhere keep their plain slug.
-	if page := getBody(t, s, "/projects/alpha"); strings.Contains(page, `data-copy=`) {
-		t.Error("a project page's rows carry copy markers")
+	if page := getBody(t, s, "/projects/alpha"); !strings.Contains(page, `<a class="slug" href="/run/alpha/parked">`) || strings.Contains(page, `data-copy=`) {
+		t.Errorf("a project page's rows should keep their plain slug:\n%s", page)
 	}
 }
