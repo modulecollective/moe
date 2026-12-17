@@ -160,8 +160,8 @@ func TestNoPageSaysIdea(t *testing.T) {
 			}, 1, 1, nil
 		},
 	})
-	if !strings.Contains(getBody(t, s, "/run/alpha/tidy-logs"), `href="/run/alpha/tidy-logs/edit"`) {
-		t.Fatal("fixture: the unstarted run should offer Edit")
+	if rr := get(t, s, "/run/alpha/tidy-logs/edit"); rr.Code != 200 {
+		t.Fatalf("fixture: the unstarted run's brief should be editable, got %d", rr.Code)
 	}
 	for _, path := range []string{"/", "/?live=1", "/projects", "/projects/alpha", "/run/alpha/fix-it", "/run/alpha/tidy-logs",
 		"/run/alpha/tidy-logs/edit", "/run/alpha/steady", "/run/alpha/steady/edit",

@@ -1,8 +1,10 @@
 /* run.css: a staged run's header (run.html's run_actions), loaded only on
- * the run page. Docket or Undocket and Close sit one tap away, the rest
- * behind More. On a phone the group fills the row and More opens in flow,
- * pushing the page down; on a wide screen with script it drops down from
- * the group's right edge. Palette and button shape come from style.css.
+ * the run page. Docket or Undocket sits one tap away, the rest behind
+ * More, and one neutral action ends the row: Close, or Reopen once the
+ * run is closed or merged. On a phone the group fills the row and More
+ * opens in flow, pushing the page down; on a wide screen with script it
+ * drops down from the group's right edge. Palette and button shape come
+ * from style.css.
  */
 
 .run-actions { flex: 1 1 100%; flex-wrap: wrap; gap: .5rem; position: relative; }
@@ -17,8 +19,6 @@
 .run-docket .run-word { display: inline-grid; justify-items: center; }
 .run-docket .run-word::after { content: "Undocket"; visibility: hidden; height: 0; overflow: hidden; }
 
-.run-close.danger { background: color-mix(in srgb, var(--warn) 8%, var(--bg)); border-color: transparent; }
-.run-close.danger:hover { background: color-mix(in srgb, var(--warn) 16%, var(--bg)); }
 .run-actions-sep { flex: none; width: 1px; align-self: stretch; margin: .55rem .3rem; background: var(--hairline); }
 
 /* More: its panel takes the whole row below the controls. */
@@ -54,17 +54,13 @@
 .run-merge-form input { color: var(--fg); background: var(--bg); border: 1px solid var(--hairline); border-radius: var(--r-sm); padding: .45rem .6rem; }
 .run-merge-form .btn { justify-self: start; }
 
-/* Tight phones, or a phone row that also carries Edit: decorative icons
-   and padding go before any label. */
+/* Tight phones: padding and the decorative side icons go before any
+   label. More keeps its chevron, the one icon that says it opens. */
 @media (max-width: 22.5rem) {
   .run-actions { gap: .4rem; }
   .run-actions .btn { padding-inline: .6rem; }
-  .run-actions .btn > .icon { display: none; }
+  .run-actions .btn > .icon:not(.run-chevron) { display: none; }
   .run-actions-sep { margin-inline: .1rem; }
-}
-@media (max-width: 47.99rem) {
-  .run-actions:has(> .run-edit) .btn { padding-inline: .6rem; }
-  .run-actions:has(> .run-edit) .btn > .icon { display: none; }
 }
 
 /* Wide: a compact group right of the title; it wraps below as one when

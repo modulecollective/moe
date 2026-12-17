@@ -47,7 +47,7 @@ exit "$MOE_TEST_REVIEW_EXIT"
 
 	const qualified = "tele/clear-block"
 	var out, errs bytes.Buffer
-	if code := Run([]string{"sdlc", "new", qualified}, &out, &errs); code != 0 {
+	if code := Run([]string{"sdlc", "new", "--seed", qualified}, &out, &errs); code != 0 {
 		t.Fatalf("new exit = %d: %s", code, &errs)
 	}
 	md, err := run.Load(root, "tele", "clear-block")
@@ -200,7 +200,7 @@ exit "$MOE_TEST_REVIEW_EXIT"
 		t.Fatal("the run shipped during the review drive")
 	}
 
-	if code := Run([]string{"sdlc", "new", "tele/still-asking"}, io.Discard, &errs); code != 0 {
+	if code := Run([]string{"sdlc", "new", "--seed", "tele/still-asking"}, io.Discard, &errs); code != 0 {
 		t.Fatalf("second run exit = %d: %s", code, &errs)
 	}
 	const otherQuestion = "Which data store?"

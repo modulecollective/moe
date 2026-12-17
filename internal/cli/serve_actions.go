@@ -16,6 +16,9 @@ import (
 type serveWorkflowDecl struct {
 	// excludeStages are registered stage verbs the web must not act on.
 	excludeStages []string
+	// reopen offers Reopen on the workflow's closed and merged runs: a
+	// fresh parked run from the prior's design, through serve's ReopenRun.
+	reopen bool
 }
 
 var serveWorkflowDecls = map[string]serveWorkflowDecl{}
@@ -64,5 +67,6 @@ func lookupServeWorkflowUI(workflow string) (serve.WorkflowUI, bool) {
 		Stages:  stages,
 		Close:   hasClose,
 		Control: operatorCascades(workflow),
+		Reopen:  decl.reopen,
 	}, true
 }

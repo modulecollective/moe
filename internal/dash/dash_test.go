@@ -81,36 +81,22 @@ func TestCrossProjectSameSlugRowsDontBleed(t *testing.T) {
 	}
 }
 
-// TestMergedSDLCRendersReopenHint: a merged sdlc run whose reopen chain
-// is unextended advertises `· reopen?`. The merged row is where the
-// operator looks for "how do I keep going", and the gesture they used to
-// reach for (re-typing the stage verb) is now a refusal — so this is the
-// row that has to name the real door.
-func TestMergedSDLCRendersReopenHint(t *testing.T) {
-	md := &run.Metadata{ID: "shipped", Project: "moe", Workflow: "sdlc", Status: run.StatusMerged}
-	r := rowsByKey(t, []*run.Metadata{md}, nil, nil)["moe/shipped"]
-	if r.Bucket != BucketCompletedRuns {
-		t.Fatalf("bucket=%v want COMPLETED", r.Bucket)
-	}
-	if r.Note != "sdlc:merged · reopen?" {
-		t.Fatalf("note=%q want %q", r.Note, "sdlc:merged · reopen?")
-	}
-}
-
-// TestMergedSDLCSuppressesReopenHintOnceReopened: same gate the closed
-// rows use — a run that already has a reopen descendant isn't the one to
-// reopen again, so the hint drops.
-func TestMergedSDLCSuppressesReopenHintOnceReopened(t *testing.T) {
-	md := &run.Metadata{ID: "shipped", Project: "moe", Workflow: "sdlc", Status: run.StatusMerged}
-	rows := BuildRows(Inputs{
-		Runs:  []*run.Metadata{md},
-		Index: &run.JournalIndex{ReopenedFrom: map[string]string{"moe/shipped-2026-07-25": "shipped"}},
-	})
-	if len(rows) != 1 {
-		t.Fatalf("rows=%d want 1", len(rows))
-	}
-	if rows[0].Note != "sdlc:merged" {
-		t.Fatalf("note=%q want %q", rows[0].Note, "sdlc:merged")
+// TestTerminalSDLCRowsCarryNoReopenQuestion: a closed or merged sdlc row
+// is its status alone, with or without a reopen successor. Reopen is an
+// action on the run page; the shared row asks nothing, so every reader of
+// it (Board, project Closed, search, run status, `run list`) agrees.
+func TestTerminalSDLCRowsCarryNoReopenQuestion(t *testing.T) {
+	for _, status := range []string{run.StatusClosed, run.StatusMerged} {
+		for _, idx := range []*run.JournalIndex{{}, {ReopenedFrom: map[string]string{"moe/shipped-2026-07-25": "shipped"}}} {
+			md := &run.Metadata{ID: "shipped", Project: "moe", Workflow: "sdlc", Status: status}
+			rows := BuildRows(Inputs{Runs: []*run.Metadata{md}, Index: idx})
+			if len(rows) != 1 {
+				t.Fatalf("rows=%d want 1", len(rows))
+			}
+			if want := "sdlc:" + status; rows[0].Note != want || rows[0].Bucket != BucketCompletedRuns {
+				t.Fatalf("status=%s successor=%v: note=%q bucket=%v, want %q in COMPLETED", status, len(idx.ReopenedFrom) > 0, rows[0].Note, rows[0].Bucket, want)
+			}
+		}
 	}
 }
 

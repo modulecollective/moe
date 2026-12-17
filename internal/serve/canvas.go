@@ -34,6 +34,10 @@ type canvasVM struct {
 	Path        string // absolute path; surfaced in the empty-state message
 	// Comments is the comment rail; nil leaves the page read-only.
 	Comments *commentsVM
+	// EditURL is the Edit brief link beside the heading (briefEditURL):
+	// set on a staged run's first-stage canvas while it is open to an
+	// edit, present or missing. EditTitle is its tooltip.
+	EditURL, EditTitle string
 	// Tabs switches between a stage's views: Canvas for a file-form stage
 	// or one per canvas file of a directory-form one, and Diff on a stage
 	// that has one. Present even when the stage has one view.
@@ -87,6 +91,13 @@ func (s *server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	}
 	if file != "" {
 		vm.Path = filepath.Join(checkout, run.ContentFilePath(projectID, slug, stage, file))
+	}
+	if file == "" {
+		if md, err := run.Load(s.opts.Root, projectID, slug); err == nil {
+			vm.EditURL, vm.EditTitle = s.briefEditURL(md, stage), editBriefTip
+		} else {
+			s.logf("canvas %s/%s: load run: %v", projectID, slug, err)
+		}
 	}
 	refs := s.canvasReferenceResolver(projectID)
 	vm.Comments = s.canvasComments(projectID, slug, stage, file, checkout)

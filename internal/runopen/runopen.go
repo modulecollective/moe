@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"strings"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
 	"github.com/modulecollective/moe/internal/clonereclaim"
@@ -49,6 +50,25 @@ var ErrNotCapture = errors.New("runopen: not an editable canvas (an in-progress 
 // ErrNotReopenableIntent is returned by ReopenIntent when the slug is
 // not a closed intent.
 var ErrNotReopenableIntent = errors.New("runopen: not a reopenable intent")
+
+// ErrReopenStale refuses a reopen form whose run gained or lost a direct
+// reopen successor since the form rendered: a replayed submit, or one a
+// concurrent reopen overtook. A fresh page can reopen again.
+var ErrReopenStale = errors.New("runopen: the run's reopen history changed since this form opened")
+
+// ErrEmptyBrief refuses an operator-created sdlc run whose brief says
+// nothing: blank, or the `# <slug>` stub left as it was.
+var ErrEmptyBrief = errors.New("brief: say what the run is for")
+
+// CheckBrief is the brief rule both operator doors share, the New run
+// form and `moe sdlc new`: after trimming, the body must be neither empty
+// nor the unchanged `# <slug>` stub. The body itself is never rewritten.
+func CheckBrief(slug, body string) error {
+	if b := strings.TrimSpace(body); b == "" || b == "# "+slug {
+		return refusal.Mark(ErrEmptyBrief)
+	}
+	return nil
+}
 
 // NotClosableError reports a close refused because of the run's current
 // state — a staged run that is pushed, already terminal, or of a

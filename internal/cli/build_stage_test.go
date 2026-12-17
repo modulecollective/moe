@@ -59,7 +59,7 @@ func buildFixture(t *testing.T, runID string) string {
 	suppressNextStagePrompt(t)
 	buildFakeClaude(t)
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/" + runID}, &out, &errb); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/" + runID}, &out, &errb); code != 0 {
 		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 	}
 	if code := openSdlcDesign("tele", runID, true, "", &out, &errb); code != 0 {

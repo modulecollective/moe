@@ -196,18 +196,17 @@ func TestDashMergedRunShowsMerged(t *testing.T) {
 		t.Fatalf("merged run listed as active:\n%s", got)
 	}
 	got := runList(t, "--all")
-	// Unextended reopen chain, so the merged row carries the reopen hint
-	// too — the merged row is where "how do I keep going" gets answered
-	// now that re-typing the stage verb refuses.
-	if !containsRunRow(got, "tele", "fix-it", "sdlc:merged · reopen?") {
-		t.Fatalf("expected run row with stage 'sdlc:merged · reopen?', got:\n%s", got)
+	// The row is the status alone: Reopen lives on the run page, so no
+	// generated "· reopen?" question trails it (containsRunRow anchors at
+	// the row's end).
+	if !containsRunRow(got, "tele", "fix-it", "sdlc:merged") {
+		t.Fatalf("expected run row with stage 'sdlc:merged', got:\n%s", got)
 	}
 }
 
-// TestDashClosedRunShowsClosed: a closed sdlc run that hasn't yet been
-// reopened renders with a "· reopen?" marker so the operator sees it
-// as a candidate to carry forward via `moe sdlc reopen`. The marker
-// is gated on workflow ("sdlc") because reopen is an sdlc verb.
+// TestDashClosedRunShowsClosed: a closed sdlc run renders its status
+// alone, with no generated "· reopen?" question — the run page's Reopen
+// is where carrying it forward happens.
 func TestDashClosedRunShowsClosed(t *testing.T) {
 	root := newMoeHome(t)
 	t.Setenv("NO_COLOR", "1")
@@ -220,8 +219,8 @@ func TestDashClosedRunShowsClosed(t *testing.T) {
 	if got := runList(t); got != "" {
 		t.Fatalf("closed run listed as active:\n%s", got)
 	}
-	if got := runList(t, "--all"); !containsRunRow(got, "tele", "fix-it", "sdlc:closed · reopen?") {
-		t.Fatalf("expected closed sdlc run to carry the reopen marker, got:\n%s", got)
+	if got := runList(t, "--all"); !containsRunRow(got, "tele", "fix-it", "sdlc:closed") {
+		t.Fatalf("expected closed sdlc run to read sdlc:closed alone, got:\n%s", got)
 	}
 }
 
@@ -267,7 +266,7 @@ func TestDashStaleMergedRunCountsInCompleted(t *testing.T) {
 	if got := bucketRows(gatherBoard(t, root, dashFilter{}), dash.BucketCompletedRuns); len(got) != 1 {
 		t.Fatalf("stale merged run should still count in COMPLETED, got:\n%+v", got)
 	}
-	if !containsRunRow(runList(t, "--all"), "tele", "long-merged", "sdlc:merged · reopen?") {
+	if !containsRunRow(runList(t, "--all"), "tele", "long-merged", "sdlc:merged") {
 		t.Fatalf("expected the stale merged run row")
 	}
 }
@@ -406,7 +405,7 @@ func TestDashOldIdeaRecords(t *testing.T) {
 	trailerstest.SeedRun(t, root, "tele", "dropped-idea", dash.IdeaWorkflow, run.StatusClosed)
 
 	got := runList(t, "--all")
-	if strings.Contains(got, "tele/search-idea") || !containsRunRow(got, "tele", "search-impl", "sdlc:merged · reopen?") {
+	if strings.Contains(got, "tele/search-idea") || !containsRunRow(got, "tele", "search-impl", "sdlc:merged") {
 		t.Fatalf("a promoted idea should leave the board to its successor:\n%s", got)
 	}
 	if !containsRunRow(got, "tele", "dropped-idea", "idea:closed") {
@@ -529,7 +528,7 @@ func TestDashAllListsEveryCompletedRun(t *testing.T) {
 		t.Fatalf("--all = %q, want the open run then all 12 completed", lines)
 	}
 	for i, line := range lines[1:] {
-		if want := fmt.Sprintf("\ttele/done-%02d\tsdlc\tsdlc:merged · reopen?", 11-i); line != want {
+		if want := fmt.Sprintf("\ttele/done-%02d\tsdlc\tsdlc:merged", 11-i); line != want {
 			t.Fatalf("--all line %d = %q, want %q", i+1, line, want)
 		}
 	}
@@ -666,7 +665,7 @@ func containsRunRow(out, project, runID, stage string) bool {
 		}
 		fields := strings.Fields(strings.Join(cols[1:], "\t"))
 		// Suffix rather than last-field so a note carrying an action hint
-		// ("sdlc:merged · reopen?") is assertable as one string. Anchored
+		// ("sdlc:merged") is assertable as one string. Anchored
 		// at end-of-row either way.
 		if strings.HasSuffix(strings.Join(fields, " "), stage) {
 			return true

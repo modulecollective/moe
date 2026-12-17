@@ -145,9 +145,9 @@ journal activity in that project and workflow.
 ### Workflows
 
 - `moe sdlc new|edit|design|build|review|push|close|shell|reopen|cat|log`
-  drives designed code work. `moe sdlc new --seed --park` captures work as a
-  parked run, and `moe sdlc edit` rewrites its brief until someone starts on
-  it; see [Backlog](workflows.md#backlog).
+  drives designed code work. `moe sdlc new --park` captures work as a parked
+  run with its brief, and `moe sdlc edit` rewrites the brief until someone
+  starts on it; see [Backlog](workflows.md#backlog).
 - `moe chat close|cat|log` closes an in-progress historical project chat, or
   reads one's canvas or transcript. See [After An
   Upgrade](#after-an-upgrade) for the retired verbs.
@@ -1118,11 +1118,19 @@ Ideas are runs now. Closed and promoted ideas stay as records; closed ones list
 under Closed. `moe idea new`, `edit`, `list`, `move`, `close`, `reopen`, `cat`
 and `log`, `moe sdlc new --from-idea`, the web `/idea/new` form and the
 conversation's `open_idea` and `idea_promote` are gone, with no alias: use `moe
-sdlc new --seed --park`, `moe sdlc edit`, `moe run list --backlog`, `moe run
-move`, `moe sdlc close`, `moe sdlc reopen`, `moe sdlc cat` and `moe sdlc log`,
+sdlc new --park`, `moe sdlc edit`, `moe run list --backlog`, `moe run move`,
+`moe sdlc close`, `moe sdlc reopen`, `moe sdlc cat` and `moe sdlc log`,
 `/run/new` and `open_run`. `moe idea convert`, which turned the open ideas left
 by that change into parked sdlc runs, is gone too: a bureaucracy that still has
 open ideas must run it with a binary from before its removal first.
+
+`moe sdlc new` always opens a run with a brief. A script that ran it bare
+without a terminal is now refused: pass `--seed` with `$VISUAL` or `$EDITOR`
+set to an editor that writes the brief. `--seed=false` is refused too. A run
+opened bare before the upgrade keeps working; its web page links the empty
+Design canvas, where **Edit brief** writes its first brief. Closed and merged
+rows no longer end in `· reopen?`; the run page's **Reopen** is the action,
+and `moe sdlc reopen` is unchanged.
 
 `moe ui` is gone, with no alias: use the web UI (`moe serve`). A
 `.moe/ui-drafts/` directory left by its chat drafts is safe to delete.

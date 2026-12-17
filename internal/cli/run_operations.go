@@ -14,6 +14,7 @@ import (
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runowner"
+	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/trailers"
 	"github.com/modulecollective/moe/internal/workspace"
 )
@@ -124,28 +125,7 @@ var reopenSDLCOperation = runOperation(runRef, sharedMutation("", "Open a parked
 				result = interruptedJournalOperation
 				return nil
 			}
-			prior, err := run.LoadTarget(root, q.Project, q.Run)
-			if err != nil {
-				return err
-			}
-			if prior.Workflow != "sdlc" || !run.IsTerminal(prior.Status) {
-				return refusal.Mark(errors.New("reopen requires a terminal sdlc run"))
-			}
-			opts, err := sdlcReopenOptions(root, prior, prior.Workspace, prior.Agent)
-			if err != nil {
-				return err
-			}
-			if prior.Workspace != "" {
-				if err := workspace.ValidateName(prior.Workspace); err != nil {
-					return fmt.Errorf("inherited workspace: %w", err)
-				}
-				if err := checkWorkspaceClaim(root, q.Project, prior.Workspace, ""); err != nil {
-					return err
-				}
-			}
-			bound.ReopenOf, bound.Workflow = prior.ID, "sdlc"
-			opts.Trailers = bound
-			md, err := run.New(root, q.Project, opts)
+			md, err := reopenSDLCLocked(root, q.Project, q.Run, bound, nil)
 			if err != nil {
 				return err
 			}
@@ -154,6 +134,74 @@ var reopenSDLCOperation = runOperation(runRef, sharedMutation("", "Open a parked
 		})
 		return result, err
 	}))
+
+// reopenSDLCLocked is the locked creation step every reopen door shares:
+// the conversation's reopen and the run page's Reopen. The caller holds
+// the repository lock. It loads the exact committed target, re-checks that
+// it is a terminal sdlc run, runs check (when set) against it, validates
+// the inherited workspace and its claim, and opens the successor with
+// sdlcReopenOptions — the naming, intent, agent, workspace, ReopenOf and
+// design seed `moe sdlc reopen` gives it — carrying bound as its trailers
+// plus MoE-Reopen-Of. Refusals are refusal-marked.
+func reopenSDLCLocked(root, projectID, slug string, bound trailers.Block, check func(prior *run.Metadata) error) (*run.Metadata, error) {
+	prior, err := run.LoadCommittedTarget(root, projectID, slug)
+	if err != nil {
+		return nil, err
+	}
+	if prior.Workflow != sdlcWorkflow || !run.IsTerminal(prior.Status) {
+		return nil, refusal.Mark(errors.New("reopen requires a terminal sdlc run"))
+	}
+	if check != nil {
+		if err := check(prior); err != nil {
+			return nil, err
+		}
+	}
+	opts, err := sdlcReopenOptions(root, prior, prior.Workspace, prior.Agent)
+	if err != nil {
+		return nil, err
+	}
+	if prior.Workspace != "" {
+		if err := workspace.ValidateName(prior.Workspace); err != nil {
+			return nil, refusal.Mark(fmt.Errorf("inherited workspace: %w", err))
+		}
+		if err := checkWorkspaceClaim(root, projectID, prior.Workspace, ""); err != nil {
+			return nil, err
+		}
+	}
+	bound.ReopenOf, bound.Workflow = prior.ID, sdlcWorkflow
+	opts.Trailers = bound
+	return run.New(root, projectID, opts)
+}
+
+// reopenSDLCFromWeb is serve's ReopenRun: the run page's Reopen on a
+// closed or merged sdlc run. Under one repository lock it re-reads the
+// run's reopen revision (run.ReopenRevision) and refuses a form that
+// rendered against another — a double submit, or a reopen another door
+// landed first — with runopen.ErrReopenStale, then takes the shared
+// locked creation step. The successor is parked: no stage, clone, docket
+// entry or cascade starts here. The web POST already holds serve's
+// journal gate.
+func reopenSDLCFromWeb(root, projectID, slug, revision string) (*run.Metadata, error) {
+	var md *run.Metadata
+	err := repolock.With(root, repolock.Options{Purpose: "sdlc-reopen", Run: projectID + "/" + slug}, func() error {
+		var err error
+		md, err = reopenSDLCLocked(root, projectID, slug, trailers.Block{}, func(prior *run.Metadata) error {
+			if !serve.ReopensFrom(prior.Status) {
+				return refusal.Mark(fmt.Errorf("%s/%s is %s; the run page reopens closed and merged runs", projectID, slug, prior.Status))
+			}
+			idx, err := run.BuildJournalIndex(root)
+			if err != nil {
+				return err
+			}
+			if revision == "" || revision != run.ReopenRevision(idx, projectID, slug) {
+				return refusal.Mark(runopen.ErrReopenStale)
+			}
+			return nil
+		})
+		return err
+	})
+	return md, err
+}
 
 type parkedRunRequest struct {
 	Project string `json:"project"`

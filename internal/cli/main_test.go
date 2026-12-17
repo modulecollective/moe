@@ -13,6 +13,10 @@ import (
 	"github.com/modulecollective/moe/internal/runsock/runsocktest"
 )
 
+// testBriefEditor is the editor TestMain installs: it writes a brief into
+// an sdlc seed draft and is a no-op on every other file.
+var testBriefEditor string
+
 // TestMain keeps the orchestration suite independent of provider accounts.
 func TestMain(m *testing.M) {
 	// Existing orchestration tests use fake executors and must not launch
@@ -40,7 +44,19 @@ func runTests(m *testing.M) int {
 	// in a private runtime dir.
 	sockets := runsocktest.New()
 	defer runsock.SetTransport(sockets.Listen, sockets.Dial)()
+	// Every sdlc run opens with a brief (`moe sdlc new` refuses one
+	// without), so the default editor, and stubEditor's, writes one into
+	// an sdlc seed draft and leaves every other file as it was. Tests
+	// about the editor itself set their own.
+	testBriefEditor = filepath.Join(dir, "brief-editor")
+	script := "#!/bin/sh\ncase \"$1\" in */moe-sdlc-seed-*) printf '\\nTest brief.\\n' >> \"$1\" ;; esac\n"
+	if err := os.WriteFile(testBriefEditor, []byte(script), 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, "test brief editor:", err)
+		return 1
+	}
 	for key, value := range map[string]string{
+		"VISUAL":            testBriefEditor,
+		"EDITOR":            "",
 		"GIT_CONFIG_GLOBAL": cfg,
 		"XDG_RUNTIME_DIR":   dir,
 		"GIT_CONFIG_SYSTEM": os.DevNull,

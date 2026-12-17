@@ -43,7 +43,7 @@ exit "$code"
 `)
 
 	var output bytes.Buffer
-	if code := Run([]string{"sdlc", "new", "--park", "tele/fix-it"}, &output, &output); code != 0 {
+	if code := Run([]string{"sdlc", "new", "--seed", "--park", "tele/fix-it"}, &output, &output); code != 0 {
 		t.Fatalf("new exited %d: %s", code, &output)
 	}
 

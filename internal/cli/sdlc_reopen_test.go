@@ -307,41 +307,33 @@ func TestStripDateSuffix(t *testing.T) {
 	}
 }
 
-// TestSDLCReopenDashMarkerDropsAfterReopen: a closed sdlc run shows
-// the "· reopen?" marker. After reopen creates a successor, the prior
-// run's marker disappears — its MoE-Reopen-Of chain has been
-// extended, so it's no longer a candidate. The successor (now
-// in-progress) lands in ACTIVE without a marker either way.
-func TestSDLCReopenDashMarkerDropsAfterReopen(t *testing.T) {
+// TestSDLCReopenRowsAskNothing: a closed sdlc run's `run list` row reads
+// sdlc:closed alone before and after a reopen; the successor (now in
+// progress) appears beside it.
+func TestSDLCReopenRowsAskNothing(t *testing.T) {
 	const design = "# Carry me\n"
 	_ = seedClosedSDLCRun(t, "tele", "fix-it", design)
 
-	// Pre-reopen: marker present.
 	var out, errb bytes.Buffer
 	if code := Run([]string{"run", "list", "--all"}, &out, &errb); code != 0 {
 		t.Fatalf("run list 1 exit=%d stderr=%q", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "sdlc:closed · reopen?") {
-		t.Fatalf("expected pre-reopen marker on closed run:\n%s", out.String())
+	if !containsRunRow(out.String(), "tele", "fix-it", "sdlc:closed") || strings.Contains(out.String(), "reopen?") {
+		t.Fatalf("closed run should read sdlc:closed alone:\n%s", out.String())
 	}
 
-	// Reopen.
 	suppressNextStagePrompt(t)
 	if code := Run([]string{"sdlc", "reopen", "tele/fix-it"}, &bytes.Buffer{}, &errb); code != 0 {
 		t.Fatalf("reopen exit failed: stderr=%q", errb.String())
 	}
 
-	// Post-reopen: marker gone on prior, successor in ACTIVE.
 	out.Reset()
 	errb.Reset()
 	if code := Run([]string{"run", "list", "--all"}, &out, &errb); code != 0 {
 		t.Fatalf("run list 2 exit=%d stderr=%q", code, errb.String())
 	}
-	if strings.Contains(out.String(), "sdlc:closed · reopen?") {
-		t.Fatalf("reopen marker should be gone after successor is opened:\n%s", out.String())
-	}
-	if !strings.Contains(out.String(), "sdlc:closed") {
-		t.Fatalf("prior closed run should still appear (without marker):\n%s", out.String())
+	if !containsRunRow(out.String(), "tele", "fix-it", "sdlc:closed") || strings.Contains(out.String(), "reopen?") {
+		t.Fatalf("prior closed run should still read sdlc:closed alone:\n%s", out.String())
 	}
 	if !strings.Contains(out.String(), "fix-it-"+todayDateSuffix()) {
 		t.Fatalf("successor run should appear in the run list:\n%s", out.String())

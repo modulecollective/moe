@@ -329,7 +329,7 @@ exit 0
 `)
 
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/note-me"}, &out, &errb); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/note-me"}, &out, &errb); code != 0 {
 		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 	}
 	if _, err := input.Add(root, "tele", "note-me", "Skip the flake and ship."); err != nil {
@@ -391,7 +391,7 @@ func TestFailedStageTurnLeavesTheNotePending(t *testing.T) {
 	agenttest.FakeOnPath(t, "claude", "#!/bin/sh\nexit 3\n")
 
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/note-me"}, &out, &errb); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/note-me"}, &out, &errb); code != 0 {
 		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 	}
 	if _, err := input.Add(root, "tele", "note-me", "Skip the flake and ship."); err != nil {

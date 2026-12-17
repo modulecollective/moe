@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/modulecollective/moe/internal/agent"
 	"github.com/modulecollective/moe/internal/run"
@@ -40,6 +39,11 @@ func newRunCommand(workflowName string) *command {
 // which is used as typed. A taken slug fails loud with the next free one
 // suggested. `--seed --park` is capture: a run with a brief and nothing
 // started, which is what Backlog holds.
+//
+// An sdlc run always opens with a brief. At a terminal the editor capture
+// runs whether or not --seed was passed; elsewhere --seed is the explicit
+// request a script makes, and without it the open is refused before
+// anything is written. --seed=false cannot skip the brief.
 func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(workflowName+" new", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -62,7 +66,7 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 	// --seed composes with any tail; --park and --ship are opposite
 	// tails (mutually exclusive).
 	park := fs.Bool("park", false, "open the run and stop: print the next-stage hint instead of prompting to run it")
-	seed := fs.Bool("seed", false, "pop $EDITOR on a stub and open the run with the edited body as its first-stage seed")
+	seed := fs.Bool("seed", false, "pop $EDITOR on a stub and open the run with the edited body as its first-stage seed (sdlc: the default at a terminal; required elsewhere)")
 	ship := fs.Bool("ship", false, "open the run and cascade every stage headless to the ship (the flag twin of !! at the chain prompt; mutually exclusive with --park)")
 	fs.Usage = func() {
 		if workflowName == sdlcWorkflow {
@@ -144,6 +148,12 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 		*workspaceName = name
 	}
 
+	if workflowName == sdlcWorkflow {
+		if code := requireBriefCapture(fs, seed, stderr); code != 0 {
+			return code
+		}
+	}
+
 	openOpts := run.Options{
 		ID:        slug,
 		Workflow:  workflowName,
@@ -186,6 +196,31 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 	return mintTail(root, md, *park, *ship, stdout, stderr)
 }
 
+// newInputIsTerminal is the terminal check requireBriefCapture asks; tests
+// stand in for the terminal here.
+var newInputIsTerminal = stdinIsTerminal
+
+// requireBriefCapture settles how `moe sdlc new` gets its brief: the
+// editor capture, always. At a terminal it turns *seed on; elsewhere the
+// caller must have passed --seed. --seed=false is refused rather than
+// read as a way past the brief.
+func requireBriefCapture(fs *flag.FlagSet, seed *bool, stderr io.Writer) int {
+	explicit := false
+	fs.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "seed" })
+	switch {
+	case explicit && !*seed:
+		moePrintln(stderr, "sdlc new: --seed=false cannot skip the brief; every run opens with one")
+		return 2
+	case *seed:
+	case newInputIsTerminal():
+		*seed = true
+	default:
+		moePrintln(stderr, "sdlc new: a run needs a brief and there is no terminal to write it at; pass --seed with $VISUAL or $EDITOR set to an editor that writes the brief")
+		return 2
+	}
+	return 0
+}
+
 // seedFirstStage runs --seed's editor capture and, on success, wires the
 // edited body into opts.SeedDocs under the workflow's first stage. It
 // gates on an editor being configured, pre-flights the slug so a
@@ -205,7 +240,7 @@ func runNew(workflowName string, args []string, stdout, stderr io.Writer) int {
 // accidental Backlog row that needs an explicit close.
 func seedFirstStage(root string, wf *workflowDef, project, slug string, opts *run.Options, tmpPath *string, stderr io.Writer) int {
 	if os.Getenv("VISUAL") == "" && os.Getenv("EDITOR") == "" {
-		moePrintf(stderr, "%s new: set $EDITOR or $VISUAL — --seed needs an editor\n", wf.Name)
+		moePrintf(stderr, "%s new: set $EDITOR or $VISUAL — the seed needs an editor\n", wf.Name)
 		return 1
 	}
 	stages := wf.Stages()
@@ -240,10 +275,10 @@ func seedFirstStage(root string, wf *workflowDef, project, slug string, opts *ru
 		}
 		return code
 	}
-	if strings.TrimSpace(body) == "" || strings.TrimSpace(body) == strings.TrimSpace(stub) {
+	if err := runopen.CheckBrief(slug, body); err != nil {
 		os.RemoveAll(filepath.Dir(tp))
 		*tmpPath = ""
-		moePrintf(stderr, "%s new: aborting: seed unchanged\n", wf.Name)
+		moePrintf(stderr, "%s new: aborting: seed blank or unchanged\n", wf.Name)
 		return 1
 	}
 	opts.SeedDocs = map[string]string{stages[0]: body}

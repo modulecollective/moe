@@ -11,6 +11,7 @@ import (
 	"github.com/modulecollective/moe/internal/agent/agenttest"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runopen"
 )
 
 func designFixture(t *testing.T, seed string) (string, *run.Metadata, string) {
@@ -44,8 +45,11 @@ esac
 	observed := filepath.Join(t.TempDir(), "observed.md")
 	t.Setenv("MOE_TEST_DESIGN_OBSERVED", observed)
 	t.Setenv("MOE_TEST_DESIGN_MODE", "progress")
-	if code := runNew("sdlc", []string{"tele/design-gate"}, io.Discard, io.Discard); code != 0 {
-		t.Fatalf("new exit %d", code)
+	// A run opened before every run carried a brief: no design canvas,
+	// so design entry seeds its starter. Opened directly, since `moe sdlc
+	// new` now always captures one.
+	if _, err := runopen.Open(root, "tele", run.Options{ID: "design-gate", Workflow: sdlcWorkflow}); err != nil {
+		t.Fatalf("open: %v", err)
 	}
 	md, err := run.Load(root, "tele", "design-gate")
 	if err != nil {

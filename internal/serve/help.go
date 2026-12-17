@@ -58,6 +58,7 @@ const (
 	closeRunTip     = "Close this run without shipping."
 	closeCaptureTip = "Close this and take it off the board."
 	reopenIntentTip = "Put this closed intent back on the board. Work linked to it stays linked."
+	reopenRunTip    = "Open a new parked run from this design. This run stays in Closed."
 	editTip         = "Edit the text."
 	editBriefTip    = "Edit the brief. Open while nobody has started on the run."
 	docketTip       = "Put this on the docket: the machine starts docketed work in order."

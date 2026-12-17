@@ -176,7 +176,7 @@ func TestRunNewWithWorkspaceFlagPersistsToRunJSON(t *testing.T) {
 	suppressNextStagePrompt(t)
 
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"--workspace=tele/dev", "tele/fix-it"}, &out, &errb); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "--workspace=tele/dev", "tele/fix-it"}, &out, &errb); code != 0 {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())
 	}
 	body, err := os.ReadFile(filepath.Join(root, "projects", "tele", "runs", "fix-it", "run.json"))
@@ -213,7 +213,7 @@ func TestRunNewWithWorkspaceFlagRefusesIfClaimed(t *testing.T) {
 	}
 
 	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"--workspace=tele/dev", "tele/fix-it"}, &out, &errb)
+	code := runNew("sdlc", []string{"--seed", "--workspace=tele/dev", "tele/fix-it"}, &out, &errb)
 	if code == 0 {
 		t.Fatalf("expected non-zero on conflicting claim, got 0; stdout=%q", out.String())
 	}
@@ -260,7 +260,7 @@ func TestShellRunWorkspaceLandsInClonePath(t *testing.T) {
 	stubEditor(t)
 	suppressNextStagePrompt(t)
 
-	if code := runNew("sdlc", []string{"tele/fix-it"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/fix-it"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
 		t.Fatal("seed run failed")
 	}
 	// Pre-create the sandbox so the shell verb finds something on disk
@@ -311,7 +311,7 @@ func TestShellRunWorkspaceRefusesStaleDevEnvCache(t *testing.T) {
 	stubEditor(t)
 	suppressNextStagePrompt(t)
 
-	if code := runNew("sdlc", []string{"tele/fix-it"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/fix-it"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
 		t.Fatal("seed run failed")
 	}
 	mdPath := filepath.Join(root, "projects", "tele", "runs", "fix-it", "run.json")
@@ -369,9 +369,9 @@ func TestClaimedShellsRefuseStaleDevEnvHookRevision(t *testing.T) {
 			stubEditor(t)
 			suppressNextStagePrompt(t)
 
-			args := []string{"tele/fix-it"}
+			args := []string{"--seed", "tele/fix-it"}
 			if tc.workspace != "" {
-				args = []string{"--workspace=tele/" + tc.workspace, "tele/fix-it"}
+				args = []string{"--seed", "--workspace=tele/" + tc.workspace, "tele/fix-it"}
 			}
 			if code := runNew("sdlc", args, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
 				t.Fatal("seed run failed")

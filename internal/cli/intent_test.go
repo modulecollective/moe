@@ -279,7 +279,7 @@ func TestIntentEditRefusesNonIntentRun(t *testing.T) {
 	stubEditor(t)
 	suppressNextStagePrompt(t)
 
-	if code := runNew("sdlc", []string{"tele/real-run"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/real-run"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
 		t.Fatal("setup run failed")
 	}
 	var out, errb bytes.Buffer
@@ -429,7 +429,7 @@ func TestIntentCatRefusesNonIntentRun(t *testing.T) {
 	stubEditor(t)
 	suppressNextStagePrompt(t)
 
-	if code := runNew("sdlc", []string{"tele/real-run"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/real-run"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
 		t.Fatal("setup run failed")
 	}
 	var out, errb bytes.Buffer

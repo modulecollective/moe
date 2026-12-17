@@ -218,7 +218,7 @@ type Options struct {
 
 	// OpenRun opens a parked sdlc run with body as its design seed and
 	// starts nothing: the New run form's door. cli/serve.go wires it to
-	// the same opener `moe sdlc new --seed --park` and the conversation's
+	// the same opener `moe sdlc new --park` and the conversation's
 	// open_run use. Absent means the New run form returns 500.
 	OpenRun func(project, slug, body string) (*run.Metadata, error)
 
@@ -228,6 +228,17 @@ type Options struct {
 	// edit writer re-asks under the repository lock. cli/serve.go wires it
 	// to the workflow registry. Absent means only intents are editable.
 	EditableCanvas func(md *run.Metadata) (string, error)
+
+	// ReopenRun opens a fresh parked run from a closed or merged staged
+	// run: the run page's Reopen. cli/serve.go wires it to the locked
+	// creation step `moe sdlc reopen` and the conversation's reopen share,
+	// which re-loads the committed run, re-checks it against ReopensFrom
+	// and compares revision with the run's reopen revision
+	// (run.ReopenRevision) under the repository lock. It starts nothing.
+	// A stale revision is runopen.ErrReopenStale; other refusals are
+	// refusal-marked. Absent means the page offers no Reopen and the route
+	// refuses one.
+	ReopenRun func(project, slug, revision string) (*run.Metadata, error)
 
 	// CloseRun closes an in-progress staged run in-process:
 	// the full cli close pipeline — workspace release, status flip,
@@ -298,6 +309,9 @@ type WorkflowUI struct {
 	// Control reports that the workflow's runs take run controls (pause,
 	// hand off, finish, merge hold), so its action bar carries them.
 	Control bool
+	// Reopen reports that a closed or merged run of the workflow can be
+	// reopened as a fresh parked run, so its action bar ends on Reopen.
+	Reopen bool
 }
 
 // server owns the HTTP listener and the registry of background jobs.
@@ -677,7 +691,7 @@ func (s *server) registerRoutes() {
 	s.router.HandleFunc("GET /run/{project}/{slug}/edit", s.handleCaptureEditForm)
 	s.router.HandleFunc("POST /run/{project}/{slug}/edit", s.handleCaptureEditSubmit)
 	s.router.HandleFunc(closeRunRoute, s.handleClose)
-	s.router.HandleFunc("POST /run/{project}/{slug}/reopen", s.handleCaptureReopen)
+	s.router.HandleFunc("POST /run/{project}/{slug}/reopen", s.handleReopen)
 	// The advance mark: the operator read the stage's canvas and approves,
 	// so the run's next pickup starts at the successor. A journal commit,
 	// not a spawn — the heartbeat is what rides it.

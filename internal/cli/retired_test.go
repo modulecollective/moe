@@ -72,7 +72,7 @@ func TestLeftoverCabinetIsNotAProject(t *testing.T) {
 		t.Fatal("requireProject accepted _cabinet")
 	}
 	stderr.Reset()
-	if code := Run([]string{"sdlc", "new", "--park", "_cabinet/x"}, &stdout, &stderr); code == 0 {
+	if code := Run([]string{"sdlc", "new", "--seed", "--park", "_cabinet/x"}, &stdout, &stderr); code == 0 {
 		t.Fatal("opened a run in _cabinet")
 	}
 	stderr.Reset()

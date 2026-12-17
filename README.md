@@ -30,12 +30,12 @@ stages to ship its own changes.
 
 ## A Quick Taste
 
-Open a run for the change and write its brief. `--seed` opens `$VISUAL` or
-`$EDITOR`, and `my-project` is the ID `moe project add` printed when you
-[registered the project](#install):
+Open a run for the change and write its brief: `moe sdlc new` opens `$VISUAL`
+or `$EDITOR` on it, and `my-project` is the ID `moe project add` printed when
+you [registered the project](#install):
 
 ```sh
-moe sdlc new --seed my-project/add-batch-support
+moe sdlc new my-project/add-batch-support
 ```
 
 The brief becomes the design canvas, and MoE offers to start the design stage,
@@ -55,7 +55,7 @@ that should shape the next run. So coordination is what MoE automates.
 To leave work for later, park a run with its brief and put it on the docket.
 
 ```sh
-moe sdlc new --seed --park my-project/improve-import-errors
+moe sdlc new --park my-project/improve-import-errors
 moe docket add my-project/improve-import-errors
 ```
 

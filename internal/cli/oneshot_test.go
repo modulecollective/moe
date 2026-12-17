@@ -13,6 +13,7 @@ import (
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runopen"
 )
 
 // seedSdlcOneShotProject sets up a registered project with a real
@@ -121,7 +122,7 @@ exit 0
 `)
 
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/per-stage-design"}, &out, &errb); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/per-stage-design"}, &out, &errb); code != 0 {
 		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 	}
 	out.Reset()
@@ -173,7 +174,7 @@ func TestRunBuildOneShot(t *testing.T) {
 	fakeOneShotClaude(t, "", 0, "written by fake claude")
 
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/per-stage-code"}, &out, &errb); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/per-stage-code"}, &out, &errb); code != 0 {
 		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 	}
 	// Land the design canvas first so the precheck passes and build has
@@ -244,8 +245,10 @@ func TestRunBuildRefusesWithoutDesignCanvas(t *testing.T) {
 	suppressNextStagePrompt(t)
 
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/no-design"}, &out, &errb); code != 0 {
-		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
+	// A run opened before every run carried a brief has no design canvas;
+	// opened directly, since `moe sdlc new` now always captures one.
+	if _, err := runopen.Open(root, "tele", run.Options{ID: "no-design", Workflow: sdlcWorkflow}); err != nil {
+		t.Fatalf("open: %v", err)
 	}
 
 	type codeCall struct {

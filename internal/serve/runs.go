@@ -20,6 +20,7 @@ import (
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/project"
+	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/runopen"
 	"github.com/modulecollective/moe/internal/runowner"
@@ -340,11 +341,55 @@ func (s *server) closeWorkflowRun(w http.ResponseWriter, r *http.Request, projec
 	http.Redirect(w, r, "/run/"+projectID+"/"+slug, http.StatusSeeOther)
 }
 
-// handleCaptureReopen reopens a closed intent with its CLI verb's
-// guards.
-func (s *server) handleCaptureReopen(w http.ResponseWriter, r *http.Request) {
+// handleReopen is the run page's Reopen, dispatched by the stored
+// workflow. An intent flips back in place (handleCaptureReopen). A closed
+// or merged staged run whose workflow declares reopen gets a fresh parked
+// successor through the ReopenRun callback, and the response redirects to
+// that successor; the prior run is left as it was and nothing starts.
+func (s *server) handleReopen(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("project")
 	slug := r.PathValue("slug")
+	id := projectID + "/" + slug
+
+	md, ok := s.loadRunOr404(w, projectID, slug, "reopen")
+	if !ok {
+		return
+	}
+	if dash.IsCapture(md.Workflow) {
+		s.handleCaptureReopen(w, r, projectID, slug)
+		return
+	}
+	if !s.reopenable(md) {
+		http.Error(w, "reopen: run "+id+" cannot be reopened here", http.StatusConflict)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	next, err := s.opts.ReopenRun(projectID, slug, r.PostFormValue(reopenRevisionField))
+	switch {
+	case err == nil:
+	case errors.Is(err, run.ErrRunNotFound):
+		http.Error(w, "no such run: "+id, http.StatusNotFound)
+		return
+	case errors.Is(err, runopen.ErrReopenStale):
+		http.Error(w, "reopen: "+id+" was reopened or changed since this page loaded. Reload it to see the successor; reopen again from the fresh page if you still mean to.", http.StatusConflict)
+		return
+	case refusal.Is(err):
+		http.Error(w, "reopen: "+err.Error(), http.StatusConflict)
+		return
+	default:
+		s.logf("reopen %s: %v", id, err)
+		http.Error(w, "reopen: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/run/"+next.Project+"/"+next.ID, http.StatusSeeOther)
+}
+
+// handleCaptureReopen reopens a closed intent with its CLI verb's
+// guards.
+func (s *server) handleCaptureReopen(w http.ResponseWriter, r *http.Request, projectID, slug string) {
 	id := projectID + "/" + slug
 
 	if err := runopen.ReopenIntent(s.opts.Root, projectID, slug); err != nil {
@@ -504,7 +549,7 @@ func (s *server) buildRunVM(projectID, slug string) (runVM, error) {
 	vm := runVM{
 		Project:     projectID,
 		Slug:        slug,
-		CanvasLinks: s.canvasLinks(projectID, slug, now),
+		CanvasLinks: s.canvasLinks(md, now),
 		Followups:   s.runFollowups(projectID, slug),
 		Inputs:      s.gatherRunInputs(projectID, slug, md),
 		Reaped:      reapedNotice(md, now),
@@ -648,10 +693,17 @@ func (s *server) fillRunRow(vm *runVM, projectID, slug string) (dash.Row, bool) 
 // depends on session.List finding worktrees under <Root>/.moe — i.e.
 // serve must run from the bureaucracy root, not from inside a session
 // worktree, or the live-edit branch silently falls back to canonical.
-func (s *server) canvasLinks(projectID, slug string, now time.Time) []canvasLink {
+//
+// One card stands in for a canvas that is absent: a run opened before
+// every run carried a brief has no first-stage canvas, and while that
+// stage is open to an edit (briefEditURL) its card links to the empty
+// canvas page, where Edit brief is. Absence only — a canvas that failed to
+// read keeps the ordinary card — and never a stage past the first.
+func (s *server) canvasLinks(md *run.Metadata, now time.Time) []canvasLink {
 	if s.opts.CanvasCheckout == nil || s.opts.RunStages == nil {
 		return nil
 	}
+	projectID, slug := md.Project, md.ID
 	ladder, err := s.opts.RunStages(projectID, slug)
 	if err != nil {
 		return nil
@@ -662,7 +714,8 @@ func (s *server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 	if f, err := input.Load(s.opts.Root, projectID, slug); err == nil {
 		comments = stageComments(f)
 	}
-	for _, stage := range ladder {
+	firstAbsent := false
+	for i, stage := range ladder {
 		checkout, err := s.opts.CanvasCheckout(projectID, slug, stage)
 		if err != nil {
 			continue
@@ -672,6 +725,7 @@ func (s *server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 		// and keep the card, so the reader still gets the stage link.
 		files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage)
 		if errors.Is(err, fs.ErrNotExist) || (err == nil && len(files) == 0) {
+			firstAbsent = firstAbsent || i == 0
 			continue
 		}
 		if err != nil {
@@ -709,10 +763,32 @@ func (s *server) canvasLinks(projectID, slug string, now time.Time) []canvasLink
 		link.ModTime, link.ModTitle = relTime(now, mod)
 		out = append(out, link)
 	}
+	if firstAbsent && s.briefEditURL(md, ladder[0]) != "" {
+		out = slices.Insert(out, 0, canvasLink{
+			Stage: ladder[0], URL: "/run/" + projectID + "/" + slug + "/canvas/" + ladder[0],
+			Lede: "No brief yet.", Comments: comments[ladder[0]],
+		})
+	}
 	if len(out) > 0 {
 		out[len(out)-1].Current = true
 	}
 	return out
+}
+
+// briefEditURL is the Edit brief link for stage on md's run: the edit
+// form, when md is a staged run whose editable canvas (editableDoc) is
+// stage. Empty otherwise — an intent keeps its flat Edit, and a run past
+// its first stage, reserved by a session or no longer in progress offers
+// no edit.
+func (s *server) briefEditURL(md *run.Metadata, stage string) string {
+	if md == nil || dash.IsCapture(md.Workflow) {
+		return ""
+	}
+	doc, err := s.editableDoc(md)
+	if err != nil || doc != stage {
+		return ""
+	}
+	return "/run/" + md.Project + "/" + md.ID + "/edit"
 }
 
 // attachDiff puts each Diff tab on its stage's card: build's,
@@ -843,7 +919,7 @@ func (s *server) renderCaptureForm(w http.ResponseWriter, r *http.Request, vm ne
 // Body is taken verbatim with CRLF normalised to LF (browsers send
 // \r\n in textarea bodies; canvases live on disk as LF). An empty body
 // falls back to "# {slug}\n" for an intent, matching `moe intent new`;
-// a run's brief must say something, as `moe sdlc new --seed` requires.
+// a run's brief must pass runopen.CheckBrief, as `moe sdlc new` requires.
 func (s *server) handleNewCaptureSubmit(w http.ResponseWriter, r *http.Request, kind, docID string) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form: "+err.Error(), http.StatusBadRequest)
@@ -871,8 +947,8 @@ func (s *server) handleNewCaptureSubmit(w http.ResponseWriter, r *http.Request, 
 
 	var md *run.Metadata
 	if kind == newRunKind {
-		if strings.TrimSpace(body) == "" || strings.TrimSpace(body) == "# "+slug {
-			fail("brief: say what the run is for")
+		if err := runopen.CheckBrief(slug, body); err != nil {
+			fail(err.Error())
 			return
 		}
 		if s.opts.OpenRun == nil {

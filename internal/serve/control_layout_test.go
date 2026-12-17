@@ -130,8 +130,9 @@ func TestRunPageNamesTheProject(t *testing.T) {
 }
 
 // Run and hub pages carry no chat box of their own (talking to MoE is the
-// chat page's), nor the script it needed; an unstarted run and an open
-// intent lead their action bar with Edit.
+// chat page's), nor the script it needed; an open intent leads its flat
+// bar with Edit, and an unstarted run's header carries none (its Edit
+// brief sits on the Design canvas).
 func TestNoPageComposerAndCaptureSlots(t *testing.T) {
 	root := newGitServeRoot(t)
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
@@ -145,10 +146,11 @@ func TestNoPageComposerAndCaptureSlots(t *testing.T) {
 			}
 		}
 	}
-	for _, slug := range []string{"fix-it", "my-intent"} {
-		if ids := slotIDs(t, getBody(t, s, "/run/alpha/"+slug)); len(ids) == 0 || ids[0] != "edit" {
-			t.Errorf("%s first slot = %v, want edit", slug, ids)
-		}
+	if ids := slotIDs(t, getBody(t, s, "/run/alpha/my-intent")); len(ids) == 0 || ids[0] != "edit" {
+		t.Errorf("my-intent first slot = %v, want edit", ids)
+	}
+	if ids := slotIDs(t, getBody(t, s, "/run/alpha/fix-it")); slices.Contains(ids, "edit") {
+		t.Errorf("fix-it slots = %v, want no staged edit", ids)
 	}
 }
 
@@ -184,10 +186,11 @@ func readRunHeader(t *testing.T, region string) runHeader {
 	return h
 }
 
-// A staged run's header puts Edit and Docket first, the stage and control
-// slots once each behind More in runSlots' order, and Close last — on the
-// full page and in the live render alike. Disabled slots keep their reason
-// and carry no form or link; enabled ones keep every hidden field.
+// A staged run's header puts Docket first, the stage and control slots
+// once each behind More in runSlots' order, and one neutral action last —
+// Close while open or pushed, Reopen once closed or merged — on the full
+// page and in the live render alike. Disabled slots keep their reason and
+// carry no form or link; enabled ones keep every hidden field.
 func TestRunHeaderGroupsSlots(t *testing.T) {
 	root := newGitServeRoot(t)
 	seedRun(t, root, "alpha", "fix-it", "sdlc")
@@ -227,6 +230,10 @@ func TestRunHeaderGroupsSlots(t *testing.T) {
 			return "", runopen.ErrNotCapture
 		},
 		ReadDocket: f.read, EditDocket: f.edit,
+		ReopenRun: func(string, string, string) (*run.Metadata, error) {
+			t.Fatal("rendering must not reopen")
+			return nil, nil
+		},
 	}
 	s := newTestServer(t, opts)
 	bare := opts
@@ -260,9 +267,9 @@ func TestRunHeaderGroupsSlots(t *testing.T) {
 		want   want
 	}{
 		{"editable off the docket", func() { editable, view = true, active }, "", want{
-			[]string{"edit", "docket"}, moreIDs, []string{"close"},
-			[]string{"edit", "docket", "pause", "handoff", "finish", "merge", "close"},
-			[]string{`>Edit</a>`, `<span class="run-word">Docket</span>`, `<details class="run-row" id="run-merge" data-slot="merge">`,
+			[]string{"docket"}, moreIDs, []string{"close"},
+			[]string{"docket", "pause", "handoff", "finish", "merge", "close"},
+			[]string{`<span class="run-word">Docket</span>`, `<details class="run-row" id="run-merge" data-slot="merge">`,
 				`name="reason"`, `Reason <span class="muted">(optional)</span>`, `Design has no finished turn yet.`},
 		}},
 		{"running on the docket", func() { docketed, view = true, active }, "", want{
@@ -295,9 +302,15 @@ func TestRunHeaderGroupsSlots(t *testing.T) {
 			[]string{`name="action" value="release-merge"`, `name="merge_hold_id" value="h-9"`, hints["release-merge"]},
 		}},
 		{"closed", func() { view = RunControlView{} }, run.StatusClosed, want{
-			[]string{"docket"}, moreIDs, []string{"close"},
-			nil,
-			[]string{"Only an open or pushed run goes on the docket.", "This run is closed."},
+			[]string{"docket"}, moreIDs, []string{"reopen"},
+			[]string{"reopen"},
+			[]string{"Only an open or pushed run goes on the docket.", "This run is closed.", `action="/run/alpha/fix-it/reopen"`,
+				`name="successors" value="`, reopenRunTip},
+		}},
+		{"merged", func() { view = RunControlView{} }, run.StatusMerged, want{
+			[]string{"docket"}, moreIDs, []string{"reopen"},
+			[]string{"reopen"},
+			[]string{"This run is merged.", `action="/run/alpha/fix-it/reopen"`, reopenRunTip},
 		}},
 		{"no docket slot", func() { noDocket, view = true, active }, "", want{
 			nil, moreIDs, []string{"close"},
@@ -326,8 +339,14 @@ func TestRunHeaderGroupsSlots(t *testing.T) {
 				if want := slices.Concat(c.want.lead, c.want.more, c.want.tail); !slices.Equal(all, want) {
 					t.Errorf("%s: region slots %v, want each once in order %v", name, all, want)
 				}
-				if !strings.Contains(h.TailHTML, `class="btn run-close`) {
-					t.Errorf("%s: Close is not the last control:\n%s", name, h.TailHTML)
+				if last := c.want.tail[0]; !strings.Contains(h.TailHTML, `class="btn run-`+last) {
+					t.Errorf("%s: %s is not the last control:\n%s", name, last, h.TailHTML)
+				}
+				// No staged action is styled as danger, and Edit is gone.
+				for _, gone := range []string{"danger", "run-edit", `/edit"`} {
+					if strings.Contains(h.RegionHTML, gone) {
+						t.Errorf("%s: region carries %q", name, gone)
+					}
 				}
 				for _, part := range strings.Split(h.RegionHTML, `data-slot="`)[1:] {
 					id := part[:strings.IndexByte(part, '"')]
@@ -415,6 +434,16 @@ func TestRunSheetIsScopedToTheHeader(t *testing.T) {
 	pin("(min-width: 48rem) and (pointer: coarse)", ".run-actions .btn", "min-height", "2.75rem")
 	pin("(min-width: 48rem)", "html.js .run-more-panel", "position", "absolute")
 	pin("(min-width: 48rem)", "html.js .run-more", "display", "block")
-	pin("(max-width: 22.5rem)", ".run-actions .btn > .icon", "display", "none")
-	pin("(max-width: 47.99rem)", ".run-actions:has(> .run-edit) .btn > .icon", "display", "none")
+	pin("(max-width: 22.5rem)", ".run-actions .btn > .icon:not(.run-chevron)", "display", "none")
+	pin("(max-width: 22.5rem)", ".run-actions .btn", "padding-inline", ".6rem")
+	// No staged action is red, and nothing keys off a staged Edit.
+	for scope, rules := range scopes {
+		for _, r := range rules {
+			for _, sel := range r.Selectors {
+				if strings.Contains(sel, "danger") || strings.Contains(sel, "run-edit") {
+					t.Errorf("run.css %q keeps %q", scope, sel)
+				}
+			}
+		}
+	}
 }

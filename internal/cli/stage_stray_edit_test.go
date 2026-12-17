@@ -50,7 +50,7 @@ exit 0
 `)
 
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/strays"}, &out, &errb); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/strays"}, &out, &errb); code != 0 {
 		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 	}
 	out.Reset()

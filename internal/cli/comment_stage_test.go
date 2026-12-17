@@ -40,7 +40,7 @@ exit 0
 func seedCommentRun(t *testing.T, root string) {
 	t.Helper()
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/cache"}, &out, &errb); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/cache"}, &out, &errb); code != 0 {
 		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 	}
 	canvas := filepath.Join(root, run.ContentPath("tele", "cache", "design"))

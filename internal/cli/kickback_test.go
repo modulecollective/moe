@@ -162,7 +162,7 @@ func TestReviewKickbackSandboxBoundary(t *testing.T) {
 			t.Setenv("NO_COLOR", "1")
 			stubEditor(t)
 			var stdout, stderr bytes.Buffer
-			if code := runNew("sdlc", []string{"--park", projectID + "/" + runID}, &stdout, &stderr); code != 0 {
+			if code := runNew("sdlc", []string{"--seed", "--park", projectID + "/" + runID}, &stdout, &stderr); code != 0 {
 				t.Fatalf("open run: exit=%d stderr=%q", code, &stderr)
 			}
 			md, err := run.Load(root, projectID, runID)

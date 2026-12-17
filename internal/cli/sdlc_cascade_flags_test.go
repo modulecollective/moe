@@ -151,7 +151,7 @@ func TestSDLCStagePersistsAgentWithCascadeFlag(t *testing.T) {
 
 			var out, errb bytes.Buffer
 			slug := "cascade-agent-" + sv.name
-			if code := runNew("sdlc", []string{"tele/" + slug}, &out, &errb); code != 0 {
+			if code := runNew("sdlc", []string{"--seed", "tele/" + slug}, &out, &errb); code != 0 {
 				t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 			}
 
@@ -207,7 +207,7 @@ func TestSDLCStagePersistsAgentWithoutCascadeFlag(t *testing.T) {
 	suppressNextStagePrompt(t)
 
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/single-agent"}, &out, &errb); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/single-agent"}, &out, &errb); code != 0 {
 		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 	}
 	assertUnrelatedUnchanged := seedAgentSwitchStaging(t, root, "single-agent")
@@ -258,7 +258,7 @@ func TestSDLCStageAgentNoOpWhenAlreadyPersisted(t *testing.T) {
 	suppressNextStagePrompt(t)
 
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"--agent", "codex", "tele/agent-noop"}, &out, &errb); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "--agent", "codex", "tele/agent-noop"}, &out, &errb); code != 0 {
 		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 	}
 	assertUnrelatedUnchanged := seedAgentSwitchStaging(t, root, "agent-noop")
@@ -396,7 +396,7 @@ func TestSDLCStageRefusesTerminalRunInCascadeMode(t *testing.T) {
 			suppressNextStagePrompt(t)
 
 			var out, errb bytes.Buffer
-			if code := runNew("sdlc", []string{"tele/cascade-terminal-" + sv.name}, &out, &errb); code != 0 {
+			if code := runNew("sdlc", []string{"--seed", "tele/cascade-terminal-" + sv.name}, &out, &errb); code != 0 {
 				t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 			}
 			markRunStatus(t, root, "tele", "cascade-terminal-"+sv.name, run.StatusMerged)
@@ -430,7 +430,7 @@ func TestSDLCReviewShipOnPushedRun(t *testing.T) {
 	suppressNextStagePrompt(t)
 
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/follow-up"}, &out, &errb); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/follow-up"}, &out, &errb); code != 0 {
 		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 	}
 	markRunStatus(t, root, "tele", "follow-up", run.StatusPushed)
@@ -530,7 +530,7 @@ func TestSDLCStageRoutesEachCascadeMode(t *testing.T) {
 
 			var out, errb bytes.Buffer
 			slug := "cascade-route-" + tc.verb.name
-			if code := runNew("sdlc", []string{"tele/" + slug}, &out, &errb); code != 0 {
+			if code := runNew("sdlc", []string{"--seed", "tele/" + slug}, &out, &errb); code != 0 {
 				t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 			}
 
@@ -732,7 +732,7 @@ func TestSDLCStageAgentCommitRejected(t *testing.T) {
 			stubEditor(t)
 			suppressNextStagePrompt(t)
 			var out, errb bytes.Buffer
-			if code := runNew("sdlc", []string{"tele/rejected-agent"}, &out, &errb); code != 0 {
+			if code := runNew("sdlc", []string{"--seed", "tele/rejected-agent"}, &out, &errb); code != 0 {
 				t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 			}
 			assertUnrelatedUnchanged := seedAgentSwitchStaging(t, root, "rejected-agent")

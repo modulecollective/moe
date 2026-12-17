@@ -294,6 +294,11 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 			return runopen.Open(root, project, parkedRunOptions(slug, body))
 		},
 		EditableCanvas: firstStageCanvas(root),
+		// Reopen is a journal write that starts nothing, so it is wired
+		// armed or not.
+		ReopenRun: func(project, slug, revision string) (*run.Metadata, error) {
+			return reopenSDLCFromWeb(root, project, slug, revision)
+		},
 		// The stage gates live on the workflow, so the verdict crosses
 		// the seam per-run rather than riding the static WorkflowUI
 		// declaration. Both the advance chip and the advance route ask,

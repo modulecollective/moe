@@ -579,29 +579,9 @@ func classify(md *run.Metadata, idx *run.JournalIndex, openSessionDocs []string,
 		runningDoc := winningRunningDoc(openSessionDocs, "")
 		return BucketActiveRuns, prefix + note + openSessionMarker(runningDoc, ""), stage, runningDoc, detail
 	case run.StatusMerged:
-		note := prefix + "merged"
-		// Merged sdlc runs are reopen candidates for the same reason
-		// closed ones are, and it matters more here: the merged row is
-		// where the operator looks for "how do I keep going", and the
-		// answer they used to reach for — re-typing the stage verb — is
-		// now a refusal. Same unextended-chain gate as closed rows.
-		if md.Workflow == "sdlc" && !hasBeenReopened(idx, md.Project, md.ID) {
-			note += " · reopen?"
-		}
-		return BucketCompletedRuns, note, "", "", ""
+		return BucketCompletedRuns, prefix + "merged", "", "", ""
 	case run.StatusClosed:
-		note := prefix + "closed"
-		switch {
-		// sdlc-only: reopen is an sdlc verb, so marking non-sdlc closed
-		// runs would advertise an action the operator can't take.
-		// Closed runs whose MoE-Reopen-Of chain is unextended are the
-		// candidates the operator might still want to carry forward —
-		// reduxes that previously needed a fresh `*-redux` slug.
-		case md.Workflow == "sdlc" && !hasBeenReopened(idx, md.Project, md.ID):
-			note += " · reopen?"
-
-		}
-		return BucketCompletedRuns, note, "", "", ""
+		return BucketCompletedRuns, prefix + "closed", "", "", ""
 	case run.StatusPromoted:
 		return BucketCompletedRuns, prefix + "promoted", "", "", ""
 	}
@@ -619,8 +599,7 @@ func classify(md *run.Metadata, idx *run.JournalIndex, openSessionDocs []string,
 	if dec.Done {
 		// The run has walked every stage but isn't terminal yet — it
 		// still needs an operator action (`moe <wf> close`) to land in
-		// COMPLETED. Keep it in ACTIVE with a `· close?` action hint,
-		// same shape as the `· reopen?` hint on closed sdlc runs.
+		// COMPLETED. Keep it in ACTIVE with a `· close?` action hint.
 		// Twin is the canonical case (`done → close` is the only path);
 		// sdlc-without-push hits the same shape.
 		return BucketActiveRuns, prefix + "done · close?", "done", "", "close?"
@@ -655,31 +634,6 @@ func openSessionMarker(runningDoc, parkedDoc string) string {
 		return " [" + runningDoc + " running]"
 	}
 	return " [running]"
-}
-
-// hasBeenReopened reports whether any run in projectID claims slug as
-// its MoE-Reopen-Of prior. Scans ReopenedFrom's values rather than
-// keying off them so the lookup matches the question dash actually
-// asks ("is this prior the source of a reopen?"), and so a single
-// reopen index serves both directions without a second map. The
-// project leg keeps a same-slug prior in another project from
-// suppressing this run's reopen hint — reopens are same-project, so a
-// matching value only counts when its (qualified) key sits in the same
-// project. O(n) scan; n is bounded by the number of reopens across the
-// bureaucracy (small).
-func hasBeenReopened(idx *run.JournalIndex, projectID, slug string) bool {
-	if idx == nil {
-		return false
-	}
-	for key, prior := range idx.ReopenedFrom {
-		if prior != slug {
-			continue
-		}
-		if proj, _, ok := strings.Cut(key, "/"); ok && proj == projectID {
-			return true
-		}
-	}
-	return false
 }
 
 // prNumberForRun finds the PR number recorded for the run keyed by

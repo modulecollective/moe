@@ -226,7 +226,7 @@ mkdir -p "$(dirname "$code")/../../../../review-seed-followup/documents/design"
 printf '# Followup\n\nInvestigate a separately scoped package change.\n' > "$(dirname "$code")/../../../../review-seed-followup/documents/design/content.md"
 `)
 	var out, errOut bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/work"}, &out, &errOut); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/work"}, &out, &errOut); code != 0 {
 		t.Fatalf("new = %d %s", code, errOut.String())
 	}
 	if code := openSdlcDesign("tele", "work", true, "", &out, &errOut); code != 0 {

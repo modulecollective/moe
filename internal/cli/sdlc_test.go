@@ -169,7 +169,7 @@ func TestSDLCDesignNoOpSessionRefusesAndBlocksCascade(t *testing.T) {
 	agenttest.FakeOnPath(t, "claude", "#!/bin/sh\nexit 0\n")
 
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/noop-cascade"},
+	if code := runNew("sdlc", []string{"--seed", "tele/noop-cascade"},
 		&out, &errb); code != 0 {
 		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 	}
@@ -401,7 +401,7 @@ exit 0
 `)
 
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/boundary"},
+	if code := runNew("sdlc", []string{"--seed", "tele/boundary"},
 		&out, &errb); code != 0 {
 		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 	}

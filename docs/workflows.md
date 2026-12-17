@@ -80,18 +80,27 @@ the count, it leaves the run open and reports the reason. A malformed gate in
 The slug you type is the run's slug for life. A slug the project has already
 used is refused with the next free one suggested; no date is added to a slug
 you chose. `moe sdlc reopen <project>/<slug>` starts a new run seeded with a
-terminal prior run's design canvas, useful when a closed or merged topic
-still has more work behind it; reopen inherits the prior run's agent and
-workspace, with `--workspace`/`--no-workspace` and `--agent`/`--no-agent` to
-override or clear either.
+terminal prior run's design canvas, useful when a closed or merged topic still
+has more work behind it; reopen inherits the prior run's agent and workspace,
+with `--workspace`/`--no-workspace` and `--agent`/`--no-agent` to override or
+clear either. The web page of a closed or merged sdlc run ends on **Reopen**,
+which opens the same successor parked, inheriting what the verb's defaults
+inherit, and takes you to it; the prior run stays in Closed, and nothing
+starts. A page loaded before another reopen of the same run landed refuses
+the button; reload it to see the successor, and reopen again from the fresh
+page only if you mean to.
 
-A few tail flags shape how `moe sdlc new` opens the run. `--seed` opens
-`$VISUAL` or `$EDITOR` on a stub and opens the run with your edited body as its
-brief, the design canvas; an unchanged stub opens nothing. `--park` opens the
-run and stops, printing the next-stage hint instead of prompting to run the
-first stage. `--seed --park` is capture: a run with a brief and nothing
-started, which is what the [Backlog](#backlog) holds. Opposite `--park` sits
-`--ship` (= `!!`), which opens the run and cascades every stage headless
+Every run opens with a brief, its design canvas. At a terminal `moe sdlc new`
+opens `$VISUAL` or `$EDITOR` on a stub and opens the run with your edited body
+as its brief; a blank brief or an unchanged stub opens nothing, and the editor
+pops only after the flags and the slug pass. Without a terminal, pass `--seed`
+with `$VISUAL` or `$EDITOR` set to an editor that writes the brief; a script
+that passes neither is refused before anything is written, and `--seed=false`
+cannot skip the brief. A few tail flags shape how the run opens. `--park` opens
+the run and stops, printing the next-stage hint instead of prompting to run
+the first stage. `moe sdlc new --park` is capture: a run with a brief and
+nothing started, which is what the [Backlog](#backlog) holds. Opposite `--park`
+sits `--ship` (= `!!`), which opens the run and cascades every stage headless
 through push, then ships — fire-and-forget. `moe sdlc reopen` and `moe chore
 open` also take `--park` or `--ship` with the same meaning; `--seed` belongs to
 `moe sdlc new` alone. An intent has its own capture: `moe intent new` always
@@ -270,13 +279,15 @@ Web run details and `moe control show` name the stage, gate problems and the
 canvas command for the explanation.
 
 Use these controls to steer a stageful run (SDLC today) from the terminal or
-the run's web page. The web page's header keeps **Docket** or **Undocket** and
-**Close** one tap away and puts Advance, Pause or Resume, Hand off, Finish and
-Hold or Release merge under **More**, each with a line saying what it does.
-Every control stays in the same place whatever the run's state; one that does
-not apply now is greyed, with the reason shown under it in More and on focus
-or tap for the direct controls. More opens in place without JavaScript, and
-Hold merge takes an optional reason there.
+the run's web page. The web page's header keeps **Docket** or **Undocket** one
+tap away, puts Advance, Pause or Resume, Hand off, Finish and Hold or Release
+merge under **More**, each with a line saying what it does, and ends on one
+action: **Close** while the run is open, greyed once it is pushed, and
+**Reopen** once it is closed or merged (see [SDLC](#sdlc)). Every
+control stays in the same place whatever the run's state; one that does not
+apply now is greyed, with the reason shown under it in More and on focus or
+tap for the direct controls. More opens in place without JavaScript, and Hold
+merge takes an optional reason there.
 
 ```
 moe control pause   moe/change-auth   # hold it once its current work settles
@@ -409,14 +420,13 @@ fixes it in the same turn. Hand edits bypass the gate; the tree is yours.
 Capture has to be cheaper than the thought is fleeting, or you lose the
 thought. Every piece of work is an sdlc run from the moment it is captured:
 one slug that is never renamed, a brief that is its design canvas, and
-nothing started. `moe sdlc new --seed --park` captures one from the terminal
-without launching an agent; the web **New run** form and the conversation's
-`open_run` write the same thing. Put a parked run on the docket for the
-machine to take from design, or run `moe sdlc design` on it when you want it
-now.
+nothing started. `moe sdlc new --park` captures one from the terminal without
+launching an agent; the web **New run** form and the conversation's `open_run`
+write the same thing. Put a parked run on the docket for the machine to take
+from design, or run `moe sdlc design` on it when you want it now.
 
 ```sh
-moe sdlc new --seed --park <project>/<slug>
+moe sdlc new --park <project>/<slug>
 moe sdlc edit <project>/<slug>
 moe sdlc design <project>/<slug>
 moe run list --backlog [--project <id>]
@@ -437,13 +447,16 @@ the run's first-stage canvas (an sdlc run's brief) after the stage, and search
 matches it. Running a stage, asking you a question or putting the run on the
 docket takes it out.
 
-`moe sdlc edit` rewrites the brief in `$VISUAL` or `$EDITOR`, and the web run
-page's **Edit** opens the same writer, while design is still pending and no
-session holds the run. The edit is an operator commit, not a design turn, so
-the run stays in the Backlog, and it leaves any docket entry where it is. Past
-that point, steer the run with [input](#prose-both-directions) instead. To
-sharpen a brief with an agent, run `moe sdlc design`: that is the design stage
-itself.
+`moe sdlc edit` rewrites the brief in `$VISUAL` or `$EDITOR`, and **Edit
+brief**, beside the heading of the run's Design canvas page, opens the same
+writer, while design is still next, the run is open and no session holds it.
+A design turn that ended blocked leaves it editable. A run opened before every
+run had a brief has no Design canvas; its run page links the empty one under
+**Stages**, and Edit brief there writes the first brief. The edit is an
+operator commit, not a design turn, so the run stays in the Backlog, and it
+leaves any docket entry where it is. Past that point, steer the run with
+[input](#prose-both-directions) instead. To sharpen a brief with an agent, run
+`moe sdlc design`: that is the design stage itself.
 
 `moe run move` is stricter. It moves an unstarted sdlc run between projects
 under the same slug only when the run is off the docket, so take it off with

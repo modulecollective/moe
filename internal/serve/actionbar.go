@@ -87,8 +87,9 @@ type menuItemVM struct {
 // runSlots is the run page's action bar. The set and its order depend only
 // on the run's kind — an intent, a staged workflow with or without
 // controls, or a kind the web has no actions for — and each slot's
-// availability on the run's state. A staged run whose first-stage canvas
-// is open to an edit (editableDoc) leads with Edit.
+// availability on the run's state. A staged run ends on one action: Close
+// while it is open or pushed, Reopen once it is closed or merged and its
+// workflow declares reopen.
 func (s *server) runSlots(projectID, slug, nextStage string, md *run.Metadata, status runStatusVM) []slotVM {
 	base := "/run/" + projectID + "/" + slug
 	open := md.Status == run.StatusInProgress
@@ -122,9 +123,6 @@ func (s *server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 		return nil
 	}
 	var out []slotVM
-	if _, err := s.editableDoc(md); err == nil {
-		out = append(out, slotVM{ID: "edit", Label: "Edit", Kind: "link", Href: base + "/edit", Title: editBriefTip})
-	}
 	if len(ui.Stages) > 0 {
 		adv := slotVM{ID: "advance", Label: "Advance", Kind: "post", Href: base + "/advance", Primary: true}
 		markable := slices.Contains(ui.Stages, nextStage)
@@ -151,8 +149,11 @@ func (s *server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 	if slot, ok := s.runDocketSlot(projectID, slug, md); ok {
 		out = append(out, slot)
 	}
-	if ui.Close {
-		c := slotVM{ID: "close", Label: "Close", Kind: "post", Href: base + "/close", Title: closeRunTip, Destructive: true}
+	switch {
+	case s.reopenable(md):
+		out = append(out, s.reopenSlot(projectID, slug))
+	case ui.Close:
+		c := slotVM{ID: "close", Label: "Close", Kind: "post", Href: base + "/close", Title: closeRunTip}
 		if !open {
 			c.Reason = notOpen
 		}
@@ -160,6 +161,45 @@ func (s *server) runSlots(projectID, slug, nextStage string, md *run.Metadata, s
 	}
 	return out
 }
+
+// ReopensFrom reports the statuses the run page reopens from: a staged run
+// that closed or merged. Both sit in Closed. The page offers Reopen and the
+// reopen route accepts it on the same rule, and the cli's reopen re-asks it
+// under the repository lock.
+func ReopensFrom(status string) bool {
+	return status == run.StatusClosed || status == run.StatusMerged
+}
+
+// reopenable reports that md's run page offers Reopen: the run closed or
+// merged, its workflow declared reopen, and the cli wired the reopen in.
+// Missing any of the three, the page offers none and the route refuses.
+func (s *server) reopenable(md *run.Metadata) bool {
+	if !ReopensFrom(md.Status) || s.opts.WorkflowUI == nil || s.opts.ReopenRun == nil {
+		return false
+	}
+	ui, ok := s.opts.WorkflowUI(md.Workflow)
+	return ok && ui.Reopen
+}
+
+// reopenSlot is a closed or merged run's last action. Its form carries
+// the run's reopen revision — a digest of its direct successors as the
+// page saw them — so a replayed form, or one a CLI reopen overtook, is
+// refused rather than opening a second successor unseen. A history that
+// cannot be read disables the slot: an empty one is never assumed.
+func (s *server) reopenSlot(projectID, slug string) slotVM {
+	slot := slotVM{ID: "reopen", Label: "Reopen", Kind: "post", Href: "/run/" + projectID + "/" + slug + "/reopen", Title: reopenRunTip, Hint: reopenRunTip}
+	idx, err := run.BuildJournalIndex(s.opts.Root)
+	if err != nil {
+		s.logf("reopen slot %s/%s: journal index: %v", projectID, slug, err)
+		slot.Reason = "The run's history could not be read."
+		return slot
+	}
+	slot.Hidden = []hiddenField{{reopenRevisionField, run.ReopenRevision(idx, projectID, slug)}}
+	return slot
+}
+
+// reopenRevisionField is the reopen form's revision field.
+const reopenRevisionField = "successors"
 
 // controlSlots are the run-control positions: pause or resume, hand off,
 // finish, and hold or release merge. Availability is the observation's
@@ -217,9 +257,9 @@ func controlSlots(st runStatusVM) []slotVM {
 }
 
 // runActionsVM is a staged run's header: runSlots grouped once by ID. Lead
-// holds the direct controls (Edit, then Docket or Undocket), More the
-// stage and control slots behind one disclosure, and Tail the Close slot.
-// Every slot lands in exactly one group, in runSlots' order.
+// holds Docket or Undocket, More the stage and control slots behind one
+// disclosure, and Tail the last action, Close or Reopen. Every slot lands
+// in exactly one group, in runSlots' order.
 type runActionsVM struct {
 	Lead, More, Tail []slotVM
 }
@@ -229,9 +269,9 @@ func groupRunActions(slots []slotVM) *runActionsVM {
 	g := &runActionsVM{}
 	for _, slot := range slots {
 		switch slot.ID {
-		case "edit", "docket":
+		case "docket":
 			g.Lead = append(g.Lead, slot)
-		case "close":
+		case "close", "reopen":
 			g.Tail = append(g.Tail, slot)
 		default:
 			g.More = append(g.More, slot)

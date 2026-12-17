@@ -28,7 +28,7 @@ func agentSwitchFixture(t *testing.T) string {
 	stubEditor(t)
 	suppressNextStagePrompt(t)
 	var out, errb bytes.Buffer
-	if code := runNew("sdlc", []string{"tele/switch-agent"}, &out, &errb); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/switch-agent"}, &out, &errb); code != 0 {
 		t.Fatalf("runNew exit=%d stderr=%q", code, errb.String())
 	}
 	return root

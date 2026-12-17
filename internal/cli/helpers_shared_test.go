@@ -272,12 +272,13 @@ func assertGitFile(t *testing.T, root, object, want string) {
 	}
 }
 
-// stubEditor points EDITOR at `true` — a no-op that exits 0 — so
-// launchEditor spawns something real but non-interactive. Satisfies
-// the editor-available gate without dropping the test into vi.
+// stubEditor points EDITOR at testBriefEditor — non-interactive, exits 0,
+// and a no-op on everything but an sdlc seed draft, where it writes the
+// brief `moe sdlc new` requires — so launchEditor spawns something real.
+// Satisfies the editor-available gate without dropping the test into vi.
 func stubEditor(t *testing.T) {
 	t.Helper()
-	t.Setenv("EDITOR", "true")
+	t.Setenv("EDITOR", testBriefEditor)
 	t.Setenv("VISUAL", "")
 }
 

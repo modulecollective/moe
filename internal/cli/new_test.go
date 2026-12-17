@@ -49,7 +49,7 @@ func TestRunNewRejectsUnknownFlagLookalike(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"tele/some-slug", "--bogus"}, &out, &errb)
+	code := runNew("sdlc", []string{"--seed", "tele/some-slug", "--bogus"}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("expected usage exit (2), got %d stderr=%q", code, errb.String())
 	}
@@ -68,7 +68,7 @@ func TestRunNewRequiresSlugPositional(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"tele"}, &out, &errb)
+	code := runNew("sdlc", []string{"--seed", "tele"}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("expected usage exit (2), got %d stderr=%q", code, errb.String())
 	}
@@ -87,7 +87,7 @@ func TestRunNewRejectsNonCanonicalSlug(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"tele/Foo_Bar"}, &out, &errb)
+	code := runNew("sdlc", []string{"--seed", "tele/Foo_Bar"}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("expected usage exit (2), got %d stderr=%q", code, errb.String())
 	}
@@ -104,19 +104,18 @@ func TestRunNewSlugCollisionFailsLoudWithSuggestion(t *testing.T) {
 	trailerstest.SeedProject(t, root, "tele")
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
-	stubEditor(t)
 	suppressNextStagePrompt(t)
 
-	if code := runNew("sdlc", []string{"tele/fix-the-thing"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/fix-the-thing"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
 		t.Fatal("first runNew failed")
 	}
 	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"tele/fix-the-thing"}, &out, &errb)
+	code := runNew("sdlc", []string{"--seed", "tele/fix-the-thing"}, &out, &errb)
 	if code == 0 {
 		t.Fatalf("expected non-zero on slug collision, got 0; stdout=%q", out.String())
 	}
 	msg := errb.String()
-	for _, want := range []string{"tele/fix-the-thing ", "tele/fix-the-thing-2"} {
+	for _, want := range []string{`"fix-the-thing"`, `"fix-the-thing-2"`} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error missing %q:\n%s", want, msg)
 		}
@@ -147,7 +146,7 @@ func TestRunNewParkPrintsHintAndExits(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"--park", "tele/park-me"}, &out, &errb)
+	code := runNew("sdlc", []string{"--seed", "--park", "tele/park-me"}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit=%d stderr=%q", code, errb.String())
 	}
@@ -233,15 +232,16 @@ func TestRunNewSeedAbortsOnUnchangedStub(t *testing.T) {
 	trailerstest.SeedProject(t, root, "tele")
 	t.Setenv("MOE_HOME", root)
 	t.Setenv("NO_COLOR", "1")
-	stubEditor(t) // EDITOR=true: leaves the stub untouched
+	t.Setenv("EDITOR", "true") // leaves the stub untouched
+	t.Setenv("VISUAL", "")
 
 	var out, errb bytes.Buffer
 	code := runNew("sdlc", []string{"--seed", "tele/untouched"}, &out, &errb)
 	if code == 0 {
 		t.Fatalf("expected non-zero on unchanged stub, got 0; stdout=%q", out.String())
 	}
-	if !strings.Contains(errb.String(), "seed unchanged") {
-		t.Fatalf("expected 'seed unchanged' abort, got: %q", errb.String())
+	if !strings.Contains(errb.String(), "seed blank or unchanged") {
+		t.Fatalf("expected 'seed blank or unchanged' abort, got: %q", errb.String())
 	}
 	if _, err := os.Stat(filepath.Join(root, "projects", "tele", "runs", "untouched")); !os.IsNotExist(err) {
 		t.Fatalf("aborted --seed must mint nothing; run dir exists (err=%v)", err)
@@ -281,7 +281,7 @@ func TestRunNewSeedSlugPreflightFiresBeforeEditor(t *testing.T) {
 	suppressNextStagePrompt(t)
 
 	// First run takes the slug via a plain (non-seed) open.
-	if code := runNew("sdlc", []string{"tele/taken"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+	if code := runNew("sdlc", []string{"--seed", "tele/taken"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
 		t.Fatal("setup open failed")
 	}
 
@@ -322,7 +322,7 @@ func TestRunNewShipCascadesToShip(t *testing.T) {
 	pushes := stubPushFromCascade(t, 0, nil)
 
 	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"--ship", "tele/ship-me"}, &out, &errb)
+	code := runNew("sdlc", []string{"--seed", "--ship", "tele/ship-me"}, &out, &errb)
 	if code != 0 {
 		t.Fatalf("exit=%d stderr=%q stdout=%q", code, errb.String(), out.String())
 	}
@@ -381,7 +381,7 @@ func TestRunNewCascadeLadderCarriesConsent(t *testing.T) {
 			t.Cleanup(func() { openSdlcStage = prev })
 
 			var out, errb bytes.Buffer
-			if code := runNew("sdlc", []string{tc.flag, "tele/ladder"}, &out, &errb); code != 0 {
+			if code := runNew("sdlc", []string{"--seed", tc.flag, "tele/ladder"}, &out, &errb); code != 0 {
 				t.Fatalf("exit=%d stderr=%q", code, errb.String())
 			}
 			if len(*stages) == 0 {
@@ -411,7 +411,7 @@ func TestRunNewParkExcludesEveryCascadeRung(t *testing.T) {
 			t.Setenv("NO_COLOR", "1")
 
 			var out, errb bytes.Buffer
-			code := runNew("sdlc", []string{flag, "--park", "tele/both"}, &out, &errb)
+			code := runNew("sdlc", []string{"--seed", flag, "--park", "tele/both"}, &out, &errb)
 			if code != 2 {
 				t.Fatalf("expected usage exit (2), got %d stderr=%q", code, errb.String())
 			}
@@ -432,7 +432,7 @@ func TestRunNewShipParkMutuallyExclusive(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"--ship", "--park", "tele/both"}, &out, &errb)
+	code := runNew("sdlc", []string{"--seed", "--ship", "--park", "tele/both"}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("expected usage exit (2), got %d stderr=%q", code, errb.String())
 	}
@@ -462,7 +462,7 @@ func TestRunNewShipRefusedWithoutDispatcher(t *testing.T) {
 	t.Cleanup(func() { cascadeDispatchers[sdlcWorkflow] = prev })
 
 	var out, errb bytes.Buffer
-	code := runNew(sdlcWorkflow, []string{"--ship", "tele/no-cascade"}, &out, &errb)
+	code := runNew(sdlcWorkflow, []string{"--seed", "--ship", "tele/no-cascade"}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("expected usage exit (2), got %d stderr=%q", code, errb.String())
 	}
@@ -513,7 +513,7 @@ func TestRunNewSeedShipComposition(t *testing.T) {
 
 func TestRunNewAgentHelpNamesPersistenceBoundary(t *testing.T) {
 	var out, errb bytes.Buffer
-	code := runNew("sdlc", []string{"--help"}, &out, &errb)
+	code := runNew("sdlc", []string{"--seed", "--help"}, &out, &errb)
 	if code != 2 {
 		t.Fatalf("expected help exit (2), got %d stdout=%q stderr=%q", code, out.String(), errb.String())
 	}
@@ -558,6 +558,166 @@ func TestRunNewHelpMatchesWorkflowOptions(t *testing.T) {
 					}
 				}
 			}
+		})
+	}
+}
+
+// briefTerminal stands in for an interactive terminal on `moe sdlc new`'s
+// brief check.
+func briefTerminal(t *testing.T, tty bool) {
+	t.Helper()
+	prev := newInputIsTerminal
+	newInputIsTerminal = func() bool { return tty }
+	t.Cleanup(func() { newInputIsTerminal = prev })
+}
+
+// countingEditor installs an editor that records each launch and leaves
+// the file as it was; ran reports whether it ran.
+func countingEditor(t *testing.T) (ran func() bool) {
+	t.Helper()
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "ran")
+	script := filepath.Join(dir, "counting-editor.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf 'ran\\n' >> "+marker+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EDITOR", script)
+	t.Setenv("VISUAL", "")
+	return func() bool { _, err := os.Stat(marker); return err == nil }
+}
+
+func newBriefRoot(t *testing.T) string {
+	t.Helper()
+	root := newTestBureaucracy(t)
+	markBureaucracy(t, root)
+	trailerstest.SeedProject(t, root, "tele")
+	t.Setenv("MOE_HOME", root)
+	t.Setenv("NO_COLOR", "1")
+	return root
+}
+
+func assertNoRun(t *testing.T, root, slug string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(root, "projects", "tele", "runs", slug)); !os.IsNotExist(err) {
+		t.Fatalf("run %s must not exist (err=%v)", slug, err)
+	}
+}
+
+// At a terminal, `moe sdlc new` captures the brief whether or not --seed
+// was passed, with either tail.
+func TestSDLCNewAtTerminalCapturesBrief(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"bare", nil},
+		{"park", []string{"--park"}},
+		{"ship", []string{"--ship"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := newBriefRoot(t)
+			suppressNextStagePrompt(t)
+			briefTerminal(t, true)
+			writingEditor(t, "Terminal brief")
+			stages := stubOpenSdlcStage(t, nil)
+			stubPushFromCascade(t, 0, nil)
+
+			slug := "brief-" + tc.name
+			var out, errb bytes.Buffer
+			if code := runNew("sdlc", append(tc.args, "tele/"+slug), &out, &errb); code != 0 {
+				t.Fatalf("exit=%d stderr=%q", code, errb.String())
+			}
+			body, err := os.ReadFile(filepath.Join(root, "projects", "tele", "runs", slug, "documents", "design", "content.md"))
+			if err != nil || !strings.Contains(string(body), "Terminal brief") {
+				t.Fatalf("design brief = %q, %v", body, err)
+			}
+			if got := len(*stages) > 0; got != (tc.name == "ship") {
+				t.Fatalf("stage dispatches = %v; only --ship rides", *stages)
+			}
+		})
+	}
+}
+
+// Without a terminal, `moe sdlc new` needs --seed: it refuses before the
+// editor or the journal is touched, and says how to pass a brief.
+func TestSDLCNewWithoutTerminalNeedsSeed(t *testing.T) {
+	root := newBriefRoot(t)
+	briefTerminal(t, false)
+	ran := countingEditor(t)
+	stages := stubOpenSdlcStage(t, nil)
+
+	var out, errb bytes.Buffer
+	code := runNew("sdlc", []string{"--ship", "tele/scripted"}, &out, &errb)
+	if code != 2 {
+		t.Fatalf("exit=%d want 2; stderr=%q", code, errb.String())
+	}
+	for _, want := range []string{"--seed", "$VISUAL", "$EDITOR"} {
+		if !strings.Contains(errb.String(), want) {
+			t.Errorf("guidance missing %q: %q", want, errb.String())
+		}
+	}
+	if ran() || len(*stages) != 0 {
+		t.Fatalf("editor ran=%v, stages=%v; refusal must touch nothing", ran(), *stages)
+	}
+	assertNoRun(t, root, "scripted")
+}
+
+// --seed=false is not a way past the brief, terminal or not.
+func TestSDLCNewSeedFalseCannotSkipBrief(t *testing.T) {
+	for _, tty := range []bool{true, false} {
+		root := newBriefRoot(t)
+		briefTerminal(t, tty)
+		ran := countingEditor(t)
+
+		var out, errb bytes.Buffer
+		if code := runNew("sdlc", []string{"--seed=false", "--park", "tele/skip"}, &out, &errb); code != 2 {
+			t.Fatalf("tty=%v exit=%d want 2; stderr=%q", tty, code, errb.String())
+		}
+		if !strings.Contains(errb.String(), "--seed=false cannot skip the brief") {
+			t.Fatalf("tty=%v stderr=%q", tty, errb.String())
+		}
+		if ran() {
+			t.Fatalf("tty=%v: editor ran", tty)
+		}
+		assertNoRun(t, root, "skip")
+	}
+}
+
+// A blank brief, an unchanged stub, a missing editor or a failed editor
+// opens nothing and dispatches nothing, at a terminal as with --seed.
+func TestSDLCNewBriefFailuresCreateNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name, editor, want string
+	}{
+		{"blank", "#!/bin/sh\n: > \"$1\"\n", "seed blank or unchanged"},
+		{"stub", "#!/bin/sh\nprintf '  \\n' >> \"$1\"\n", "seed blank or unchanged"},
+		{"abort", "#!/bin/sh\nprintf 'half a thought\\n' >> \"$1\"\nexit 1\n", "preserved at"},
+		{"none", "", "needs an editor"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := newBriefRoot(t)
+			briefTerminal(t, true)
+			stages := stubOpenSdlcStage(t, nil)
+			t.Setenv("VISUAL", "")
+			t.Setenv("EDITOR", "")
+			if tc.editor != "" {
+				script := filepath.Join(t.TempDir(), "editor.sh")
+				if err := os.WriteFile(script, []byte(tc.editor), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("EDITOR", script)
+			}
+			var out, errb bytes.Buffer
+			if code := runNew("sdlc", []string{"--ship", "tele/" + tc.name}, &out, &errb); code == 0 {
+				t.Fatalf("exit 0; stdout=%q", out.String())
+			}
+			if !strings.Contains(errb.String(), tc.want) {
+				t.Fatalf("stderr=%q want %q", errb.String(), tc.want)
+			}
+			if len(*stages) != 0 {
+				t.Fatalf("stages dispatched: %v", *stages)
+			}
+			assertNoRun(t, root, tc.name)
 		})
 	}
 }

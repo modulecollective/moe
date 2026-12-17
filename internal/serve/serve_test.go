@@ -1029,22 +1029,21 @@ func TestRunPageMissingRun404(t *testing.T) {
 	}
 }
 
-// TestUnstartedRunPageLeadsWithEdit: a run nobody has started — design
-// not advanced, no session — leads its action bar with Edit, which opens
-// the brief form, and keeps its Close. There is no promote surface.
-func TestUnstartedRunPageLeadsWithEdit(t *testing.T) {
+// TestUnstartedRunPageHasNoStagedEdit: the brief's Edit lives beside the
+// Design canvas heading, not in the run header, so an unstarted run's bar
+// is the same as any open run's: More's slots, then Close. There is no
+// promote surface.
+func TestUnstartedRunPageHasNoStagedEdit(t *testing.T) {
 	root := gitRunRoot(t, "# Fix it\n")
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, EditableCanvas: testEditableCanvas})
 
 	body := htmlSection(t, getRunPage(t, s, "/run/alpha/fix-it"), `<main class="main" id="main">`, "</main>")
-	if ids := slotIDs(t, body); len(ids) == 0 || ids[0] != "edit" || !slices.Contains(ids, "close") {
-		t.Fatalf("slots = %v, want edit first and close kept", ids)
+	if ids := slotIDs(t, body); slices.Contains(ids, "edit") || len(ids) == 0 || ids[len(ids)-1] != "close" {
+		t.Fatalf("slots = %v, want no edit and close last", ids)
 	}
-	assertInOrder(t, "action bar", body, `href="/run/alpha/fix-it/edit"`, `>Edit</a>`, `action="/run/alpha/fix-it/close"`)
-	assertTitled(t, body, editBriefTip)
-	for _, banned := range []string{`/run/alpha/fix-it/promote`, `/run/alpha/fix-it/tag`} {
-		if strings.Contains(body, banned) {
-			t.Errorf("run page must not offer %q\n%s", banned, body)
+	for _, banned := range []string{`/run/alpha/fix-it/edit"`, `/run/alpha/fix-it/promote`, `/run/alpha/fix-it/tag`, "run-edit"} {
+		if strings.Contains(actionRegion(t, body+"</header>"), banned) {
+			t.Errorf("run header must not offer %q", banned)
 		}
 	}
 }
@@ -1946,7 +1945,7 @@ func testEditableCanvas(md *run.Metadata) (string, error) {
 func testWorkflowUI(workflow string) (WorkflowUI, bool) {
 	switch workflow {
 	case "sdlc":
-		return WorkflowUI{Stages: []string{"design", "build", "review"}, Close: true, Control: true}, true
+		return WorkflowUI{Stages: []string{"design", "build", "review"}, Close: true, Control: true, Reopen: true}, true
 	}
 	return WorkflowUI{}, false
 }

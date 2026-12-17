@@ -125,9 +125,11 @@ func init() {
 	w.RetireStage("test", "build")
 	registerWorkflow(w)
 
-	// A web advance marker on push would complete the ladder without shipping.
+	// A web advance marker on push would complete the ladder without
+	// shipping. Closed and merged runs reopen from the run page.
 	registerServeWorkflow("sdlc", serveWorkflowDecl{
 		excludeStages: []string{"push"},
+		reopen:        true,
 	})
 }
 

@@ -1,6 +1,7 @@
 {{with .Page}}{{template "shell_open" $.Shell}}
 <header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title"><h1>{{sentence .Stage}}</h1>
   {{template "canvas_status" .}}</div>
+  {{template "canvas_edit" .}}
   {{if not .Missing}}{{with .Comments}}<div class="comment-head-slot" id="comment-head-slot" hidden>{{template "comment_head" .}}<p class="comment-status" id="comment-status" role="status"></p></div>{{end}}{{end}}</div>
   {{with .Tabs}}{{template "stage_tabs" .}}{{end}}</header>
 {{if .Missing}}<p class="empty">No canvas yet at <code>{{.Path}}</code></p>
@@ -15,11 +16,16 @@
 <link rel="stylesheet" href="/static/rail.css"><link rel="stylesheet" href="/static/canvas.css"><script defer src="/static/rail.js"></script><script defer src="/static/canvas.js"></script>{{end}}
 {{template "shell_close" $.Shell}}{{end}}
 
-{{define "canvas.html:live"}}{{with .Page}}{{template "canvas_status" .}}{{with .Tabs}}{{template "stage_tabs" .}}{{end}}{{if not .Missing}}{{template "canvas_body" .}}{{with .Comments}}{{template "comment_head" .}}{{template "comment_rail" .}}{{end}}{{end}}{{end}}{{end}}
+{{define "canvas.html:live"}}{{with .Page}}{{template "canvas_status" .}}{{template "canvas_edit" .}}{{with .Tabs}}{{template "stage_tabs" .}}{{end}}{{if not .Missing}}{{template "canvas_body" .}}{{with .Comments}}{{template "comment_head" .}}{{template "comment_rail" .}}{{end}}{{end}}{{end}}{{end}}
 
 {{/* A stage's views: each canvas file of a directory-form stage, and
      Diff on the stage that writes the run's code. */}}
 {{define "stage_tabs"}}<div class="stage-tabs" id="stage-tabs" data-live>{{range .Tabs}}<a class="stage-tab{{if .Current}} is-current{{end}}" href="{{.URL}}">{{.Label}}{{with .Comments}}<span class="n" title="{{.}} comment{{if ne . 1}}s{{end}}">{{.}}</span>{{end}}</a>{{end}}</div>{{end}}
+
+{{/* Edit brief: a staged run's first-stage canvas while it is open to an
+     edit. The region is always there so a live refresh can add or drop
+     the link. */}}
+{{define "canvas_edit"}}<div class="canvas-edit" id="canvas-edit" data-live>{{with .EditURL}}<a class="btn small" href="{{.}}" title="{{$.EditTitle}}">Edit brief</a>{{end}}</div>{{end}}
 
 {{define "canvas_body"}}<article class="prose canvas-body" id="canvas-body" data-live>{{.Body}}</article>{{end}}
 
