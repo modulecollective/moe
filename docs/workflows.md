@@ -78,36 +78,40 @@ the count, it leaves the run open and reports the reason. A malformed gate in
 `test.md` stops a fresh push on either route. Fix the build gate before retrying.
 
 The slug you type is the run's slug for life. A slug the project has already
-used is refused with the next free one suggested; no date is added to a slug
-you chose. `moe sdlc reopen <project>/<slug>` starts a new run seeded with a
-terminal prior run's design canvas, useful when a closed or merged topic still
-has more work behind it; reopen inherits the prior run's agent and workspace,
-with `--workspace`/`--no-workspace` and `--agent`/`--no-agent` to override or
-clear either. The web page of a closed or merged sdlc run ends on **Reopen**,
-which opens the same successor parked, inheriting what the verb's defaults
-inherit, and takes you to it; the prior run stays in Closed, and nothing
-starts. A page loaded before another reopen of the same run landed refuses
-the button; reload it to see the successor, and reopen again from the fresh
-page only if you mean to.
+used is refused with the next free one suggested; no date is added to a slug you
+chose. `moe sdlc reopen <project>/<slug>` opens a successor to a terminal run,
+useful when a closed or merged topic still has more work behind it. The prior
+run stays terminal. The successor starts at design from the prior run's design
+canvas, minus a valid close gate section; a missing or empty design gets a
+starter naming the prior run instead. No build or review canvas carries over,
+even one that nominated the close. Reopen inherits the prior run's agent and
+workspace, with `--workspace`/`--no-workspace` and `--agent`/`--no-agent` to
+override or clear either. The web page of a closed or merged sdlc run ends on
+**Reopen**, which opens the same successor parked, inheriting what the verb's
+defaults inherit, and takes you to it; nothing starts. A page loaded before
+another reopen of the same run landed refuses the button; reload it to see the
+successor, and reopen again from the fresh page only if you mean to.
 
-Every run opens with a brief, its design canvas. At a terminal `moe sdlc new`
-opens `$VISUAL` or `$EDITOR` on a stub and opens the run with your edited body
-as its brief; a blank brief or an unchanged stub opens nothing, and the editor
-pops only after the flags and the slug pass. Without a terminal, pass `--seed`
-with `$VISUAL` or `$EDITOR` set to an editor that writes the brief; a script
-that passes neither is refused before anything is written, and `--seed=false`
-cannot skip the brief. A few tail flags shape how the run opens. `--park` opens
-the run and stops, printing the next-stage hint instead of prompting to run
-the first stage. `moe sdlc new --park` is capture: a run with a brief and
-nothing started, which is what the [Backlog](#backlog) holds. Opposite `--park`
-sits `--ship` (= `!!`), which opens the run and cascades every stage headless
-through push, then ships — fire-and-forget. `moe sdlc reopen` and `moe chore
-open` also take `--park` or `--ship` with the same meaning; `--seed` belongs to
-`moe sdlc new` alone. An intent has its own capture: `moe intent new` always
-opens the editor and takes none of these flags (see [Intents](#intents)).
+Every run opens with a brief, its design canvas, and `moe sdlc new` needs one
+with `--park` or `--ship` too. At a terminal it opens `$VISUAL` or `$EDITOR` on
+a stub, the heading `# <slug>`, and opens the run with your edited body as its
+brief; the editor pops only after the flags and the slug pass, and with neither
+variable set nothing opens. Without a terminal, pass `--seed` with `$VISUAL` or
+`$EDITOR` set to an editor that writes the brief; a script that passes neither
+is refused before anything is written, and `--seed=false` cannot skip the brief.
+A blank brief or the unchanged `# <slug>` heading opens nothing, and the web
+**New run** form applies the same check. A few tail flags shape how the run
+opens. `--park` opens the run and stops, printing the next-stage hint instead of
+prompting to run the first stage. `moe sdlc new --park` is capture: a run with a
+brief and nothing started, which is what the [Backlog](#backlog) holds. Opposite
+`--park` sits `--ship` (= `!!`), which opens the run and cascades every stage
+headless through push, then ships — fire-and-forget. `moe sdlc reopen` and `moe
+chore open` also take `--park` or `--ship` with the same meaning; `--seed`
+belongs to `moe sdlc new` alone. An intent has its own capture: `moe intent new`
+always opens the editor and takes none of these flags (see [Intents](#intents)).
 
-`moe sdlc edit <project>/<slug>` rewrites a parked run's brief; see
-[Backlog](#backlog).
+`moe sdlc edit <project>/<slug>` rewrites the brief while design is still next;
+[Backlog](#backlog) says when.
 
 ### The chain prompt
 
@@ -241,15 +245,15 @@ asks for code.md. The complete format is:
 ```
 ````
 
-Bare JSON is unready. In SDLC, a valid close works even with unfinished
-template sections. Both the cascade and the interactive chain prompt use the
-same close operation as `moe sdlc close` without asking again. The committed
-canvas records the reasoning, and `moe sdlc reopen` mints a successor seeded
-from it. A refusal before the commit, such as lock contention or a dirty tree,
-warns that the run remains open. If workspace cleanup fails after the close
-commits, MoE reports the run as closed, prints the cleanup error and recovery
-command, and exits 1. If Git cannot confirm the commit, MoE reports that the
-close needs reconciliation.
+Bare JSON is unready. In SDLC, a valid close works even with unfinished template
+sections. Both the cascade and the interactive chain prompt use the same close
+operation as `moe sdlc close` without asking again. The committed canvas records
+the reasoning. `moe sdlc reopen` starts its successor from the run's design
+canvas, not from the canvas that closed it; see [SDLC](#sdlc). A refusal before
+the commit, such as lock contention or a dirty tree, warns that the run remains
+open. If workspace cleanup fails after the close commits, MoE reports the run as
+closed, prints the cleanup error and recovery command, and exits 1. If Git
+cannot confirm the commit, MoE reports that the close needs reconciliation.
 
 ### Seeing and steering a running run
 
@@ -449,12 +453,12 @@ docket takes it out.
 
 `moe sdlc edit` rewrites the brief in `$VISUAL` or `$EDITOR`, and **Edit
 brief**, beside the heading of the run's Design canvas page, opens the same
-writer, while design is still next, the run is open and no session holds it.
-A design turn that ended blocked leaves it editable. A run opened before every
-run had a brief has no Design canvas; its run page links the empty one under
-**Stages**, and Edit brief there writes the first brief. The edit is an
-operator commit, not a design turn, so the run stays in the Backlog, and it
-leaves any docket entry where it is. Past that point, steer the run with
+writer. Either works on an in-progress sdlc run while design is still its next
+stage and no session holds it, on the docket or off it, including after a design
+turn that ended blocked. The edit is an operator commit, not a design turn: the
+run stays where it was and any docket entry stays where it is. After a blocked
+design turn, the edit releases the run for one more turn; see [The
+walk](#the-walk). Past design, steer the run with
 [input](#prose-both-directions) instead. To sharpen a brief with an agent, run
 `moe sdlc design`: that is the design stage itself.
 
@@ -581,7 +585,7 @@ moe chore rm <project>/<name>                 # remove the definition
 moe chore list [--project <p>]                # show what's due
 moe chore check [--project <p>] [<project>/<chore>]  # dry-run validation and due-state
 moe chore open [--now] [--park|--ship] <project>/<chore>  # open the seeded run for a due chore
-moe chore skip <project>/<chore>              # clear a due chore until it is next triggered
+moe chore skip <project>/<chore>              # record the chore as done without a run
 ```
 
 [Chore definitions](reference.md#chore-definitions) covers the definition verbs,
@@ -591,6 +595,13 @@ route](reference.md#hooks-and-environments) through an sdlc run.
 `moe chore open` refuses if the chore isn't due, already has an open run, or is
 cooling down. Pass `--now` to open it anyway when it's cooling down or not yet
 due — it still refuses if a run is already open.
+
+`moe chore skip` records the chore as done now without opening a run, and
+refuses while a linked run is open; close that run instead. For recurring work,
+a mechanical chore comes due again on its next trigger match, definition edit or
+cadence, after any cooldown, and a judged chore's cooldown counts from the skip.
+On a one-time chore the skip spends automatic admission instead; see [Chore
+definitions](reference.md#chore-definitions).
 
 ## Docket
 

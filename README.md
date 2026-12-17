@@ -17,9 +17,11 @@ three ideas:
 1. **The work leaves a written record.** Design, build and review record
    decisions and evidence in markdown canvases. The next stage can read those
    files to see what was decided and what was tested.
-2. **Everything is committed.** Each turn lands in a private Git repository
-   called the bureaucracy. You can stop, come back next week, see what
-   happened, and undo it.
+2. **The journal saves each turn.** Each stage turn commits its canvases, the
+   agent's transcript and the input you gave it to a private Git repository
+   called the bureaucracy. Code waits on the run's branch until push ships it.
+   You can stop, come back next week, see what happened, and undo it. An agent's
+   scratch files are not kept.
 3. **You choose how far it goes alone.** Run one stage and look at the result.
    Or tell a run to ship itself. Or put work on the docket for an armed
    server to pick up later.
@@ -30,9 +32,10 @@ stages to ship its own changes.
 
 ## A Quick Taste
 
-Open a run for the change and write its brief: `moe sdlc new` opens `$VISUAL`
-or `$EDITOR` on it, and `my-project` is the ID `moe project add` printed when
-you [registered the project](#install):
+Set `$VISUAL` or `$EDITOR` first; [SDLC](docs/workflows.md#sdlc) covers scripts
+and the other flags. Open a run for the change and write its brief: `moe sdlc
+new` opens that editor on it, and `my-project` is the ID `moe project add`
+printed when you [registered the project](#install):
 
 ```sh
 moe sdlc new my-project/add-batch-support

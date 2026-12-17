@@ -142,10 +142,10 @@ The twin retired as a workflow in September 2026 (`f0f4067`,
 targets now: a run that establishes something the twin should record edits it in
 place, and the edit rides that stage's commit. The structural check survived —
 it is the same close-time gate `knowledge` uses, with a second scanner. A twin
-edit too large for the run is filed as an ordinary new run, so it gets scheduled
-rather than waiting for a pass ([Twin](workflows.md#twin)). The checkpoint, the
-events window, the detector, the history summary, and the engine beneath them
-went with the workflow.
+edit too large for the run is filed as an ordinary new run, which waits in the
+Backlog for pickup like any other work rather than for a pass
+([Twin](workflows.md#twin)). The checkpoint, the events window, the detector,
+the history summary, and the engine beneath them went with the workflow.
 
 Writing a rule down was never the expensive part. Deciding it was, and the
 ladder had been billing for the writing. The thing worth keeping was the

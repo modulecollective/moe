@@ -15,11 +15,12 @@ controls, exit codes, and consequences of choosing to bypass it.
 
 - `moe run list [--project <id>] [--workflow <name>] [--backlog | --all]` prints
   the board's runs as text: one line per run, docket rank, `<project>/<slug>`,
-  workflow and note separated by tabs, no header, colour or ages. Running or
-  asking runs off the docket (rank `-`) and the docket in order come first, then
-  the [Backlog](workflows.md#backlog) newest first (no rank); `--backlog` lists
-  only the Backlog, `--all` adds completed runs. An unregistered `--project` is
-  an error; an unknown workflow lists nothing.
+  workflow and note separated by tabs, with no header, colour or age column; a
+  live owner's note can still say how long its phase has run. Running or asking
+  runs off the docket (rank `-`) and the docket in order come first, then the
+  [Backlog](workflows.md#backlog) newest first (no rank); `--backlog` lists only
+  the Backlog, `--all` adds completed runs. An unregistered `--project` is an
+  error; an unknown workflow lists nothing.
 - `moe run move <project>/<slug> <to-project>` moves a run nobody has started
   to another registered project under the same slug. See
   [Backlog](workflows.md#backlog) for what it refuses.
@@ -29,9 +30,11 @@ controls, exit codes, and consequences of choosing to bypass it.
   reads a file or directory relative to the project's bureaucracy directory,
   the default, or with `--area source` its source root. `--offset` and
   `--limit` count UTF-8 bytes in a file and entries in a directory.
-- `moe run journal [--project <id> [--run <slug>]]` reads original journal
-  commit messages: all of them, one project's, or one run's. Pass the returned
-  cursor as `--before` to read older entries.
+- `moe run journal [--project <id> [--run <slug>]] [--before <commit>] [--limit
+  <n>]` reads original journal commit messages: all of them, one project's, or
+  one run's, newest first. `--limit` takes 1 to 20 entries and defaults to 20.
+  Pass the returned cursor as `--before`, which is exclusive, to read older
+  entries.
 - `moe run review --project <id> --run <slug>` reads, as JSON, where a run's
   diffs live in Git: its source tree's, what build ended with, each diff a
   code comment was made on and what its merge shipped, each as base and head
@@ -58,9 +61,10 @@ controls, exit codes, and consequences of choosing to bypass it.
   stopped. See [The heartbeat](workflows.md#the-heartbeat) for what a pause
   holds.
 - `moe chore list|check|open|skip` lists due project chores, dry-runs a chore
-  definition, opens the run a due chore configures, or clears a due chore until
-  it is next triggered. `moe chore new|edit|rm` registers, changes or removes
-  a definition; see [Chore definitions](#chore-definitions).
+  definition, opens the run a due chore configures, or records a chore as done
+  without a run; see [Chores](workflows.md#chores) for what a skip means. `moe
+  chore new|edit|rm` registers, changes or removes a definition; see [Chore
+  definitions](#chore-definitions).
 - `moe control show <project>/<run>` prints a stageful run's live owner,
   phase, hold and request log. It submits nothing.
 - `moe control pause|handoff|finish|resume [--id <id>] <project>/<run>` steers
@@ -144,10 +148,10 @@ journal activity in that project and workflow.
 
 ### Workflows
 
-- `moe sdlc new|edit|design|build|review|push|close|shell|reopen|cat|log`
-  drives designed code work. `moe sdlc new --park` captures work as a parked
-  run with its brief, and `moe sdlc edit` rewrites the brief until someone
-  starts on it; see [Backlog](workflows.md#backlog).
+- `moe sdlc new|edit|design|build|review|push|close|shell|reopen|cat|log` drives
+  designed code work. `moe sdlc new --park` captures work as a parked run with
+  its brief, and `moe sdlc edit` rewrites the brief while design is still next;
+  see [Backlog](workflows.md#backlog).
 - `moe chat close|cat|log` closes an in-progress historical project chat, or
   reads one's canvas or transcript. See [After An
   Upgrade](#after-an-upgrade) for the retired verbs.
@@ -644,7 +648,9 @@ bureaucracy:
 - `dev-env.d/*` emits `KEY=VALUE` lines that MoE caches and supplies to agent
   sessions, workspace shells, and pre-push scripts. A run that commits a change
   in this directory refreshes its cache before its next stage or real push;
-  unrelated hook edits leave the run's cache warm.
+  unrelated hook edits leave the run's cache warm. An agent's private scratch
+  replaces any `TMPDIR` it emits; see [Sandboxes And
+  Workspaces](concepts.md#sandboxes-and-workspaces).
 - `dev-env-teardown.d/*` defines disposal of its own resources and rolls back
   failed setup using collected exports. The directory is optional: a project
   whose setup leaves nothing outside the sandbox needs no teardown hooks, and a
@@ -1124,13 +1130,12 @@ sdlc new --park`, `moe sdlc edit`, `moe run list --backlog`, `moe run move`,
 by that change into parked sdlc runs, is gone too: a bureaucracy that still has
 open ideas must run it with a binary from before its removal first.
 
-`moe sdlc new` always opens a run with a brief. A script that ran it bare
-without a terminal is now refused: pass `--seed` with `$VISUAL` or `$EDITOR`
-set to an editor that writes the brief. `--seed=false` is refused too. A run
-opened bare before the upgrade keeps working; its web page links the empty
-Design canvas, where **Edit brief** writes its first brief. Closed and merged
-rows no longer end in `· reopen?`; the run page's **Reopen** is the action,
-and `moe sdlc reopen` is unchanged.
+`moe sdlc new` always opens a run with a brief, so a script that ran it bare
+without a terminal is now refused; [SDLC](workflows.md#sdlc) says what to pass.
+A run opened bare before the upgrade keeps working; its run page links the empty
+Design canvas under **Stages**, where **Edit brief** writes its first brief.
+Closed and merged rows no longer end in `· reopen?`; the run page's **Reopen**
+is the action, and `moe sdlc reopen` is unchanged.
 
 `moe ui` is gone, with no alias: use the web UI (`moe serve`). A
 `.moe/ui-drafts/` directory left by its chat drafts is safe to delete.
