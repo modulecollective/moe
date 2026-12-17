@@ -1,10 +1,8 @@
 <div class="completed-chunk" data-next="{{.Next}}" data-more="{{.More}}" data-shown="{{len .Rows}}" data-total="{{.Total}}">{{template "completedrows" .Rows}}</div>
 {{define "completedjs"}}<script>
-// Show more: fetch the completed list at the next cap and swap it in. The
-// URL keeps the cap, so a live refresh re-renders the same length. With
-// script off the same link loads the fuller page. The server builds the
-// link's href (the page's query with completed set); the fetch sends the
-// page's query too, so the chunk's data-more is the next href.
+// Show more swaps in the list at the next cap, kept in the URL for live
+// refreshes; without script the link loads the fuller page. New rows get
+// copy buttons now, or from copy.js when it loads.
 (function () {
   document.addEventListener('click', function (e) {
     var btn = e.target.closest && e.target.closest('#completed-more');
@@ -23,6 +21,7 @@
       var chunk = tmp.querySelector('.completed-chunk');
       if (!chunk) return;
       list.innerHTML = chunk.innerHTML;
+      if (window.moeCopy) window.moeCopy.decorateCopy(list);
       history.replaceState(history.state, '', url.pathname + url.search + '#completed');
       var count = document.getElementById('completed-count');
       if (count) count.textContent = chunk.dataset.shown === chunk.dataset.total ? chunk.dataset.total : chunk.dataset.shown + ' of ' + chunk.dataset.total;

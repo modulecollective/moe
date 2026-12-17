@@ -540,3 +540,45 @@ test('decorateCopy goes through the clipboard API where the page has one', async
   assert.deepEqual(written, ['fix-it']);
   assert.equal(log.exec.length, 0);
 });
+
+// The Closed list's Show more, the inline script completed_chunk.html
+// ships, on a stub page: it swaps the fetched rows in and decorates their
+// copy markers when copy.js is already loaded; while it is still loading,
+// copy.js's own startup scan finds them.
+test('Closed Show more decorates the new rows\' copy markers when copy.js is loaded', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const html = fs.readFileSync(path.join(__dirname, '../templates/completed_chunk.html'), 'utf8');
+  const script = html.slice(html.indexOf('<script>') + '<script>'.length, html.indexOf('</script>'));
+  const rows = '<li class="row"><span class="row-name"><a class="slug" href="/run/p/old">p/old</a><span data-copy="p/old" data-copy-label="Copy run slug"></span></span></li>';
+  for (const loaded of [true, false]) {
+    const clicks = [];
+    const list = { innerHTML: '' };
+    const button = { dataset: { next: '30' }, parentNode: { remove() {} }, setAttribute() {} };
+    const decorated = [];
+    const win = {
+      document: {
+        addEventListener(type, fn) { if (type === 'click') clicks.push(fn); },
+        getElementById: id => ({ 'completed-rows': list, 'completed-count': { textContent: '' } })[id] || null,
+        createElement: () => ({
+          set innerHTML(v) { this.chunk = { innerHTML: rows, dataset: { next: '0', shown: '6', total: '6', more: '' } }; },
+          querySelector() { return this.chunk; },
+        }),
+      },
+      location: { href: 'http://moe.test/' },
+      history: { state: null, replaceState() {} },
+      URL,
+      fetch: async () => ({ text: async () => '<div class="completed-chunk"></div>' }),
+    };
+    if (loaded) win.moeCopy = { decorateCopy: scope => decorated.push(scope.innerHTML) };
+    win.window = win;
+    vm.runInNewContext(script, win);
+    let prevented = false;
+    clicks[0]({ target: { closest: sel => (sel === '#completed-more' ? button : null) }, preventDefault() { prevented = true; } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(prevented, 'Show more stays on the page');
+    assert.equal(list.innerHTML, rows);
+    assert.deepEqual(decorated, loaded ? [rows] : [], 'decorated after the swap, once, only when copy.js is there');
+  }
+});

@@ -31,7 +31,7 @@
     <li class="row docket-other"{{with .DocketHash}} draggable="true" data-docket-add="{{$row.Project}}/{{$row.Run}}"{{end}}>
       <span class="docket-pos" title="Not on the docket: drag it onto the list to docket it">–</span>
       <div class="docket-main">
-        <span class="docket-name"><a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>{{template "docketpr" .PR}}</span>
+        <span class="docket-name"><a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>{{template "copyslug" (print .Project "/" .Run)}}{{template "docketpr" .PR}}</span>
         {{template "rowbody" .}}
       </div>
     </li>{{end}}
@@ -40,7 +40,7 @@
     <li class="row docket-row" draggable="true" data-ref="{{.Ref}}">
       <span class="docket-pos">{{.Pos}}</span>
       <div class="docket-main">
-        <span class="docket-name"><a class="slug" href="{{.URL}}">{{.Ref}}</a>{{with .Row}}{{template "docketpr" .PR}}{{end}}</span>
+        <span class="docket-name"><a class="slug" href="{{.URL}}">{{.Ref}}</a>{{template "copyslug" .Ref}}{{with .Row}}{{template "docketpr" .PR}}{{end}}</span>
         {{with .Row}}{{template "rowbody" .}}{{end}}
       </div>
       <span class="docket-actions">

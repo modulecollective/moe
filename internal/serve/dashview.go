@@ -136,6 +136,9 @@ type dashRowVM struct {
 	// cleanly, makes the row draggable onto the Docket, posting add with
 	// this hash.
 	DocketHash string
+	// Copy puts a copy button after the row's slug: the Board's Backlog
+	// and Closed rows (newDashVM). Other pages' rows leave it off.
+	Copy bool
 }
 
 // statusPartsVM is one run's status line in the order every board row
@@ -724,9 +727,15 @@ func rowURL(r dash.Row) string {
 }
 
 func newDashVM(now time.Time, rows []dash.Row, projectCount, activeProjects int, topCap int) dashVM {
-	return dashVM{
+	vm := dashVM{
 		rowBuckets:     newRowBuckets(now, rows, topCap),
 		ProjectCount:   projectCount,
 		ActiveProjects: activeProjects,
 	}
+	for _, list := range [][]dashRowVM{vm.Backlog, vm.Completed.Rows} {
+		for i := range list {
+			list[i].Copy = true
+		}
+	}
+	return vm
 }

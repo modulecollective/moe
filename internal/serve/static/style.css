@@ -1,10 +1,9 @@
-/* moe serve — one stylesheet, no framework.
- *
- * A side-nav shell around every page. System sans for prose and chrome,
- * monospace for slugs, code and the wordmark. The palette is the terminal's
- * warm paper / warm black with its amber accent (see internal/cliout), plus
- * two surface steps and one radius scale. The inline <head> script picks the
- * theme before paint from localStorage, else the OS preference.
+/* moe serve's shared sheet, no framework: a side-nav shell around every
+ * page. System sans for prose and chrome, monospace for slugs, code and the
+ * wordmark. The palette is the terminal's warm paper / warm black with its
+ * amber accent (internal/cliout), two surface steps and one radius scale.
+ * The inline <head> script picks the theme before paint from localStorage,
+ * else the OS preference.
  */
 
 :root, [data-theme="light"] {
@@ -288,30 +287,29 @@ section { margin-top: 1.75rem; }
 .rows { list-style: none; margin: 0; padding: 0; }
 .row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .75rem; padding: .6rem 0; border-bottom: 1px solid var(--hairline); }
 .row:last-child { border-bottom: 0; }
-.row .slug { font-size: .86rem; color: var(--fg); min-width: 0; overflow-wrap: anywhere; }
+.row .slug { font-size: .86rem; color: var(--fg); overflow-wrap: anywhere; }
 .row .note { color: var(--muted); font-size: .88rem; flex-basis: 100%; order: 5; min-width: 0; overflow-wrap: anywhere; }
 .row .note a { color: inherit; text-decoration: underline; text-decoration-color: var(--hairline); }
-/* A row's status block is a column: one fixed width, its dot at the left
-   edge, stage and age in fixed slots after the words. On a narrow screen it
-   takes the line under the slug; on a wide one it sits against the narrow
-   column the Docket's × takes, which every board row reserves. So the dots
-   line up down a table and across the Board's tables. A row's note (lineage, a
-   PR number) takes its own line below. */
+/* A row's status block is a fixed-width column, its dot, words, stage and
+   age in fixed slots: under the slug on a phone, on a wide screen against
+   the column every board row reserves for the Docket's ×, so the dots line
+   up across the Board's tables. A row's note takes its own line below. */
 :root { --meta-w: 24rem; --actions-w: 1.75rem; }
-.row .slug { flex-basis: 100%; }
+.row .slug, .row-name { flex-basis: 100%; min-width: 0; }
+.row [data-copy] { vertical-align: middle; margin: -.3rem 0; }
+.row [data-copy] .icon-btn { width: 1.5rem; height: 1.5rem; }
 .row .row-meta { margin-left: auto; display: flex; gap: .6rem; align-items: baseline; color: var(--muted); font-size: .8rem; flex: 1 1 0; min-width: 0; }
 .row .row-meta .status-parts { display: flex; flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
 .row .row-meta .status { flex: 1 1 auto; min-width: 0; }
 .row .row-meta .run-stage { flex: none; width: 13ch; overflow-wrap: anywhere; }
-/* A row's badges sit outside its meta column, so the dot, word, stage and
-   age line up down the table whatever a row carries: on a phone on their
-   own line under the meta, on wide screens just left of it. */
+/* Badges sit outside the meta column, so its dots line up whatever a row
+   carries: under the meta on a phone, just left of it when wide. */
 .row .row-badges { display: inline-flex; flex-wrap: wrap; gap: .3rem; flex-basis: 100%; order: 4; }
 .row .status-label { white-space: nowrap; }
 .row .row-meta time { flex: none; min-width: 3.5ch; text-align: right; }
 .row time { color: var(--muted); font-size: .8rem; white-space: nowrap; }
 @media (min-width: 48rem) {
-  .row .slug { flex-basis: auto; }
+  .row .slug, .row-name { flex-basis: auto; }
   .row .row-meta { order: 3; flex: 0 0 var(--meta-w); }
   .row .row-badges { order: 3; flex-basis: auto; margin-left: auto; align-self: center; }
   .row .row-badges + .row-meta { margin-left: 0; }
@@ -479,13 +477,10 @@ form.stack button[type=submit] { justify-self: start; }
 .t-earlier.inert { color: var(--muted); font-style: italic; }
 
 
-/* Docket. Each entry is a grid: its position; one line of ref, state and
-   the row's own note and meta, laid out by the .row rules as a board row
-   is; then its ×. Running or asking runs not on the docket sit above the
-   entries on the same grid, a dash for their position. Dragging an entry
-   reorders it; dragging one of those runs or a Backlog run onto the
-   entries dockets it. The section's bottom padding is the drop target for "after
-   the last entry". */
+/* Docket. Each entry is a grid: its position, one line laid out by the
+   .row rules as a board row is, then its ×. Undocketed running or asking
+   runs sit above on the same grid, a dash for their position. Dragging is
+   docket.js's; the bottom padding is the drop target after the last entry. */
 #docket { padding-bottom: 1rem; }
 #docket.drop-target { outline: 1px dashed var(--muted); outline-offset: .25rem; border-radius: var(--r-sm); }
 .docket-rows { list-style: none; }

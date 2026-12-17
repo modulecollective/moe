@@ -188,9 +188,13 @@
 
 {{/* A Board Backlog row carries DocketHash: it drags onto the Docket. */}}
 {{define "runrow"}}<li class="row"{{with .DocketHash}} draggable="true" data-docket-add="{{$.Project}}/{{$.Run}}"{{end}}>
-  <a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>
+  {{if .Copy}}<span class="row-name">{{end}}<a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>{{if .Copy}}{{template "copyslug" (print .Project "/" .Run)}}</span>{{end}}
   {{template "rowbody" .}}
 </li>{{end}}
+
+{{/* A run slug's copy button: copy.js fills the marker and copies its
+     value, the displayed project/slug. */}}
+{{define "copyslug"}}<span data-copy="{{.}}" data-copy-label="Copy run slug"></span>{{end}}
 
 {{/* A board row's note and meta, after its slug: the bucket rows and the
      Docket section's entries render it alike. */}}

@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -551,5 +553,81 @@ func TestDocketEntryIgnoresAChoreSharingItsSlug(t *testing.T) {
 	e := htmlSection(t, getBody(t, s, "/"), `data-ref="alpha/seed-twin"`, "</li>")
 	if strings.Contains(e, "once if missing") || !strings.Contains(e, `<span class="status-label">Queued</span>`) || !strings.Contains(e, `<span class="run-stage">sdlc:design</span>`) {
 		t.Errorf("the entry should read as its run, not the chore:\n%s", e)
+	}
+}
+
+// copyMarkers is each Board slug's copy marker in a section, in order:
+// the marker's value, after a slug link reading the same.
+func copyMarkers(t *testing.T, sec string) []string {
+	t.Helper()
+	var out []string
+	re := regexp.MustCompile(`<a class="slug" href="/run/([^"]+)">([^<]+)</a><span data-copy="([^"]+)" data-copy-label="Copy run slug"></span>`)
+	for _, m := range re.FindAllStringSubmatch(sec, -1) {
+		if m[1] != m[2] || m[2] != m[3] {
+			t.Errorf("marker %q beside slug %q linking %q", m[3], m[2], m[1])
+		}
+		out = append(out, m[3])
+	}
+	if n := strings.Count(sec, `class="slug"`); n != len(out) {
+		t.Errorf("%d slugs, %d with a copy marker right after:\n%s", n, len(out), sec)
+	}
+	return out
+}
+
+// TestBoardSlugsCarryCopyButtons: every primary run slug on the Board —
+// Docket entries (one without a board row included) and the undocketed
+// rows above them, Backlog and Closed — is followed by one copy marker
+// holding exactly the displayed project/slug, before any PR link, on the
+// full page, the live response and the Closed fragment. A docket read
+// failure keeps them; other pages' rows carry none.
+func TestBoardSlugsCarryCopyButtons(t *testing.T) {
+	f := &docketFake{view: DocketView{Hash: "h1", Entries: []DocketEntryView{
+		{Ref: "alpha/fix-it", State: "next"},
+		{Ref: "beta/gone-row", State: "queued", Reason: "waits behind alpha/fix-it"},
+	}}}
+	now := time.Now()
+	rows := []dash.Row{
+		{Project: "alpha", Run: "fix-it", Bucket: dash.BucketActiveRuns, When: now, Detail: "#7", PRURL: "https://example.test/o/r/pull/7", Stage: "build"},
+		{Project: "beta", Run: "other", Bucket: dash.BucketActiveRuns, When: now, Detail: "#12", PRURL: "https://example.test/o/r/pull/12"},
+		{Project: "alpha", Run: "parked", Bucket: dash.BucketBacklog, When: now},
+		{Project: "beta", Run: "a-very-long-slug-that-has-to-wrap-on-a-phone-screen", Bucket: dash.BucketCompletedRuns, When: now},
+	}
+	s, _ := docketServer(t, f, rows)
+	for _, path := range []string{"/", "/?live=1"} {
+		body := getBody(t, s, path)
+		docketSec := htmlSection(t, body, `<section id="docket" data-live>`, "</section>")
+		if got := copyMarkers(t, docketSec); !slices.Equal(got, []string{"beta/other", "alpha/fix-it", "beta/gone-row"}) {
+			t.Errorf("%s docket markers %v", path, got)
+		}
+		for _, want := range []string{
+			`<span data-copy="beta/other" data-copy-label="Copy run slug"></span><a class="docket-pr" href="https://example.test/o/r/pull/12"`,
+			`<span data-copy="alpha/fix-it" data-copy-label="Copy run slug"></span><a class="docket-pr" href="https://example.test/o/r/pull/7"`,
+			`<span data-copy="beta/gone-row" data-copy-label="Copy run slug"></span></span>`,
+		} {
+			if !strings.Contains(docketSec, want) {
+				t.Errorf("%s docket missing %q:\n%s", path, want, docketSec)
+			}
+		}
+		if got := copyMarkers(t, htmlSection(t, body, `<section id="backlog"`, "</section>")); !slices.Equal(got, []string{"alpha/parked"}) {
+			t.Errorf("%s backlog markers %v", path, got)
+		}
+		completed := htmlSection(t, body, `<section id="completed"`, "</section>")
+		if got := copyMarkers(t, completed); len(got) != 1 || !strings.Contains(completed, `<span class="row-name"><a class="slug"`) {
+			t.Errorf("%s closed markers %v:\n%s", path, got, completed)
+		}
+	}
+	if got := copyMarkers(t, getBody(t, s, "/?completed=7&fragment=1")); len(got) != 1 || got[0] != "beta/a-very-long-slug-that-has-to-wrap-on-a-phone-screen" {
+		t.Errorf("Closed fragment markers %v", got)
+	}
+
+	f.readErr = errors.New("unreadable")
+	body := getBody(t, s, "/")
+	if got := copyMarkers(t, htmlSection(t, body, `<section id="docket" data-live>`, "</section>")); !slices.Equal(got, []string{"alpha/fix-it", "beta/other"}) {
+		t.Errorf("docket read failure markers %v", got)
+	}
+
+	// Rows elsewhere keep their plain slug.
+	if page := getBody(t, s, "/projects/alpha"); strings.Contains(page, `data-copy=`) {
+		t.Error("a project page's rows carry copy markers")
 	}
 }

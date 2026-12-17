@@ -11,16 +11,10 @@
 // re-dispatched on the document as `moe:<topic>` for chat, and every
 // refetch that swapped regions dispatches `moe:swapped` after it.
 //
-// Recents' Show more sets its link's recents on the page's address and
-// refreshes: the live URL copies the page's query, so this and every later
-// refresh render Recents at the longer cap. That one refresh swaps Recents although
-// the clicked link has focus, and focus moves to the first new row.
-//
-// Also here: loading diagram.js once a diagram block is on the page and
-// copy.js once a code block is, the theme toggle, the narrow-screen drawer,
-// the rail, and the search dropdown. Without script every one of these
-// degrades to a link, a block nav or a plain GET form (a code block to no
-// copy button).
+// Also here: Recents' Show more (more), loading scripts a page's blocks
+// need, the theme toggle, the narrow-screen drawer, the rail, and the
+// search dropdown. Without script each degrades to a link, a block nav or a
+// plain GET form (a code block or slug to no copy button).
 (function (root) {
   'use strict';
 
@@ -112,10 +106,13 @@
         } while (again);
       } finally { fetching = false; }
     }
-    // more follows a Show more link in place. It takes only the link's
-    // recents and sets it on the page's current address: the href was
+    // more follows Recents' Show more link in place. It takes only the
+    // link's recents and sets it on the page's current address: the href was
     // rendered earlier, and another control (the Closed list's Show more)
-    // may have changed the query or fragment since.
+    // may have changed the query or fragment since. The live URL copies the
+    // page's query, so this and every later refresh render Recents at the
+    // longer cap. This one refresh swaps Recents although the clicked link
+    // has focus, and focus moves to the first new row.
     function more(link) {
       const region = link.closest('[data-live]');
       const recents = new URL(link.getAttribute('href'), 'http://x').searchParams.get('recents');
