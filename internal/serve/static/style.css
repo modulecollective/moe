@@ -296,7 +296,7 @@ section { margin-top: 1.75rem; }
    takes the line under the slug; on a wide one it sits against the narrow
    column the Docket's × takes, which every board row reserves. So the dots
    line up down a table and across the Board's tables. A row's note (lineage, a
-   PR number, reopen?) takes its own line below. */
+   PR number) takes its own line below. */
 :root { --meta-w: 24rem; --actions-w: 1.75rem; }
 .row .slug { flex-basis: 100%; }
 .row .row-meta { margin-left: auto; display: flex; gap: .6rem; align-items: baseline; color: var(--muted); font-size: .8rem; flex: 1 1 0; min-width: 0; }
