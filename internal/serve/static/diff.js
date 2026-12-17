@@ -55,7 +55,50 @@
   // side (o or n) and line.
   function rowKey(f, side, line) { return f + ':' + (side === 'base' ? 'o' : 'n') + ':' + line; }
 
-  const exported = { splitHighlighted, rangeAddress, rowKey };
+  // createReadMarks keeps the Files list's Read boxes: the operator's own
+  // checklist in this browser's storage, one key per run and row revision
+  // (the server's data-read), set by checking and removed by unchecking.
+  // Nothing else writes one. paint restores every box in scope from
+  // storage, defaultChecked with checked so live.js still swaps the list;
+  // without storage the boxes stay hidden and the note shows instead.
+  // env: doc, storage() (may throw), run, note.
+  function createReadMarks(env) {
+    const prefix = 'moe-read:1:' + env.run + ':';
+    let store = null;
+    try {
+      store = env.storage();
+      store.getItem(prefix);
+    } catch (_) { store = null; }
+    function paint(scope) {
+      for (const box of scope.querySelectorAll('input[data-read]')) {
+        let on = false;
+        if (store) {
+          try { on = store.getItem(prefix + box.dataset.read) === '1'; } catch (_) { store = null; }
+        }
+        box.checked = box.defaultChecked = on;
+        box.parentElement.hidden = !store;
+      }
+      if (env.note) env.note.hidden = !!store;
+    }
+    // toggle saves box's state, or, when storage refuses, hides every box
+    // rather than show a mark it did not keep.
+    function toggle(box) {
+      try {
+        if (!store) throw new Error('no storage');
+        if (box.checked) store.setItem(prefix + box.dataset.read, '1');
+        else store.removeItem(prefix + box.dataset.read);
+        box.defaultChecked = box.checked;
+        return true;
+      } catch (_) {
+        store = null;
+        paint(env.doc);
+        return false;
+      }
+    }
+    return { paint, toggle };
+  }
+
+  const exported = { splitHighlighted, rangeAddress, rowKey, createReadMarks };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (!root.document) return;
 
@@ -68,6 +111,9 @@
   const body = () => doc.getElementById('diff-body');
   const view = () => (body() && body().dataset.view) || 'inline';
   const fileIndex = doc.querySelector('[data-diff-index]');
+  const readMarks = fileIndex && createReadMarks({
+    doc, run: fileIndex.dataset.readRun, note: doc.getElementById('diff-read-note'), storage: () => root.localStorage,
+  });
   const query = () => new URLSearchParams(root.location.search);
   const readerPath = query().get('file');
 
@@ -485,9 +531,21 @@
     if (e.target.closest && e.target.closest('[data-diff-refresh]')) await reloadBody(true);
   });
 
+  // Read marks: a toggle is the one write; every list the page shows,
+  // swapped or restored from the back-forward cache, repaints from storage.
+  if (readMarks) {
+    doc.addEventListener('change', e => {
+      const box = e.target.closest && e.target.closest('input[data-read]');
+      if (box) readMarks.toggle(box);
+    });
+    root.addEventListener('pageshow', () => readMarks.paint(doc));
+    readMarks.paint(doc);
+  }
+
   // The live refresh swaps the status line and the rail; the body follows
   // only when the identity they carry moves, and never under an open box.
   doc.addEventListener('moe:swapped', () => {
+    if (readMarks) readMarks.paint(doc);
     reconcileFinderBase();
     syncNavigation();
     const st = doc.getElementById('diff-status');

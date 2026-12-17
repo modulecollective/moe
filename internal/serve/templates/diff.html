@@ -44,10 +44,13 @@
 
 {{define "diff_empty"}}<p class="empty">{{if .Merged}}<code>{{.Branch}}</code> has merged into <code>{{.Default}}</code>, so nothing is left past its base.{{with .PRURL}} The PR is the record: <a href="{{.}}"{{linkattrs .}}>{{.}}</a>.{{end}}{{else}}No changes yet on <code>{{.Branch}}</code>.{{end}}{{if and .Index (not .Index.Rows)}} <a href="#find-file" data-find-file>Find file</a>{{end}}</p>{{end}}
 
-{{define "diff_files"}}<nav class="diff-index" aria-label="Files" data-diff-index>
+{{/* Each row's Read box is the operator's own checklist, kept by diff.js
+     in this browser: hidden until the script can keep it. */}}
+{{define "diff_files"}}<nav class="diff-index" aria-label="Files" data-diff-index data-read-run="{{.Run}}">
   <div class="diff-index-controls">
     <button class="btn small diff-files-toggle" type="button" id="diff-files-toggle" aria-controls="diff-index-scroll" aria-expanded="true">Files</button>
     {{template "diff_file_count" .}}
+    <span class="meta diff-read-note" id="diff-read-note" role="status" hidden>Read marks are unavailable: this browser is not keeping site data.</span>
     <a class="btn small diff-find-toggle" href="#find-file" data-find-file>Find file</a>
   </div>
   <form class="diff-find" id="find-file" action="{{.URL}}" method="get">
@@ -66,7 +69,7 @@
 
 {{define "diff_index_rows"}}<div id="diff-index-rows" data-live>{{if .Rows}}<ol>{{range .Rows}}<li{{if .Selected}} class="is-selected"{{end}}>
   <div class="diff-index-row">{{if .Href}}<a href="{{.Href}}"{{if and .Selected (not .Status)}} aria-current="page"{{end}}>{{else}}<span class="diff-index-label">{{end}}{{if .Status}}<span class="diff-st st-{{.Status}}" title="{{.Word}}">{{.Status}}</span>{{end}}<span class="diff-index-path mono">{{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}</span>{{if .Status}}<span class="diff-index-stat">{{if .Binary}}binary{{else}}<span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span>{{end}}</span>{{end}}{{if .Comments}}<span class="n" title="{{.Comments}} comment{{if ne .Comments 1}}s{{end}}">{{.Comments}}</span>{{end}}{{if .Href}}</a>{{else}}</span>{{end}}
-  {{if .Omitted}}<span class="meta">Patch omitted</span>{{end}}{{with .BaseURL}}<a class="diff-index-base" href="{{.}}">Base</a>{{end}}</div>
+  {{if .Omitted}}<span class="meta">Patch omitted</span>{{end}}{{with .BaseURL}}<a class="diff-index-base" href="{{.}}">Base</a>{{end}}<label class="diff-read" hidden><input type="checkbox" autocomplete="off" data-read="{{.ReadID}}" aria-label="Read {{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}">Read</label></div>
   {{range .Reasons}}<p class="meta diff-index-reason"><strong>{{sentence .Stage}}</strong> · {{.Reason}}</p>{{end}}
 </li>{{end}}</ol>{{end}}</div>{{end}}
 

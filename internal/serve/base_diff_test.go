@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -608,5 +610,84 @@ func TestBaseReviewIndexGroupsCommentsByOldThenNewPath(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// readMarks maps each Files row's Read box label (its path) to its
+// revision id, from a page or live response.
+func readMarks(t *testing.T, page string) map[string]string {
+	t.Helper()
+	_, index, ok := strings.Cut(page, `id="diff-index-rows"`)
+	if !ok {
+		t.Fatalf("no Files rows\n%s", page)
+	}
+	index, _, _ = strings.Cut(index, "</ol>")
+	out := map[string]string{}
+	rows := strings.Count(index, "<li")
+	for _, m := range regexp.MustCompile(`<label class="diff-read" hidden><input type="checkbox" autocomplete="off" data-read="([0-9a-f]{32})" aria-label="Read ([^"]*)">Read</label>`).FindAllStringSubmatch(index, -1) {
+		out[html.UnescapeString(m[2])] = m[1]
+	}
+	if len(out) != rows || strings.Contains(index, "checked") {
+		t.Fatalf("%d rows, %d Read boxes, or a box rendered checked\n%s", rows, len(out), index)
+	}
+	return out
+}
+
+// TestDiffFilesReadMarkIdentity: every Files row carries one hidden Read
+// box, named for its path and keyed by the row's revision. Head commits
+// that leave a file alone keep its key; a changed object, a rename or a
+// new merge base starts a new one. The list says whose run the keys are
+// scoped to, and the boxes ride the live response unchanged.
+func TestDiffFilesReadMarkIdentity(t *testing.T) {
+	src := baseReviewSource(t)
+	s, root := diffServerFor(t, src)
+	writeCanvas(t, root, "alpha", "fix-it", "design", "# Review")
+	s.opts.CanvasGate = func(stage, file, body string) CanvasGate {
+		return CanvasGate{ReviewFiles: []rundiff.ReviewFile{
+			{Path: "wide.txt", Reason: "Inspect the base."},
+			{Path: "wide.txt", Reason: "Twice, for another reason."},
+			{Path: "empty", Reason: "Check it stays empty."},
+		}}
+	}
+	page := getOK(t, s, diffPage)
+	requireBaseText(t, page, `data-diff-index data-read-run="alpha/fix-it"`)
+	requireBaseText(t, page, `id="diff-read-note" role="status" hidden>`)
+	empty := readMarks(t, page)
+	if len(empty) != 2 || empty["wide.txt"] == "" || empty["empty"] == "" || empty["wide.txt"] == empty["empty"] {
+		t.Fatalf("nominated rows on an empty branch: %v", empty)
+	}
+	if live := readMarks(t, getOK(t, s, diffPage+"?live=1")); !maps.Equal(live, empty) {
+		t.Fatalf("live rows %v, page rows %v", live, empty)
+	}
+
+	// The branch changes one nominated file, adds an unrelated one and
+	// renames another; the untouched nomination keeps its key.
+	gittest.WriteAndCommit(t, src.Dir, "empty", "now full\n", "fill empty")
+	gittest.WriteAndCommit(t, src.Dir, "added.txt", "new\n", "add a file")
+	gittest.Run(t, src.Dir, "mv", "binary", "renamed")
+	gittest.Commit(t, src.Dir, "rename")
+	changed := readMarks(t, getOK(t, s, diffPage))
+	if changed["wide.txt"] != empty["wide.txt"] || changed["empty"] == empty["empty"] || changed["binary → renamed"] == "" || changed["added.txt"] == "" {
+		t.Fatalf("after changes: %v (before %v)", changed, empty)
+	}
+	// An unrelated head commit keeps every key; a new version of a changed
+	// file changes only that one.
+	gittest.WriteAndCommit(t, src.Dir, "other.txt", "x\n", "unrelated")
+	later := readMarks(t, getOK(t, s, diffPage+"?live=1"))
+	for _, p := range []string{"wide.txt", "empty", "binary → renamed", "added.txt"} {
+		if later[p] != changed[p] {
+			t.Errorf("%s key moved with an unrelated commit", p)
+		}
+	}
+	gittest.WriteAndCommit(t, src.Dir, "added.txt", "newer\n", "edit the added file")
+	if again := readMarks(t, getOK(t, s, diffPage)); again["added.txt"] == later["added.txt"] || again["empty"] != later["empty"] {
+		t.Errorf("a changed object kept its key, or an unchanged one moved: %v", again)
+	}
+
+	// A new merge base starts base-only rows fresh, even with the same blob.
+	newBase := gittest.WriteAndCommit(t, src.Dir, "elsewhere.txt", "base moves\n", "base moves")
+	gittest.Run(t, src.Dir, "update-ref", "refs/remotes/origin/main", newBase)
+	if moved := readMarks(t, getOK(t, s, diffPage)); moved["wide.txt"] == "" || moved["wide.txt"] == empty["wide.txt"] {
+		t.Errorf("a new base kept the base-only key: %v", moved)
 	}
 }

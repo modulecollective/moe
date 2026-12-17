@@ -46,6 +46,15 @@ test('a region with focus, a selection or an edited field is skipped', () => {
   assert.ok(clean.replacedBy);
 });
 
+test('a Read box painted from storage leaves the Files list swappable; an unsaved toggle holds it', () => {
+  // diff.js sets defaultChecked with checked when it paints or saves a mark.
+  const painted = new El('diff-index-rows', { live: true, fields: [{ type: 'checkbox', checked: true, defaultChecked: true }] });
+  const unsaved = new El('other', { live: true, fields: [{ type: 'checkbox', checked: true, defaultChecked: false }] });
+  const doc = docOf(painted, unsaved);
+  assert.deepEqual(live.swapRegions(doc, [new El('diff-index-rows'), new El('other')], null), ['other']);
+  assert.ok(painted.replacedBy, 'no focus and no unsaved change: the list swaps');
+});
+
 test('an open <details> stays open across a swap, by id then position', () => {
   const oldD = [{ id: 'x', open: true }, { id: '', open: true }, { id: '', open: false }];
   const newD = [{ id: '', open: false }, { id: 'x', open: false }, { id: '', open: false }];

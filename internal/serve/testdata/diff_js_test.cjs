@@ -54,7 +54,7 @@ test('neutral reader rows address the original file', () => {
 
 // Drive the shipped script with independently controlled body, live status
 // and search responses. Fetch can complete even after cancellation.
-function diffPage() {
+function diffPage({ storage = memoryStorage(), boxes = [] } = {}) {
   const vm = require('node:vm');
   const address = new URL('https://moe.test/run/p/r/canvas/build/diff?full=one&full=two&view=split');
   const pair = base => base + '..head';
@@ -96,7 +96,10 @@ function diffPage() {
   const moved = element({ hidden: true });
   const layout = element({ dataset: { comments: 'open' } });
   const views = element();
-  const toggle = element(), scroll = element(), index = element(), opener = element();
+  const toggle = element(), scroll = element(), opener = element();
+  const index = element({ dataset: { readRun: 'p/r' } });
+  const note = element({ hidden: true });
+  const win = listeners();
   form.querySelector = () => field;
   form.querySelectorAll = () => form.children.filter(e => e.type === 'hidden').map(e => {
     e.remove = () => form.children.splice(form.children.indexOf(e), 1);
@@ -114,14 +117,17 @@ function diffPage() {
     ...listeners(),
     getElementById: id => ({
       'diff-layout': layout, 'diff-body': body, 'diff-status': status, 'diff-moved': moved, 'diff-views': views,
+      'diff-read-note': note,
     })[id],
     querySelector: () => index,
-    querySelectorAll: () => [],
+    querySelectorAll: selector => selector === 'input[data-read]' ? boxes : [],
     createElement: () => element(),
     importNode: node => node,
   };
   vm.runInNewContext(fs.readFileSync(require.resolve('../static/diff.js'), 'utf8'), {
     document: doc, location: address, URL, URLSearchParams, AbortController,
+    addEventListener: win.addEventListener,
+    get localStorage() { if (storage instanceof Error) throw storage; return storage; },
     DOMParser: class { parseFromString(identity) { return { getElementById: () => makeBody(identity) }; } },
     ResizeObserver: class { observe() {} },
     matchMedia: () => ({ matches: true, addEventListener() {} }),
@@ -145,7 +151,7 @@ function diffPage() {
     preventDefault() {},
   });
   return {
-    field, form, results, message, moved, requests,
+    field, form, results, message, moved, requests, note, doc, win,
     get focus() { return active; },
     opener,
     open: () => click('[data-find-file]', opener),
@@ -280,3 +286,88 @@ test('finder drops old replies through a held draft, a return to the same base a
   assert.deepEqual(page.paths(), []);
   assert.equal(page.message.textContent, '');
 });
+
+// memoryStorage is a localStorage stand-in that records every write.
+function memoryStorage({ refuse = false } = {}) {
+  const items = new Map();
+  const writes = [];
+  return {
+    items, writes,
+    getItem: key => (items.has(key) ? items.get(key) : null),
+    setItem(key, value) {
+      if (refuse) throw new Error('QuotaExceededError');
+      writes.push(['set', key]); items.set(key, String(value));
+    },
+    removeItem(key) {
+      if (refuse) throw new Error('QuotaExceededError');
+      writes.push(['remove', key]); items.delete(key);
+    },
+  };
+}
+
+// readBox is a Files row's Read box inside its hidden label, as the
+// server renders it.
+function readBox(id) {
+  const label = { hidden: true };
+  const box = { dataset: { read: id }, checked: false, defaultChecked: false, parentElement: label };
+  box.closest = selector => (selector === 'input[data-read]' ? box : null);
+  return box;
+}
+
+test('Read marks: only a toggle writes, per run and row revision, and a refresh restores them', async () => {
+  const storage = memoryStorage();
+  storage.items.set('moe-read:1:p/r:kept', '1');
+  storage.items.set('moe-read:1:other/run:fresh', '1');
+  const kept = readBox('kept'), fresh = readBox('fresh');
+  const page = diffPage({ storage, boxes: [kept, fresh] });
+  assert.equal(kept.parentElement.hidden, false, 'boxes show once storage works');
+  assert.equal(page.note.hidden, true);
+  assert.deepEqual([kept.checked, kept.defaultChecked], [true, true], 'a saved mark restores on load');
+  assert.equal(fresh.checked, false, 'a mark from another run does not apply');
+
+  // Clicks, the finder, a live swap and a back-forward restore write nothing.
+  await page.open();
+  await page.type('two');
+  await page.flush();
+  await page.status('A');
+  await page.win.emit('pageshow', { persisted: true });
+  await page.doc.emit('change', { target: { closest: () => null } });
+  assert.deepEqual(storage.writes, []);
+  const fetches = page.requests.length;
+
+  fresh.checked = true;
+  await page.doc.emit('change', { target: fresh });
+  assert.deepEqual(storage.writes, [['set', 'moe-read:1:p/r:fresh']]);
+  assert.equal(fresh.defaultChecked, true, 'defaultChecked follows so live.js still swaps the list');
+  kept.checked = false;
+  await page.doc.emit('change', { target: kept });
+  assert.equal(storage.items.has('moe-read:1:p/r:kept'), false, 'unchecking removes the key');
+  assert.equal(page.requests.length, fetches, 'a toggle sends nothing to the server');
+
+  // A live swap brings new boxes for the same and different revisions.
+  const again = readBox('fresh'), changed = readBox('fresh-but-changed');
+  page.doc.querySelectorAll = selector => (selector === 'input[data-read]' ? [changed, again] : []);
+  await page.status('A');
+  assert.deepEqual([again.checked, again.defaultChecked, changed.checked], [true, true, false]);
+  assert.deepEqual([again.parentElement.hidden, changed.parentElement.hidden], [false, false]);
+});
+
+for (const [name, storage] of [['denied', new Error('SecurityError')], ['refusing writes', memoryStorage({ refuse: true })]]) {
+  test('Read marks with storage ' + name + ' claim no save and keep the page usable', async () => {
+    const box = readBox('row');
+    const page = diffPage({ storage, boxes: [box] });
+    if (storage instanceof Error) {
+      assert.equal(box.parentElement.hidden, true, 'no inert box without storage');
+      assert.equal(page.note.hidden, false);
+      return;
+    }
+    assert.equal(box.parentElement.hidden, false);
+    box.checked = true;
+    await page.doc.emit('change', { target: box });
+    assert.deepEqual([box.checked, box.defaultChecked, box.parentElement.hidden, page.note.hidden], [false, false, true, false]);
+    await page.open();
+    await page.type('two');
+    await page.flush();
+    assert.equal(page.searches().length, 1, 'the finder still works');
+  });
+}

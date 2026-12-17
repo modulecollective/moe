@@ -2,6 +2,8 @@ package serve
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -90,6 +92,8 @@ type diffIndexVM struct {
 	Changed, Nominated, Commented int
 	URL, SearchURL, Selected      string
 	Fields                        []diffQueryField
+	// Run is "<project>/<slug>", the scope of the rows' Read marks.
+	Run string
 }
 
 type diffIndexRow struct {
@@ -97,6 +101,37 @@ type diffIndexRow struct {
 	Added, Removed, Comments                   int
 	Binary, Selected, Omitted                  bool
 	Reasons                                    []diffNomination
+	// ReadID names the row's revision for its Read mark (readID).
+	ReadID string
+}
+
+// readID names one Files row's revision for the browser's Read mark, a
+// hash of a tagged, NUL-separated tuple. A change is its two sides from
+// the raw diff — path, mode and object — each marked present or absent;
+// a base file listed only for a nomination or a comment is its path at
+// the full merge base. Position, text, reasons and counts stay out, so a
+// reorder or an unrelated head keeps a mark and a changed comparison for
+// the file, or a new base, starts unchecked.
+func readID(fields ...string) string {
+	h := sha256.New()
+	for _, f := range fields {
+		h.Write([]byte(f))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil)[:16])
+}
+
+// changeReadID is readID for a change in the diff.
+func changeReadID(f *rundiff.File) string {
+	side := func(path, mode, blob string) []string {
+		if path == "" {
+			return []string{"absent"}
+		}
+		return []string{"present", path, mode, blob}
+	}
+	fields := append([]string{"change", "old"}, side(f.OldPath, f.OldMode, f.OldBlob)...)
+	fields = append(fields, "new")
+	return readID(append(fields, side(f.NewPath, f.NewMode, f.NewBlob)...)...)
 }
 
 type diffQueryField struct{ Name, Value string }
@@ -152,7 +187,8 @@ func baseCommentHref(p string, q url.Values, file string, id int) string {
 
 func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []diffNomination) *diffIndexVM {
 	q := diffPageQuery(r)
-	idx := &diffIndexVM{URL: r.URL.Path, SearchURL: diffHref(r.URL.Path, q), Selected: r.URL.Query().Get("file"), Changed: len(d.Files)}
+	idx := &diffIndexVM{URL: r.URL.Path, SearchURL: diffHref(r.URL.Path, q), Selected: r.URL.Query().Get("file"), Changed: len(d.Files),
+		Run: vm.Project + "/" + vm.Slug}
 	for _, name := range []string{"at", "comment", "full", "view"} {
 		for _, v := range q[name] {
 			idx.Fields = append(idx.Fields, diffQueryField{name, v})
@@ -171,7 +207,7 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 	}
 	for i, f := range d.Files {
 		row := &diffIndexRow{Path: f.Path(), Status: string(f.Status), Word: statusWord(f), Binary: f.Binary,
-			Added: f.Added, Removed: f.Removed, Omitted: i >= rundiff.MaxFiles}
+			Added: f.Added, Removed: f.Removed, Omitted: i >= rundiff.MaxFiles, ReadID: changeReadID(f)}
 		if f.OldPath != "" {
 			if f.OldPath != row.Path {
 				row.OldPath = f.OldPath
@@ -205,7 +241,8 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 		if row := extra[p]; row != nil {
 			return row
 		}
-		row := &diffIndexRow{Path: p, Href: baseFileHref(r.URL.Path, q, p), Selected: idx.Selected == p}
+		row := &diffIndexRow{Path: p, Href: baseFileHref(r.URL.Path, q, p), Selected: idx.Selected == p,
+			ReadID: readID("base", p, d.Base)}
 		extra[p] = row
 		idx.Rows = append(idx.Rows, row)
 		return row
