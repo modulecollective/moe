@@ -321,13 +321,14 @@ docs. **Recents** lists runs and intents, newest first, and ends in a **Show
 more** link when there are more. Settings sit on the page they govern: the
 agent default and the docket-rides switch on `/serve`, the ship route on each
 project hub. Pages update while visible over one change-signal stream at
-`/events`, re-reading their own content when the board or chat moves. A
-visible page also refreshes when its stream recovers from a connection error.
-A region you are typing or selecting in waits until you leave it. A copy
-button sits beside a run page's `project/slug` heading and on every rendered
-code block except diagrams. With JavaScript disabled, reload to refresh and
-submit ordinary forms as page requests. Sending chat messages, the copy buttons
-and dragging Board docket entries to reorder them require JavaScript.
+`/events`, re-reading their own content when the board or chat moves. A visible
+page also refreshes when its stream recovers from a connection error. A region
+you are typing or selecting in waits until you leave it. A copy button sits
+beside a run page's `project/slug` heading, after each run slug in the Board's
+Docket, Backlog and Closed lists, and on every rendered code block except
+diagrams. With JavaScript disabled, reload to refresh and submit ordinary forms
+as page requests. Sending chat messages, the copy buttons and dragging Board
+docket entries to reorder them require JavaScript.
 
 Ordinary capture and control forms commit to the journal. See [MoE
 Conversation](workflows.md#moe-conversation) for what you can ask MoE to do.

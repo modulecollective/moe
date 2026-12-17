@@ -900,15 +900,27 @@ nominations with their stage and reason, and paths with saved base feedback.
 path and press Enter to jump to it. Opening a file gives it a bookmarkable URL.
 A saved base comment adds its path to the list.
 
-Use this to review a package before making changes. In Design's first gate,
-add a `review_files` array of entries such as
+Each row in **Files** has a **Read** box, your own checklist for keeping your
+place. Only checking or unchecking it changes the mark: opening, commenting,
+sending and refreshing never do. The mark approves nothing and reaches no
+agent, gate or journal. It lives in this browser's site data for the server, so
+another browser starts empty and clearing site data loses it. A mark belongs to
+one version of its row: a changed file, or a new merge base for a file listed
+only by nomination or comment, starts unchecked, and returning to the same
+version restores it.
+
+Use this to review a package before making changes. In Design's first gate, add
+a `review_files` array of entries such as
 `{"path":"internal/example.go","reason":"Defines the behavior under review."}`.
-End Design and park the run. Follow **Review N files** on the Design canvas
-to Build's Diff, even before the Build card exists. Save feedback on file
-headers or lines, then click **Send to agent**. Start `moe sdlc build` for
-the run to receive it. Build's `code.md` and Review's canvas can also
-nominate files. On a review-only run with zero commits, declare
-`"ship":"none"` in Build's `test.md` to close through the ordinary ship gate.
+End Design and park the run. As soon as Design nominates a file, the run page
+shows a **Build** card, **Diff · Review N files**, before Build has a canvas,
+with or without Advance; **Review N files** on the Design canvas goes to the
+same Diff. Opening it changes no run state. Save feedback on file headers or
+lines, then click **Send to agent**, which releases every saved comment on the
+run to its next receiving turn. Start `moe sdlc build` for the run to receive
+it. Build's `code.md` and Review's canvas can also nominate files. On a
+review-only run with zero commits, declare `"ship":"none"` in Build's `test.md`
+to close through the ordinary ship gate.
 
 The Diff uses the canvas comment rail. Hover a row and press `c` or the
 comment button, select text inside a line, or select a range. Hover a file
