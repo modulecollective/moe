@@ -1080,7 +1080,11 @@ type diffCardVM struct {
 	// Note stands in for the counts when there is no diff to count.
 	Note                  string
 	Files, Added, Removed int
-	Comments              commentCounts
+	// Review counts the distinct paths earlier gates nominate, on an
+	// early card only (earlyDiffLink): it leads the line, apart from any
+	// patch totals.
+	Review   int
+	Comments commentCounts
 }
 
 // diffCard is stage's Diff tab for its card, or nil. The build stage's is

@@ -174,8 +174,13 @@ type canvasLink struct {
 	// run's code; nil elsewhere.
 	Diff *diffCardVM
 	// Current marks the ladder-last canvas that exists: the stage the run
-	// is at or just left.
+	// is at or just left. An early card takes it only once its stage is
+	// next (markNextEarly).
 	Current bool
+	// early marks the card of the stage that writes the run's code, shown
+	// before it has a canvas for the files earlier gates nominate
+	// (earlyDiffLink). It carries no canvas links, time or transcripts.
+	early bool
 }
 
 type transcriptLink struct {
@@ -556,6 +561,7 @@ func (s *server) buildRunVM(projectID, slug string) (runVM, error) {
 	}
 	s.attachDiff(&vm, projectID, slug)
 	row, hasRow := s.fillRunRow(&vm, projectID, slug)
+	markNextEarly(vm.CanvasLinks, vm.NextStage)
 	vm.Provenance = s.gatherProvenance(projectID, slug)
 	vm.RunStatus = s.runStatusVM(projectID, slug)
 	vm.Slots = s.runSlots(projectID, slug, vm.NextStage, md, vm.RunStatus)
@@ -699,6 +705,13 @@ func (s *server) fillRunRow(vm *runVM, projectID, slug string) (dash.Row, bool) 
 // stage is open to an edit (briefEditURL) its card links to the empty
 // canvas page, where Edit brief is. Absence only — a canvas that failed to
 // read keeps the ordinary card — and never a stage past the first.
+//
+// The stage that writes the run's code gets an early card the same way
+// (earlyDiffLink): absent, on an in-progress run whose earlier gates
+// nominate files to review, while its Diff has a comparison to read.
+//
+// Current marks the ladder-last ordinary card; markNextEarly moves it to
+// an early card once the run row says that stage is next.
 func (s *server) canvasLinks(md *run.Metadata, now time.Time) []canvasLink {
 	if s.opts.CanvasCheckout == nil || s.opts.RunStages == nil {
 		return nil
@@ -715,6 +728,10 @@ func (s *server) canvasLinks(md *run.Metadata, now time.Time) []canvasLink {
 		comments = stageComments(f)
 	}
 	firstAbsent := false
+	diffStage := s.diffStage(projectID, slug)
+	// nominated is every path the gates read so far nominate for review,
+	// from the canvases the Diff's Files list reads them from.
+	nominated := map[string]bool{}
 	for i, stage := range ladder {
 		checkout, err := s.opts.CanvasCheckout(projectID, slug, stage)
 		if err != nil {
@@ -726,6 +743,11 @@ func (s *server) canvasLinks(md *run.Metadata, now time.Time) []canvasLink {
 		files, err := run.ReadCanvasFiles(checkout, projectID, slug, stage)
 		if errors.Is(err, fs.ErrNotExist) || (err == nil && len(files) == 0) {
 			firstAbsent = firstAbsent || i == 0
+			if stage == diffStage {
+				if link, ok := s.earlyDiffLink(md, stage, len(nominated), comments[stage]); ok {
+					out = append(out, link)
+				}
+			}
 			continue
 		}
 		if err != nil {
@@ -744,7 +766,13 @@ func (s *server) canvasLinks(md *run.Metadata, now time.Time) []canvasLink {
 			}
 			gate := ""
 			if s.opts.CanvasGate != nil {
-				gate = s.opts.CanvasGate(stage, f.Name, string(f.Body)).Status
+				g := s.opts.CanvasGate(stage, f.Name, string(f.Body))
+				gate = g.Status
+				if nominates(md.Workflow, stage, f.Name) {
+					for _, n := range g.ReviewFiles {
+						nominated[n.Path] = true
+					}
+				}
 			}
 			fileURL := link.URL
 			if f.Name != "" {
@@ -769,10 +797,44 @@ func (s *server) canvasLinks(md *run.Metadata, now time.Time) []canvasLink {
 			Lede: "No brief yet.", Comments: comments[ladder[0]],
 		})
 	}
-	if len(out) > 0 {
-		out[len(out)-1].Current = true
+	for i := len(out) - 1; i >= 0; i-- {
+		if !out[i].early {
+			out[i].Current = true
+			break
+		}
 	}
 	return out
+}
+
+// earlyDiffLink is the card of the stage that writes the run's code
+// before that stage has a canvas: offered on an in-progress run once
+// earlier gates nominate review paths and the stage's Diff has a
+// comparison — the source tree's, or the one MoE kept — to read them
+// against. Both its links open that Diff. A comments-only Diff (no
+// source tree) or none at all offers no card.
+func (s *server) earlyDiffLink(md *run.Metadata, stage string, review int, comments commentCounts) (canvasLink, bool) {
+	if review == 0 || md.Status != run.StatusInProgress {
+		return canvasLink{}, false
+	}
+	card := s.diffCard(md.Project, md.ID, stage)
+	if card == nil || card.Note != "" {
+		return canvasLink{}, false
+	}
+	card.Review = review
+	return canvasLink{Stage: stage, URL: card.URL, Diff: card, Comments: comments, early: true}, true
+}
+
+// markNextEarly moves Current to an early card when the run row names its
+// stage next: until then the stage before it keeps the highlight.
+func markNextEarly(links []canvasLink, next string) {
+	for i := range links {
+		if links[i].early && links[i].Stage == next {
+			for j := range links {
+				links[j].Current = j == i
+			}
+			return
+		}
+	}
 }
 
 // briefEditURL is the Edit brief link for stage on md's run: the edit
@@ -795,10 +857,16 @@ func (s *server) briefEditURL(md *run.Metadata, stage string) string {
 // counting code comments with that stage's, and the shipping stage's once
 // the run is merged. A run with no such card yet shows no diff on its run
 // page.
+//
+// An early card arrives with its Diff already read (earlyDiffLink); its
+// code comments are counted here, once, like any other.
 func (s *server) attachDiff(vm *runVM, projectID, slug string) {
 	for i := range vm.CanvasLinks {
 		l := &vm.CanvasLinks[i]
-		card := s.diffCard(projectID, slug, l.Stage)
+		card := l.Diff
+		if card == nil {
+			card = s.diffCard(projectID, slug, l.Stage)
+		}
 		if card == nil {
 			continue
 		}

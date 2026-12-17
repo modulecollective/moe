@@ -26,13 +26,42 @@ type CanvasGate struct {
 
 type diffNomination struct{ Stage, Path, Reason string }
 
+// nominationSources are the canvas files whose gates nominate files for
+// the Diff's Files list, in its order: an sdlc run's design canvas,
+// build's code.md and review's canvas.
+var nominationSources = []struct{ stage, file string }{{"design", ""}, {"build", "code.md"}, {"review", ""}}
+
+// nominates reports whether a workflow's stage canvas file is one of the
+// nominationSources.
+func nominates(workflow, stage, file string) bool {
+	if workflow != "sdlc" {
+		return false
+	}
+	for _, source := range nominationSources {
+		if source.stage == stage && source.file == file {
+			return true
+		}
+	}
+	return false
+}
+
+// reviewPathCount is the number of distinct literal paths a gate
+// nominates: the count a Review link names.
+func reviewPathCount(files []rundiff.ReviewFile) int {
+	paths := map[string]bool{}
+	for _, n := range files {
+		paths[n.Path] = true
+	}
+	return len(paths)
+}
+
 func (s *server) diffNominations(md *run.Metadata) []diffNomination {
 	if s.opts.CanvasCheckout == nil || s.opts.CanvasGate == nil || md.Workflow != "sdlc" {
 		return nil
 	}
 	var out []diffNomination
 	seen := map[diffNomination]bool{}
-	for _, source := range []struct{ stage, file string }{{"design", ""}, {"build", "code.md"}, {"review", ""}} {
+	for _, source := range nominationSources {
 		checkout, err := s.opts.CanvasCheckout(md.Project, md.ID, source.stage)
 		if err != nil {
 			continue

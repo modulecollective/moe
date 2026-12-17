@@ -108,11 +108,7 @@ func (s *server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 			gate := s.opts.CanvasGate(stage, file, raw)
 			vm.Gate = gate.Status
 			if vm.ReviewURL = s.diffURL(projectID, slug); vm.ReviewURL != "" {
-				paths := map[string]bool{}
-				for _, n := range gate.ReviewFiles {
-					paths[n.Path] = true
-				}
-				vm.ReviewCount = len(paths)
+				vm.ReviewCount = reviewPathCount(gate.ReviewFiles)
 			}
 		}
 	}
