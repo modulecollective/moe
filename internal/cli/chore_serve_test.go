@@ -131,7 +131,8 @@ func TestServeChoreCreateEditDelete(t *testing.T) {
 
 // Open now: a cooling-down, not-due chore opens through the real
 // pipeline, with MoE-Chore and no MoE-Consent on the open commit, and
-// no agent starts. A second open is a 409 with HEAD unchanged.
+// no agent starts. A second open is a 409 with HEAD unchanged, and a
+// missing chore a 404; both bodies carry the CLI's `chore open:` line.
 func TestServeChoreOpenNow(t *testing.T) {
 	root, h, claudeRan := choreServer(t, "7d")
 	if choreDue(t, root, "readme-refresh") {
@@ -151,11 +152,11 @@ func TestServeChoreOpenNow(t *testing.T) {
 	}
 	before := headSHA(t, root)
 	rr = do(t, h, "POST", "/chore/moe/readme-refresh/open", url.Values{})
-	if rr.Code != http.StatusConflict || headSHA(t, root) != before {
-		t.Fatalf("second open: %d", rr.Code)
+	if want := "chore open: moe/readme-refresh already has open run moe/" + openRun + "\n"; rr.Code != http.StatusConflict || rr.Body.String() != want || headSHA(t, root) != before {
+		t.Fatalf("second open: %d %q, want %q", rr.Code, rr.Body.String(), want)
 	}
-	if rr := do(t, h, "POST", "/chore/moe/ghost/open", url.Values{}); rr.Code != http.StatusNotFound {
-		t.Fatalf("missing chore open: %d", rr.Code)
+	if rr := do(t, h, "POST", "/chore/moe/ghost/open", url.Values{}); rr.Code != http.StatusNotFound || rr.Body.String() != "chore open: moe/ghost not found\n" {
+		t.Fatalf("missing chore open: %d %q", rr.Code, rr.Body.String())
 	}
 	if _, err := os.Stat(claudeRan); !os.IsNotExist(err) {
 		t.Fatal("open now started an agent")

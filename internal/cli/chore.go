@@ -238,30 +238,32 @@ func openDueChore(root, projectID, choreName string, force bool, stdout, stderr 
 	return md, 0
 }
 
-// choreNotFoundError is returned by openChoreInProcess when no chore
-// matches project/name. serve maps it to 404.
+// choreNotFoundError is returned by the chore open and skip guards when
+// no chore matches project/name. serve maps it to 404. The text names
+// the chore only; each operation wraps it with its own verb.
 type choreNotFoundError struct {
 	Project string
 	Name    string
 }
 
 func (e *choreNotFoundError) Error() string {
-	return fmt.Sprintf("chore open: %s/%s not found", e.Project, e.Name)
+	return fmt.Sprintf("%s/%s not found", e.Project, e.Name)
 }
 
 func (e *choreNotFoundError) Unwrap() error { return chore.ErrNotFound }
 
 // choreNotOpenableError is returned when the chore exists but its state
-// forbids opening (an open run already exists, it's cooling down, or
-// it's simply not due). serve maps it to 409. Reason is the human tail
-// appended after the chore key.
+// forbids the operation (an open run already exists, it's cooling down,
+// or it's simply not due). serve maps it to 409. Reason is the human
+// tail appended after the chore key; each operation wraps the error
+// with its own verb.
 type choreNotOpenableError struct {
 	Key    string
 	Reason string
 }
 
 func (e *choreNotOpenableError) Error() string {
-	return fmt.Sprintf("chore open: %s %s", e.Key, e.Reason)
+	return fmt.Sprintf("%s %s", e.Key, e.Reason)
 }
 
 func (e *choreNotOpenableError) Unwrap() error { return chore.ErrNotOpenable }
@@ -283,7 +285,7 @@ const (
 // openChoreInProcess is the single chore-open pipeline shared by the CLI
 // verb and the docket ride: gather → guard →
 // workflow lookup → run.New with the Chore trailer. Guard failures
-// come back as typed errors (*choreNotFoundError /
+// come back wrapping typed errors (*choreNotFoundError /
 // *choreNotOpenableError) so callers can branch on HTTP status or print
 // to stderr; everything else is a plain error. Returns the opened run.
 func openChoreInProcess(root, projectID, choreName string, mode choreOpenMode) (*run.Metadata, error) {
@@ -334,22 +336,22 @@ func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, boun
 		}
 	}
 	if state == nil {
-		return nil, refusal.Mark(&choreNotFoundError{Project: projectID, Name: choreName})
+		return nil, refusal.Mark(fmt.Errorf("chore open: %w", &choreNotFoundError{Project: projectID, Name: choreName}))
 	}
 	if state.OwnershipProblem != "" {
 		return nil, fmt.Errorf("chore %s: %s", state.Definition.Key(), state.OwnershipProblem)
 	}
 	if state.OpenRun != "" {
-		return nil, refusal.Mark(&choreNotOpenableError{
+		return nil, refusal.Mark(fmt.Errorf("chore open: %w", &choreNotOpenableError{
 			Key:    state.Definition.Key(),
 			Reason: fmt.Sprintf("already has open run %s/%s", projectID, state.OpenRun),
-		})
+		}))
 	}
 	if mode != choreOpenForced && state.CooldownBlocking {
 		// Every consumer of this Reason is operator-read (`chore open`
 		// stderr, review's not-opened line, serve's 409 body), so the
 		// stamp matches `chore check`: local, zone-marked.
-		return nil, refusal.Mark(&choreNotOpenableError{Key: state.Definition.Key(), Reason: "is cooling down until " + state.NextEligible.Local().Format("2006-01-02 15:04 MST")})
+		return nil, refusal.Mark(fmt.Errorf("chore open: %w", &choreNotOpenableError{Key: state.Definition.Key(), Reason: "is cooling down until " + state.NextEligible.Local().Format("2006-01-02 15:04 MST")}))
 	}
 	if mode == choreOpenNormal && !state.Due {
 		reason := "is not due"
@@ -359,7 +361,7 @@ func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, boun
 		if state.Definition.OnceIfMissing != "" {
 			reason = "has a one-time condition checked at review (--now overrides)"
 		}
-		return nil, refusal.Mark(&choreNotOpenableError{Key: state.Definition.Key(), Reason: reason})
+		return nil, refusal.Mark(fmt.Errorf("chore open: %w", &choreNotOpenableError{Key: state.Definition.Key(), Reason: reason}))
 	}
 	bound.Consent = walkConsent()
 	return newChoreRun(root, state.Definition, bound, false)
@@ -439,24 +441,27 @@ func runChoreSkip(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if err := skipChore(root, projectID, choreName, nil, false); err != nil {
-		moePrintf(stderr, "chore skip: %v\n", err)
+		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
 	moePrintf(stdout, "skipped chore %s/%s\n", projectID, choreName)
 	return 0
 }
 
+// skipChore records a skip marker for one chore. Every error it returns
+// carries the `chore skip:` prefix, so the CLI and the registered
+// chore_skip operation report the same text.
 func skipChore(root, projectID, choreName string, origin *actionorigin.Origin, recovering bool) error {
 	key := projectID + "/" + choreName
 	bound, err := origin.Bind(struct{ Operation, Chore string }{"chore-skip", key})
 	if err != nil {
-		return err
+		return fmt.Errorf("chore skip: %w", err)
 	}
 	bound.ChoreSkipped = key
 	if origin != nil {
 		bound.ConversationTarget = "chore/" + key
 	}
-	return repolock.With(root, repolock.Options{Purpose: "chore-skip", Run: key}, func() error {
+	err = repolock.With(root, repolock.Options{Purpose: "chore-skip", Run: key}, func() error {
 		_, found, err := actionorigin.Find(root, bound)
 		if found || err != nil {
 			return err
@@ -482,6 +487,10 @@ func skipChore(root, projectID, choreName string, origin *actionorigin.Origin, r
 		}
 		return refusal.Mark(&choreNotFoundError{Project: projectID, Name: choreName})
 	})
+	if err != nil {
+		return fmt.Errorf("chore skip: %w", err)
+	}
+	return nil
 }
 
 func gatherChoreStates(root, projectFilter string) ([]chore.State, error) {
