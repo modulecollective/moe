@@ -775,8 +775,8 @@ in one step, offered only when the run would land in the Backlog. An entry's
 carries a **Docket** button, turning to **Undocket** once it is on, which works
 without JavaScript and wherever dragging does not. `moe docket edit` does the
 rest. The [MoE conversation](#moe-conversation) can list, add and remove entries
-and add a Backlog group; editing the whole file, migrating and riding stay with
-you and the clock.
+and add a Backlog group; editing the whole file and riding stay with you and
+the clock.
 
 ### The walk
 
