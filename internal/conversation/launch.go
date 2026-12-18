@@ -515,31 +515,8 @@ func (s *Store) AppendLaunch(id string, event LaunchEvent) (Launch, error) {
 		if err != nil {
 			return err
 		}
-		// Exact observations may be retried after a lost checkpoint ACK.
-		observations := result.Events
-		if event.Kind == LaunchUnknown || event.Kind == LaunchObserved {
-			observations = nil
-			for i := len(result.Events) - 1; i >= 0; i-- {
-				if result.Events[i].Kind != LaunchHostReceipt {
-					observations = result.Events[i : i+1]
-					break
-				}
-			}
-		} else if event.Kind == LaunchWaiting || event.Kind == LaunchAdmitted {
-			observations = nil
-			for i := len(result.Events) - 1; i >= 0; i-- {
-				if kind := result.Events[i].Kind; kind == LaunchWaiting || kind == LaunchAdmitted {
-					observations = result.Events[i : i+1]
-					break
-				}
-			}
-		}
-		for _, prior := range observations {
-			check := event
-			check.Sequence, check.At = prior.Sequence, prior.At
-			if sameJSON(check, prior) {
-				return nil
-			}
+		if result.Records(event) {
+			return nil
 		}
 		event.Sequence, event.At = uint64(len(result.Events)+1), event.At.UTC()
 		result.Events = append(result.Events, event)
@@ -553,6 +530,42 @@ func (s *Store) AppendLaunch(id string, event LaunchEvent) (Launch, error) {
 		return commitFiles(s.Root, launchSubject(result, event.Kind), []fileUpdate{{launchPath(id), append(body, '\n')}})
 	})
 	return result, err
+}
+
+// Records reports whether appending event would only repeat evidence l
+// already holds, so an exact retry after a lost checkpoint ACK is a no-op.
+// Receipts and exits match any prior event; an owner or unknown observation
+// matches only the latest event other than a host receipt, and an admission
+// or quota wait only the latest of those, so a return to an earlier
+// observation after a transition is new evidence. Sequence and time are
+// ignored; every other field must match.
+func (l Launch) Records(event LaunchEvent) bool {
+	observations := l.Events
+	if event.Kind == LaunchUnknown || event.Kind == LaunchObserved {
+		observations = nil
+		for i := len(l.Events) - 1; i >= 0; i-- {
+			if l.Events[i].Kind != LaunchHostReceipt {
+				observations = l.Events[i : i+1]
+				break
+			}
+		}
+	} else if event.Kind == LaunchWaiting || event.Kind == LaunchAdmitted {
+		observations = nil
+		for i := len(l.Events) - 1; i >= 0; i-- {
+			if kind := l.Events[i].Kind; kind == LaunchWaiting || kind == LaunchAdmitted {
+				observations = l.Events[i : i+1]
+				break
+			}
+		}
+	}
+	for _, prior := range observations {
+		check := event
+		check.Sequence, check.At = prior.Sequence, prior.At
+		if sameJSON(check, prior) {
+			return true
+		}
+	}
+	return false
 }
 
 func launchSubject(l Launch, kind string) string {

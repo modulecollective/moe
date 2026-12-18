@@ -47,13 +47,14 @@ func (s *server) startPreparedConversation(ctx context.Context) error {
 	if c == nil {
 		return nil
 	}
-	jobs := conversationJobs{server: s, active: map[string]bool{}, preSpawnFailures: map[string]string{}}
+	jobs := newConversationJobs(s)
 	if err := jobs.tick(ctx); err != nil {
 		return err
 	}
 	if err := c.ReconcileBeforeStart(ctx); err != nil {
 		return err
 	}
+	jobs.reconciled()
 	if err := c.Start(ctx); err != nil {
 		return err
 	}
@@ -62,7 +63,7 @@ func (s *server) startPreparedConversation(ctx context.Context) error {
 	s.conversationMu.Lock()
 	s.conversationJobsCancel, s.conversationJobsDone = cancel, done
 	s.conversationMu.Unlock()
-	go s.runConversationJobs(jobsCtx, done)
+	go s.runConversationJobs(jobsCtx, jobs, done)
 	return nil
 }
 

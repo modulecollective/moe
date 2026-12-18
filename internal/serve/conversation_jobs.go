@@ -79,7 +79,15 @@ func recordedConversationRex(root string) (bool, error) {
 }
 
 func (s *server) writeLaunch(id string, event conversation.LaunchEvent) error {
+	_, err := s.appendLaunch(id, event)
+	return err
+}
+
+// appendLaunch returns the launch as committed after the write, or as read
+// when an observation arrived after settlement.
+func (s *server) appendLaunch(id string, event conversation.LaunchEvent) (conversation.Launch, error) {
 	event.At = time.Now().UTC()
+	var result conversation.Launch
 	err := s.journalWrite(func() error {
 		store := &conversation.Store{Root: s.opts.Root}
 		if event.Kind == conversation.LaunchUnknown || event.Kind == conversation.LaunchObserved {
@@ -88,10 +96,12 @@ func (s *server) writeLaunch(id string, event conversation.LaunchEvent) error {
 				return err
 			}
 			if l.Settled() {
+				result = l
 				return nil
 			}
 		}
-		_, err := store.AppendLaunch(id, event)
+		var err error
+		result, err = store.AppendLaunch(id, event)
 		return err
 	})
 	if err != nil {
@@ -99,7 +109,7 @@ func (s *server) writeLaunch(id string, event conversation.LaunchEvent) error {
 			c.Inhibit(err)
 		}
 	}
-	return err
+	return result, err
 }
 
 func (s *server) conversationHostReceipt(c *child) error {
@@ -168,18 +178,59 @@ func (cs *children) persistObservedExit(ctx context.Context, c *child, exitErr e
 	}
 }
 
+const (
+	// conversationJobsPoll separates passes, measured from each completion.
+	conversationJobsPoll = time.Second
+	// conversationProbeCap bounds the backoff of an unchanged dispatched
+	// job's host and owner checks.
+	conversationProbeCap = 30 * time.Second
+	// conversationSafetyRefresh bounds how long pending actions go without a
+	// refresh when no launch evidence changes.
+	conversationSafetyRefresh = time.Minute
+)
+
+// conversationJobs is the server's one serial launch monitor. Discovery reads
+// only committed changes; host and owner checks run on per-launch deadlines.
+// Neither deadlines nor the view settle anything: only Launch.Settled retires
+// an entry, and every write still goes through the locked append.
 type conversationJobs struct {
-	server           *server
-	cursor           int
-	active           map[string]bool
+	server *server
+	now    func() time.Time
+
+	view conversation.LaunchView
+	// seen is the blob each indexed launch had when last handled.
+	seen     map[string]string
+	schedule map[string]*launchSchedule
+	// preSpawnFailures are known failures still owed to the journal.
 	preSpawnFailures map[string]string
+
+	refreshOwed bool
+	refreshedAt time.Time
 }
 
-func (s *server) runConversationJobs(ctx context.Context, done chan struct{}) {
+type launchSchedule struct {
+	due      time.Time
+	interval time.Duration
+	owed     bool // a write failed; check on the next pass
+}
+
+func newConversationJobs(s *server) *conversationJobs {
+	return &conversationJobs{
+		server: s, now: time.Now, view: conversation.LaunchView{Root: s.opts.Root},
+		seen: map[string]string{}, schedule: map[string]*launchSchedule{},
+		preSpawnFailures: map[string]string{}, refreshOwed: true,
+	}
+}
+
+// reconciled records a refresh the coordinator performed itself.
+func (j *conversationJobs) reconciled() {
+	j.refreshOwed, j.refreshedAt = false, j.now()
+}
+
+// The next delay starts after each pass completes, errors included, so a slow
+// pass never queues catch-up passes behind it.
+func (s *server) runConversationJobs(ctx context.Context, jobs *conversationJobs, done chan struct{}) {
 	defer close(done)
-	jobs := conversationJobs{server: s, active: map[string]bool{}, preSpawnFailures: map[string]string{}}
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
 	for {
 		if ctx.Err() != nil {
 			return
@@ -190,163 +241,233 @@ func (s *server) runConversationJobs(ctx context.Context, done chan struct{}) {
 				c.Inhibit(err)
 			}
 		}
+		timer := time.NewTimer(conversationJobsPoll)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		}
 	}
 }
 
+// tick is one pass. New and changed launch records, launches not yet
+// dispatched and owed writes run first; then dispatched launches whose check
+// is due, in index order.
 func (j *conversationJobs) tick(ctx context.Context) error {
-	s := j.server
-	store := &conversation.Store{Root: s.opts.Root}
-	state, err := store.Snapshot()
+	poll, err := j.view.Poll()
 	if err != nil {
 		return err
 	}
-	if j.cursor > len(state.Launches) {
-		return errors.New("conversation: launch index shrank during service lifetime")
+	now := j.now()
+	type work struct {
+		record conversation.LaunchRecord
+		sched  *launchSchedule
 	}
-	for _, id := range state.Launches[j.cursor:] {
-		j.active[id] = true
+	var fresh, due []work
+	for _, r := range poll.Records {
+		id := r.Launch.ID
+		changed := j.seen[id] != r.Blob
+		if changed {
+			j.refreshOwed = true
+		}
+		if r.Launch.Settled() {
+			j.seen[id] = r.Blob
+			delete(j.schedule, id)
+			delete(j.preSpawnFailures, id)
+			continue
+		}
+		sched := j.schedule[id]
+		if sched == nil {
+			sched = &launchSchedule{}
+			j.schedule[id] = sched
+		}
+		_, dispatched := launchEvidence(r.Launch, conversation.LaunchDispatching)
+		switch {
+		case changed || sched.owed || !dispatched || j.preSpawnFailures[id] != "":
+			fresh = append(fresh, work{r, sched})
+		case !now.Before(sched.due):
+			due = append(due, work{r, sched})
+		}
 	}
-	j.cursor = len(state.Launches)
-	for id := range j.active {
+	for _, w := range append(fresh, due...) {
 		if ctx.Err() != nil {
 			return nil
 		}
-		l, err := store.ReadLaunch(id)
+		wrote, err := j.check(ctx, w.record.Launch, w.sched)
 		if err != nil {
 			return err
 		}
-		if l.Settled() {
-			delete(j.active, id)
+		j.seen[w.record.Launch.ID] = w.record.Blob
+		done := j.now()
+		if wrote || w.sched.owed {
+			// New evidence, or a write still owed: look again on the next pass.
+			j.refreshOwed = j.refreshOwed || wrote
+			w.sched.interval, w.sched.due = 0, done
 			continue
 		}
-		if detail := j.preSpawnFailures[id]; detail != "" {
-			if _, dispatched := launchEvidence(l, conversation.LaunchDispatching); dispatched {
-				if err := s.writeLaunch(id, conversation.LaunchEvent{Kind: conversation.LaunchSpawnFailed, Detail: detail}); err != nil {
-					return err
-				}
-				delete(j.preSpawnFailures, id)
-				continue
-			}
-			delete(j.preSpawnFailures, id)
-		}
-		dispatch, dispatched := launchEvidence(l, conversation.LaunchDispatching)
-		if !dispatched {
-			c := s.conversationService()
-			if c == nil || c.Status().State == "reconciliation required" || c.Status().State == "unavailable" {
-				continue
-			}
-			if err := s.reconcileHost(); err != nil {
-				if err := s.writeLaunch(id, conversation.LaunchEvent{Kind: conversation.LaunchUnknown, Detail: "job host is unavailable before dispatch"}); err != nil {
-					return err
-				}
-				continue
-			}
-			host := "local-pty"
-			s.children.spawnMu.Lock()
-			if _, ok := s.children.host.(*rexHost); ok {
-				host = "rex"
-			}
-			s.children.spawnMu.Unlock()
-			if err := s.writeLaunch(id, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: host}); err != nil {
-				j.preSpawnFailures[id] = "dispatch receipt failed before the host was called"
-				return err
-			}
-			child, err := s.children.spawn(conversationChildPrefix+id, s.opts.MoeBin, []string{"conversation-launch", id}, s.opts.Root, s.opts.Logger)
-			if err != nil {
-				kind, detail := conversation.LaunchUnknown, "Rex launch response is unresolved; this launch will not be repeated"
-				if host == "local-pty" || errors.Is(err, errChildNotSpawned) {
-					kind, detail = conversation.LaunchSpawnFailed, err.Error()
-					j.preSpawnFailures[id] = detail
-				}
-				if err := s.writeLaunch(id, conversation.LaunchEvent{Kind: kind, Detail: detail}); err != nil {
-					return err
-				}
-				if kind == conversation.LaunchSpawnFailed {
-					delete(j.preSpawnFailures, id)
-				}
-			} else {
-				s.conversationHostReceipt(child)
-			}
-			continue
-		}
-		label := conversationChildPrefix + id
-		var child *child
-		var known bool
-		if dispatch.Host == "rex" {
-			s.children.spawnMu.Lock()
-			h, ok := s.children.host.(*rexHost)
-			var hostErr error
-			if !ok {
-				hostErr = errors.New("recorded Rex host unavailable")
-			} else if hostErr = h.reconcile(); hostErr == nil {
-				// Reconciliation can already have adopted the block.
-				child, known = s.children.get(label)
-				if !known {
-					var block string
-					block, hostErr = h.findLabel(label)
-					if hostErr == nil && block != "" {
-						child = h.register(label, block, true, s.opts.Logger)
-						known = true
-					}
-				}
-			}
-			if hostErr == nil && known {
-				code, exited, err := h.lastExit(child.job)
-				hostErr = err
-				if err == nil && exited {
-					// The watcher performs eventual host acknowledgment; this read can
-					// durably settle a dropped wait without interpreting terminal text.
-					hostErr = s.conversationHostReceipt(child)
-					if hostErr == nil {
-						hostErr = s.writeLaunch(id, conversation.LaunchEvent{Kind: conversation.LaunchExited, ExitCode: &code, Detail: "job host observed process exit"})
-					}
-					s.children.spawnMu.Unlock()
-					if hostErr != nil {
-						return hostErr
-					}
-					continue
-				}
-			}
-			s.children.spawnMu.Unlock()
-			if hostErr != nil || !known {
-				if err := s.writeLaunch(id, conversation.LaunchEvent{Kind: conversation.LaunchUnknown, Detail: "recorded Rex job cannot be observed; no replacement dispatched"}); err != nil {
-					return err
-				}
-				continue
-			}
-		} else {
-			child, known = s.children.get(label)
-		}
-		if known {
-			s.conversationHostReceipt(child)
-			if exited, _ := child.snapshot(); exited {
-				continue
-			}
-		}
-		claim, claimed := launchEvidence(l, conversation.LaunchClaimed)
-		p, r, _ := strings.Cut(l.Target, "/")
-		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
-		owner, ownerErr := runsock.ReadStatus(probe, runsock.RuntimeDir(), runsock.Identity{Root: s.opts.Root, Project: p, Run: r})
-		cancel()
-		if ownerErr == nil && claimed && owner.Generation == claim.Owner && owner.Origin.ConversationLaunch == l.ID && owner.Origin.Host == dispatch.Host {
-			if err := s.writeLaunch(id, conversation.LaunchEvent{Kind: conversation.LaunchObserved, Owner: claim.Owner, Detail: "matching live run owner"}); err != nil {
-				return err
-			}
-		} else if claimed || !known {
-			if err := s.writeLaunch(id, conversation.LaunchEvent{Kind: conversation.LaunchUnknown, Detail: "matching run owner unavailable; host exit not observed"}); err != nil {
-				return err
-			}
-		}
+		w.sched.interval = min(max(2*w.sched.interval, conversationJobsPoll), conversationProbeCap)
+		w.sched.due = done.Add(w.sched.interval)
 	}
-	if c := s.conversationService(); c != nil {
-		if err := c.RefreshActions(ctx); err != nil && !errors.Is(err, conversation.ErrUnavailable) {
+	if !j.refreshOwed && now.Sub(j.refreshedAt) < conversationSafetyRefresh {
+		return nil
+	}
+	c := j.server.conversationService()
+	if c == nil {
+		return nil
+	}
+	if err := c.RefreshActions(ctx); err != nil {
+		j.refreshOwed = true
+		if errors.Is(err, conversation.ErrUnavailable) {
+			return nil
+		}
+		return err
+	}
+	j.reconciled()
+	return nil
+}
+
+// check observes one unsettled launch from its committed evidence l. It
+// reports whether it changed the journal; proposals the evidence already
+// records are skipped before the journal write gate.
+func (j *conversationJobs) check(ctx context.Context, l conversation.Launch, sched *launchSchedule) (bool, error) {
+	s := j.server
+	id := l.ID
+	wrote := false
+	sched.owed = false
+	record := func(event conversation.LaunchEvent) error {
+		if l.Records(event) {
+			return nil
+		}
+		next, err := s.appendLaunch(id, event)
+		if err != nil {
 			return err
 		}
+		if len(next.Events) != len(l.Events) {
+			wrote = true
+		}
+		l = next
+		return nil
 	}
-	return nil
+	// A failed receipt is retried on the next pass; the host keeps the job.
+	receipt := func(c *child) {
+		if err := record(conversation.LaunchEvent{Kind: conversation.LaunchHostReceipt, Host: c.host, Job: c.job}); err != nil {
+			s.logf("conversation: host receipt: %v", err)
+			sched.owed = true
+		}
+	}
+	if detail := j.preSpawnFailures[id]; detail != "" {
+		if _, dispatched := launchEvidence(l, conversation.LaunchDispatching); dispatched {
+			if err := record(conversation.LaunchEvent{Kind: conversation.LaunchSpawnFailed, Detail: detail}); err != nil {
+				return wrote, err
+			}
+			delete(j.preSpawnFailures, id)
+			return wrote, nil
+		}
+		delete(j.preSpawnFailures, id)
+	}
+	dispatch, dispatched := launchEvidence(l, conversation.LaunchDispatching)
+	if !dispatched {
+		c := s.conversationService()
+		if c == nil || c.Status().State == "reconciliation required" || c.Status().State == "unavailable" {
+			return wrote, nil
+		}
+		// The view may trail the journal; dispatch needs fresh eligibility.
+		current, err := (&conversation.Store{Root: s.opts.Root}).ReadLaunch(id)
+		if err != nil {
+			return wrote, err
+		}
+		if len(current.Events) != len(l.Events) {
+			return true, nil
+		}
+		if err := s.reconcileHost(); err != nil {
+			return wrote, record(conversation.LaunchEvent{Kind: conversation.LaunchUnknown, Detail: "job host is unavailable before dispatch"})
+		}
+		host := "local-pty"
+		s.children.spawnMu.Lock()
+		if _, ok := s.children.host.(*rexHost); ok {
+			host = "rex"
+		}
+		s.children.spawnMu.Unlock()
+		if err := record(conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: host}); err != nil {
+			j.preSpawnFailures[id] = "dispatch receipt failed before the host was called"
+			return wrote, err
+		}
+		child, err := s.children.spawn(conversationChildPrefix+id, s.opts.MoeBin, []string{"conversation-launch", id}, s.opts.Root, s.opts.Logger)
+		if err != nil {
+			kind, detail := conversation.LaunchUnknown, "Rex launch response is unresolved; this launch will not be repeated"
+			if host == "local-pty" || errors.Is(err, errChildNotSpawned) {
+				kind, detail = conversation.LaunchSpawnFailed, err.Error()
+				j.preSpawnFailures[id] = detail
+			}
+			if err := record(conversation.LaunchEvent{Kind: kind, Detail: detail}); err != nil {
+				return wrote, err
+			}
+			if kind == conversation.LaunchSpawnFailed {
+				delete(j.preSpawnFailures, id)
+			}
+		} else {
+			receipt(child)
+		}
+		return wrote, nil
+	}
+	label := conversationChildPrefix + id
+	var child *child
+	var known bool
+	if dispatch.Host == "rex" {
+		s.children.spawnMu.Lock()
+		h, ok := s.children.host.(*rexHost)
+		var hostErr error
+		if !ok {
+			hostErr = errors.New("recorded Rex host unavailable")
+		} else if hostErr = h.reconcile(); hostErr == nil {
+			// Reconciliation can already have adopted the block.
+			child, known = s.children.get(label)
+			if !known {
+				var block string
+				block, hostErr = h.findLabel(label)
+				if hostErr == nil && block != "" {
+					child = h.register(label, block, true, s.opts.Logger)
+					known = true
+				}
+			}
+		}
+		if hostErr == nil && known {
+			code, exited, err := h.lastExit(child.job)
+			hostErr = err
+			if err == nil && exited {
+				// The watcher performs eventual host acknowledgment; this read can
+				// durably settle a dropped wait without interpreting terminal text.
+				hostErr = record(conversation.LaunchEvent{Kind: conversation.LaunchHostReceipt, Host: child.host, Job: child.job})
+				if hostErr == nil {
+					hostErr = record(conversation.LaunchEvent{Kind: conversation.LaunchExited, ExitCode: &code, Detail: "job host observed process exit"})
+				}
+				s.children.spawnMu.Unlock()
+				return wrote, hostErr
+			}
+		}
+		s.children.spawnMu.Unlock()
+		if hostErr != nil || !known {
+			return wrote, record(conversation.LaunchEvent{Kind: conversation.LaunchUnknown, Detail: "recorded Rex job cannot be observed; no replacement dispatched"})
+		}
+	} else {
+		child, known = s.children.get(label)
+	}
+	if known {
+		receipt(child)
+		if exited, _ := child.snapshot(); exited {
+			return wrote, nil
+		}
+	}
+	claim, claimed := launchEvidence(l, conversation.LaunchClaimed)
+	p, r, _ := strings.Cut(l.Target, "/")
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	owner, ownerErr := runsock.ReadStatus(probe, runsock.RuntimeDir(), runsock.Identity{Root: s.opts.Root, Project: p, Run: r})
+	cancel()
+	if ownerErr == nil && claimed && owner.Generation == claim.Owner && owner.Origin.ConversationLaunch == l.ID && owner.Origin.Host == dispatch.Host {
+		return wrote, record(conversation.LaunchEvent{Kind: conversation.LaunchObserved, Owner: claim.Owner, Detail: "matching live run owner"})
+	} else if claimed || !known {
+		return wrote, record(conversation.LaunchEvent{Kind: conversation.LaunchUnknown, Detail: "matching run owner unavailable; host exit not observed"})
+	}
+	return wrote, nil
 }

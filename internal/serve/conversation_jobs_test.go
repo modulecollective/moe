@@ -85,7 +85,15 @@ func conversationJobServer(t *testing.T, store *conversation.Store, bin string) 
 		t.Fatal(err)
 	}
 	t.Cleanup(s.stopConversation)
-	return s, &conversationJobs{server: s, active: map[string]bool{}, preSpawnFailures: map[string]string{}}
+	return s, newConversationJobs(s)
+}
+
+// dueTick runs a pass after every probe and refresh deadline has passed, for
+// tests that expect each pass to recheck every unsettled job.
+func dueTick(jobs *conversationJobs) error {
+	previous := jobs.now
+	jobs.now = func() time.Time { return previous().Add(conversationSafetyRefresh) }
+	return jobs.tick(context.Background())
 }
 
 func jobEvent(t *testing.T, store *conversation.Store, l conversation.Launch, e conversation.LaunchEvent) conversation.Launch {
@@ -125,7 +133,7 @@ func TestConversationLocalHandoffRecordsActualExitWithoutClaimingAdmission(t *te
 	}
 	notified := make(chan string, 2)
 	s.children.notify = func(id string, _ error) { notified <- id }
-	if err := jobs.tick(context.Background()); err != nil {
+	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
 	if active == nil || terminal == nil {
@@ -165,7 +173,7 @@ func TestConversationLocalHandoffRecordsActualExitWithoutClaimingAdmission(t *te
 		t.Fatalf("wrong command: %q", got)
 	}
 	for range 3 {
-		if err := jobs.tick(context.Background()); err != nil {
+		if err := dueTick(jobs); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -177,7 +185,7 @@ func TestConversationLocalHandoffRecordsActualExitWithoutClaimingAdmission(t *te
 func TestConversationLocalKnownSpawnFailureDoesNotBecomeUnknownOrRetry(t *testing.T) {
 	store, l := conversationJobFixture(t)
 	_, jobs := conversationJobServer(t, store, filepath.Join(t.TempDir(), "missing-moe"))
-	if err := jobs.tick(context.Background()); err != nil {
+	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
 	got := jobResult(t, store, l.ID, "launch failed")
@@ -186,7 +194,7 @@ func TestConversationLocalKnownSpawnFailureDoesNotBecomeUnknownOrRetry(t *testin
 	}
 	head := gittest.HeadSHA(t, store.Root)
 	for range 2 {
-		if err := jobs.tick(context.Background()); err != nil {
+		if err := dueTick(jobs); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -214,7 +222,7 @@ func TestConversationRexUnknownAdoptsSameLabelWithoutDispatchingAgain(t *testing
 		callbacks++
 		exited(id, at, err, tail)
 	}
-	if err := jobs.tick(context.Background()); err != nil {
+	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
 	jobResult(t, store, l.ID, "launch status unknown")
@@ -234,7 +242,7 @@ func TestConversationRexUnknownAdoptsSameLabelWithoutDispatchingAgain(t *testing
 	generation := owner.Snapshot().Generation
 	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchClaimed, Owner: generation})
 	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchAdmitted, Owner: generation, Stage: "design"})
-	if err := jobs.tick(context.Background()); err != nil {
+	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
 	if registrations != 1 {
@@ -250,7 +258,7 @@ func TestConversationRexUnknownAdoptsSameLabelWithoutDispatchingAgain(t *testing
 	}
 	// A different current owner cannot be mistaken for this launch.
 	owner.Update(func(status *runsock.Status) { status.Origin.ConversationLaunch = "different-launch" })
-	if err := jobs.tick(context.Background()); err != nil {
+	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
 	jobResult(t, store, l.ID, "launch status unknown")
@@ -426,14 +434,14 @@ func TestConversationRexLostLaunchAcknowledgmentIsAdoptedUnderSameID(t *testing.
 	h.session = "session:S"
 	installTestRex(s.children, h)
 	t.Cleanup(func() { fake.release("wait"); h.cancel(); waitRexWorkers(t, h) })
-	if err := jobs.tick(context.Background()); err != nil {
+	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
 	jobResult(t, store, l.ID, "launch status unknown")
 	if fake.count("run ") != 1 || fake.blockLabel("block:original") != conversationChildPrefix+l.ID || argv() != "" {
 		t.Fatalf("lost RPC did not preserve exactly one job: %q", fake.calls())
 	}
-	if err := jobs.tick(context.Background()); err != nil {
+	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
 	if fake.count("run ") != 1 {
@@ -442,7 +450,7 @@ func TestConversationRexLostLaunchAcknowledgmentIsAdoptedUnderSameID(t *testing.
 	if err := os.WriteFile(filepath.Join(fake.dir, "observations-restored"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := jobs.tick(context.Background()); err != nil {
+	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
 	child, ok := s.children.get(conversationChildPrefix + l.ID)
@@ -505,7 +513,7 @@ esac
 	h.session = "session:S"
 	installTestRex(s.children, h)
 	t.Cleanup(func() { h.cancel(); waitRexWorkers(t, h) })
-	if err := jobs.tick(context.Background()); err != nil {
+	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
 	label := conversationChildPrefix + l.ID
@@ -529,7 +537,7 @@ esac
 	newHost.session = h.sessionID()
 	installTestRex(restarted.server.children, newHost)
 	t.Cleanup(func() { newHost.cancel(); waitRexWorkers(t, newHost) })
-	if err := restarted.tick(context.Background()); err != nil {
+	if err := dueTick(restarted); err != nil {
 		t.Fatal(err)
 	}
 	got = jobResult(t, store, l.ID, "launch status unknown")
@@ -553,7 +561,7 @@ func TestConversationRexSessionMissingBeforeDispatchUsesReplacement(t *testing.T
 	h.session = "session:S"
 	installTestRex(s.children, h)
 	t.Cleanup(func() { h.cancel(); waitRexWorkers(t, h) })
-	if err := jobs.tick(context.Background()); err != nil {
+	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
 	child, ok := s.children.get(conversationChildPrefix + l.ID)
@@ -580,7 +588,7 @@ func TestConversationRecordedRexLaunchPreventsLocalFallbackWithoutSessionFile(t 
 	if testRex(s.children) == nil {
 		t.Fatal("missing session file erased recorded Rex host ownership")
 	}
-	if err := jobs.tick(context.Background()); err != nil {
+	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
 	jobResult(t, store, l.ID, "launch status unknown")
@@ -678,7 +686,7 @@ esac
 		<-dispatched
 		return beforeExit(c, err)
 	}
-	tickErr := jobs.tick(context.Background())
+	tickErr := dueTick(jobs)
 	close(dispatched)
 	if tickErr != nil {
 		t.Fatal(tickErr)
@@ -690,7 +698,7 @@ esac
 	s.stopConversation()
 
 	_, restarted := conversationJobServer(t, store, bin)
-	if err := restarted.tick(context.Background()); err != nil {
+	if err := dueTick(restarted); err != nil {
 		t.Fatal(err)
 	}
 	got := jobResult(t, store, launch.ID, "failed")
@@ -727,7 +735,7 @@ func TestConversationRexRetiresSuccessfulUniqueJobs(t *testing.T) {
 		fake.reply("run", fmt.Sprintf(`{"block_ids":[%q]}`, block), 0)
 		fake.reply("wait", fmt.Sprintf(`{"exit_code":%d}`, code), code)
 		fake.reply("block-call", fmt.Sprintf(`{"last_exit":{"exit_code":%d}}`, code), 0)
-		if err := jobs.tick(context.Background()); err != nil {
+		if err := dueTick(jobs); err != nil {
 			t.Fatal(err)
 		}
 		waitRexWorkers(t, h)
@@ -778,7 +786,7 @@ func TestConversationRexPreflightFailureSettlesWithoutDispatch(t *testing.T) {
 			case "session bootstrap":
 				fake.reply("new", "", 1)
 			}
-			if err := jobs.tick(context.Background()); err != nil {
+			if err := dueTick(jobs); err != nil {
 				t.Fatal(err)
 			}
 			got := jobResult(t, store, launch.ID, "launch failed")
@@ -791,14 +799,14 @@ func TestConversationRexPreflightFailureSettlesWithoutDispatch(t *testing.T) {
 			fake.reply("new", `{"session_id":"session:S","initial_windows":[{"block_ids":["block:boot"]}]}`, 0)
 			fake.reply("run", `{"block_ids":["block:retry"]}`, 0)
 			fake.reply("wait", `{"exit_code":7}`, 7)
-			if err := jobs.tick(context.Background()); err != nil {
+			if err := dueTick(jobs); err != nil {
 				t.Fatal(err)
 			}
 			if fake.count("run ") != 0 {
 				t.Fatal("reconciliation retried a spent launch")
 			}
 			retry := prepareConversationJob(t, store, "fresh-request")
-			if err := jobs.tick(context.Background()); err != nil {
+			if err := dueTick(jobs); err != nil {
 				t.Fatal(err)
 			}
 			waitRexWorkers(t, h)
@@ -834,7 +842,7 @@ func TestConversationRexRetriesAcknowledgedCleanup(t *testing.T) {
 
 			fake.reply("run", `{"block_ids":["block:failed"]}`, 0)
 			fake.reply("wait", `{"exit_code":7}`, 7)
-			if err := jobs.tick(context.Background()); err != nil {
+			if err := dueTick(jobs); err != nil {
 				t.Fatal(err)
 			}
 			waitRexWorkers(t, h)
@@ -844,7 +852,7 @@ func TestConversationRexRetriesAcknowledgedCleanup(t *testing.T) {
 			fake.reply("run", `{"block_ids":["block:successful"]}`, 0)
 			fake.reply("wait", `{"exit_code":0}`, 0)
 			fake.reply("block-close@block:successful", "", 1)
-			if err := jobs.tick(context.Background()); err != nil {
+			if err := dueTick(jobs); err != nil {
 				t.Fatal(err)
 			}
 			waitFor(t, "first close failure of the acknowledged successful block", func() bool {
@@ -878,7 +886,7 @@ func TestConversationRexRetriesAcknowledgedCleanup(t *testing.T) {
 				t.Fatal(err)
 			}
 			for range 2 {
-				if err := jobs.tick(context.Background()); err != nil {
+				if err := dueTick(jobs); err != nil {
 					t.Fatal(err)
 				}
 			}
