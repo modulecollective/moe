@@ -729,3 +729,22 @@ test('a post landing in a folded list scrolls to and, unless a drag, focuses the
   b = at('#blr-moe/u');
   assert.ok('data-bl-move' in doc.activeElement.attrs, 'an open list lands as before');
 });
+
+test('a fold held open by an editor waits for a picker opened meanwhile, so no hidden choice holds the section', () => {
+  const b = board();
+  const webMenu = b.q('#blh-web-m');
+  webMenu.open = true;
+  b.fire('click', webMenu.querySelector('[data-bl-edit]'), {});
+  b.fire('click', tog(b, 'blh-release'), {});
+  assert.ok(open(b, 'blh-release'), 'the editor keeps Release in view');
+  b.fire('click', row(b, 'moe/r1').querySelector('[data-bl-move]'), {});
+  const pick = b.q('#bl-pick');
+  choose(pick.querySelector('select'), 2);
+  b.fire('click', b.q('#blh-web > .bl-edit [data-bl-cancel]'), {});
+  assert.ok(open(b, 'blh-release'), 'the open picker still keeps Release in view');
+  assert.equal(pick.hidden, false);
+  b.fire('click', pick.querySelector('[data-bl-cancel]'), {});
+  assert.ok(folded(b, 'blh-release'), 'Cancel on the picker lets the fold apply');
+  assert.equal(idle(b), false);
+  assert.deepEqual(submitted, []);
+});

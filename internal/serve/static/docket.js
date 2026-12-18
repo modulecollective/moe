@@ -120,9 +120,11 @@
 
   const typed = f => f.type !== 'hidden' && f.type !== 'submit' && f.type !== 'button' && f.value !== f.defaultValue;
   // holdsWork is whether body holds a form the operator is still in (an
-  // open heading editor, an open menu with typed text), which a fold
-  // leaves in view until it is saved or cancelled.
-  const holdsWork = body => Array.from(body.querySelectorAll('.bl-edit')).some(f => !f.hidden)
+  // open heading editor or run picker, an open menu with typed text),
+  // which a fold leaves in view until it is saved or cancelled. A toggle
+  // click dismisses the picker first, so it holds only a fold another
+  // form was already holding.
+  const holdsWork = body => Array.from(body.querySelectorAll('.bl-edit, #bl-pick')).some(f => !f.hidden)
     || Array.from(body.querySelectorAll('details')).some(d => d.open && Array.from(d.querySelectorAll('input')).some(typed));
 
   // paintFolds shows each list's toggle and hides each folded body.
