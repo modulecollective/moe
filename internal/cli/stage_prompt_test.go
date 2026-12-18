@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -241,26 +242,80 @@ func TestIntentsReferenceSectionSummary(t *testing.T) {
 	}
 }
 
-// TestBuildSystemPromptIntentsFullOnlyForPulseAndIntent: the workflow
-// picks the form — sdlc stages get the summary, the intent workflow the
-// whole body.
-func TestBuildSystemPromptIntentsFullOnlyForIntent(t *testing.T) {
+// TestBuildSystemPromptIntentsFullForReviewAndIntent: the prompt picks
+// the form. Review keeps the intent a run serves and its status, and
+// intent chat edits the canvas, so both get every open intent's whole
+// body and nonblank status; design, build and push synthesis get the
+// opening paragraph and the canvas path with its line count. Closed
+// intents and other projects' intents reach none of them.
+func TestBuildSystemPromptIntentsFullForReviewAndIntent(t *testing.T) {
 	root := newTestBureaucracy(t)
-	seedIntentRun(t, root, "tele", "aim", run.StatusInProgress, "# Aim\n\nOpening.\n\n## Later\n\nLATER-SENTINEL\n")
-	for _, tc := range []struct {
-		workflow, doc string
-		full          bool
-	}{{"sdlc", "design", false}, {"sdlc", "build", false}, {"intent", "intent", true}} {
-		md := &run.Metadata{ID: "x", Project: "tele", Workflow: tc.workflow}
-		got, _, err := buildSystemPrompt(root, md, tc.doc, "", false, "claude")
-		if err != nil {
+	aimBody := "# AIM-TITLE\n\nAIM-OPENING.\n\n## Later\n\nAIM-LATER\n"
+	seedIntentRun(t, root, "tele", "aim", run.StatusInProgress, aimBody)
+	seedIntentRun(t, root, "tele", "spare", run.StatusInProgress, "# SPARE-TITLE\n\nSPARE-OPENING.\n\n## Later\n\nSPARE-LATER\n")
+	seedIntentRun(t, root, "tele", "shut", run.StatusClosed, "# SHUT-TITLE\n\nSHUT-OPENING.\n")
+	seedIntentRun(t, root, "else", "away", run.StatusInProgress, "# AWAY-TITLE\n\nAWAY-OPENING.\n")
+	for slug, text := range map[string]string{"aim": "AIM-STATUS\n", "spare": "  \n"} {
+		if err := os.WriteFile(filepath.Join(root, run.StatusPath("tele", slug)), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(got, "Opening.") {
-			t.Errorf("%s/%s: opening paragraph missing", tc.workflow, tc.doc)
+	}
+	aimPath := filepath.Join(root, run.ContentPath("tele", "aim", "intent"))
+	sparePath := filepath.Join(root, run.ContentPath("tele", "spare", "intent"))
+	aimCanvas := "Canvas: " + aimPath + " (" + strconv.Itoa(strings.Count(aimBody, "\n")) + " lines)"
+
+	for _, tc := range []struct {
+		workflow, id, doc string
+		full              bool
+	}{
+		{"sdlc", "fix-it", "design", false},
+		{"sdlc", "fix-it", "build", false},
+		{"sdlc", "fix-it", "review", true},
+		{"sdlc", "fix-it", "push", false},
+		{"intent", "spare", "intent", true},
+	} {
+		name := tc.workflow + "/" + tc.doc
+		// An unlinked run: review's full form does not hang on `serves`.
+		md := &run.Metadata{ID: tc.id, Project: "tele", Workflow: tc.workflow}
+		got, _, err := buildSystemPrompt(root, md, tc.doc, "", false, "claude")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
-		if strings.Contains(got, "LATER-SENTINEL") != tc.full {
-			t.Errorf("%s/%s: later section present=%v, want %v", tc.workflow, tc.doc, !tc.full, tc.full)
+		start := strings.Index(got, "## Project intents\n")
+		if start < 0 {
+			t.Fatalf("%s: no Project intents section in:\n%s", name, got)
+		}
+		section := got[start:]
+		if end := strings.Index(section[1:], "\n## "); end >= 0 {
+			section = section[:end+1]
+		}
+		for _, want := range []string{"### `aim` — AIM-TITLE", "AIM-OPENING.", "### `spare` — SPARE-TITLE", "SPARE-OPENING."} {
+			if !strings.Contains(section, want) {
+				t.Errorf("%s: intents section missing %q in:\n%s", name, want, section)
+			}
+		}
+		for _, banned := range []string{"SHUT-", "AWAY-"} {
+			if strings.Contains(got, banned) {
+				t.Errorf("%s: prompt carries %q from a closed or foreign intent", name, banned)
+			}
+		}
+		for _, marker := range []string{"AIM-LATER", "SPARE-LATER", "AIM-STATUS"} {
+			if strings.Contains(section, marker) != tc.full {
+				t.Errorf("%s: %s present=%v, want %v", name, marker, !tc.full, tc.full)
+			}
+		}
+		// Only aim's status is nonblank, so the full form has one Status heading.
+		wantStatus := 0
+		if tc.full {
+			wantStatus = 1
+		}
+		if n := strings.Count(section, "#### Status"); n != wantStatus {
+			t.Errorf("%s: %d Status headings, want %d", name, n, wantStatus)
+		}
+		for _, want := range []string{aimCanvas, "Canvas: " + sparePath + " ("} {
+			if strings.Contains(section, want) == tc.full {
+				t.Errorf("%s: %q present=%v, want %v", name, want, tc.full, !tc.full)
+			}
 		}
 	}
 }

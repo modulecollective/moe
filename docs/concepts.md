@@ -123,8 +123,8 @@ markdown:
   chain prompt will offer next.
 - Project digital-twin documents point the agent at recorded intent, each by
   absolute path and line count.
-- Open project intents supply standing direction and goals: each one's title,
-  opening paragraph and canvas path. The intent workflow gets the full bodies.
+- Open project intents supply standing direction and goals; see
+  [Intents](workflows.md#intents) for which parts each stage receives.
 - The project's knowledge index, when one exists, is named by path and size.
 - Operator input — prose pushed at the run, a question and your answer, or
   [comments on a canvas](workflows.md#comments-on-a-canvas) once sent — is

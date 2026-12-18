@@ -506,11 +506,19 @@ Where intents reach the robots:
 
 - **Stage prompts.** Every agent-facing stage on a project with open intents
   gets them between the digital twin and the lore catalog, each under a `slug —
-  title` heading, framed as where the project is going: the canvas's opening
-  paragraph and its path. They aim the discretionary calls (what to propose,
-  what to prioritise); they don't fence what's allowed. Write the opening
-  paragraph as the summary, because it is all most stages see. The intent
-  workflow gets the whole body and the status.
+  title` heading, framed as where the project is going. They aim the
+  discretionary calls (what to propose, what to prioritise); they don't fence
+  what's allowed. The rest of each entry depends on the prompt:
+
+  | Prompt | Opening paragraph | Rest of the body | `status.md` | Canvas path |
+  | --- | --- | --- | --- | --- |
+  | SDLC design, build, push synthesis | Yes | No | No | Yes, with line count |
+  | SDLC review | Yes | Yes | Yes | No |
+  | `moe intent edit --chat` | Yes | Yes | Yes | No |
+
+  Review reads the whole body and status because it decides which intent a run
+  serves and whether that intent's standing changed. Write the opening
+  paragraph as the summary: it is all design, build and push see.
 - **Review.** A review turn knows what its run landed, so it keeps intents
   current. Its gate's `serves` key names the open intent the run serves,
   `{"status":"ready","serves":"moe/level-up"}`, which writes `intent` on the
