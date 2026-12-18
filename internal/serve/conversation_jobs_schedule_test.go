@@ -442,6 +442,13 @@ func TestConversationJobsNoticeProgressWhileQuiet(t *testing.T) {
 			t.Fatalf("quiet job %d settled without a host exit", i)
 		}
 	}
+	// A target whose launch is still unresolved refuses another one.
+	first := q.launches[0]
+	again, origin := first.Action, first.Origin
+	again.ID, origin.Action = "again", "again"
+	if _, err := q.store.PrepareLaunch(again, &origin, first.Target, first.Scope, conversation.LaunchExecution{Kind: conversation.LaunchRun}, time.Now()); !errors.Is(err, conversation.ErrUnresolved) {
+		t.Fatalf("unresolved target accepted another launch: %v", err)
+	}
 }
 
 func TestConversationJobsSafetyRefreshResolvesNonLaunchAction(t *testing.T) {
