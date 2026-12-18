@@ -9,7 +9,9 @@ branch is already on the remote. MoE opens any new PR after this turn.
 
 `gh pr create --body-file` takes the contents of `## PR body` as the PR
 description, with the Markdown preserved after trimming surrounding
-whitespace. The next line beginning with `## ` ends the section.
+whitespace. The next line beginning with `## ` ends the section. A new
+PR is not opened, and the push exits 1, while that section still holds
+only the seeded `(agent fills: …)` line.
 
 ## The canvas
 

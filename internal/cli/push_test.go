@@ -1198,6 +1198,81 @@ func TestWritePRBodyFile(t *testing.T) {
 	}
 }
 
+// TestWritePRBodyFileSeededTemplate: the body a new PR would publish
+// is refused only when the whole trimmed `## PR body` section is the
+// skeleton's seed. Other nonempty Markdown — a parenthetical summary,
+// prose quoting the seed on its own line — passes through as the exact
+// trimmed bytes, with later sections left out.
+func TestWritePRBodyFileSeededTemplate(t *testing.T) {
+	seed := extractMarkdownSection(pushCanvasSkeleton, "PR body")
+	if seed == "" || !strings.HasPrefix(seed, "(agent fills:") {
+		t.Fatalf("skeleton seed = %q", seed)
+	}
+	quoted := "Refuse the seeded body.\n\nThe template line was:\n\n" + seed + "\n\nIt no longer reaches GitHub."
+	for _, tc := range []struct {
+		name, canvas, want, err string
+	}{
+		{name: "real skeleton", canvas: pushCanvasSkeleton, err: "still holds the seeded template"},
+		{name: "seed with surrounding whitespace",
+			canvas: "# Push\n\n## PR body\n\n\n   " + seed + "  \t\n\n\n## Ship readiness\n\nGreen.\n",
+			err:    "still holds the seeded template"},
+		{name: "blank section", canvas: "# Push\n\n## PR body\n\n   \n\n## Ship readiness\n\nGreen.\n", err: "has no `## PR body` section"},
+		{name: "parenthetical description",
+			canvas: "# Push\n\n## PR body\n\n(Refuses the seeded push body before gh pr create.)\n\n## Ship readiness\n\nGreen.\n",
+			want:   "(Refuses the seeded push body before gh pr create.)"},
+		{name: "multiline description quoting the seed",
+			canvas: "# Push\n\n## PR body\n\n" + quoted + "\n\n## Ship readiness\n\n" + seed + "\n\n## Conflicts surfaced\n\nNone.\n",
+			want:   quoted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("TMPDIR", t.TempDir())
+			md := &run.Metadata{Project: "tele", ID: "fix-it", Workflow: "sdlc"}
+			canvasPath := filepath.Join(root, run.ContentPath(md.Project, md.ID, "push"))
+			if err := os.MkdirAll(filepath.Dir(canvasPath), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(canvasPath, []byte(tc.canvas), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			path, cleanup, err := writePRBodyFile(root, md)
+			if tc.err != "" {
+				if err == nil {
+					cleanup()
+					t.Fatalf("expected %q, got body file %s", tc.err, path)
+				}
+				for _, want := range []string{tc.err, canvasPath} {
+					if !strings.Contains(err.Error(), want) {
+						t.Fatalf("error %q missing %q", err, want)
+					}
+				}
+				if tc.err == "still holds the seeded template" {
+					for _, want := range []string{"already published", "no PR was opened", "`moe sdlc push --pr tele/fix-it`"} {
+						if !strings.Contains(err.Error(), want) {
+							t.Fatalf("error %q missing %q", err, want)
+						}
+					}
+				}
+				if left, _ := filepath.Glob(filepath.Join(os.TempDir(), "moe-pr-body-*")); len(left) != 0 {
+					t.Fatalf("refusal left tempfiles: %v", left)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("writePRBodyFile: %v", err)
+			}
+			defer cleanup()
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.want {
+				t.Fatalf("body file = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestWritePRBodyFileMissingCanvas: synthesis was supposed to write
 // the push canvas just above; if it's missing the helper surfaces a
 // clear error instead of silently degrading to an empty PR body.

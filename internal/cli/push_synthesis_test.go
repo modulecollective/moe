@@ -912,3 +912,99 @@ func TestPushSynthesisAddInputChild(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestPushSynthesisRefusesSeededPRBody: a synthesis turn that exits 0
+// with `## PR body` still on the seeded skeleton text — silently, or
+// after editing only a later section — must not open a PR with the
+// template as its description. The published branch, the committed
+// canvas and the in-progress status stay for a retry with no cleanup.
+func TestPushSynthesisRefusesSeededPRBody(t *testing.T) {
+	seed := extractMarkdownSection(pushCanvasSkeleton, "PR body")
+	for _, tc := range []struct {
+		name, before string
+		canvas       func(string) bool
+	}{
+		{"silent", "exit 0", func(got string) bool { return got == pushCanvasSkeleton }},
+		{"later section only", `printf '\nReady: review found nothing.\n' >> "$canvas"
+exit 0`, func(got string) bool {
+			return got != pushCanvasSkeleton && strings.HasSuffix(got, "\nReady: review found nothing.\n")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPinnedPushFixture(t)
+			main := f.originHead()
+			f.agent("", tc.before)
+			canvasPath := filepath.Join(f.root, run.ContentPath(f.projectID, f.runID, "push"))
+			f.pushPR(1, canvasPath, "## PR body", "still holds the seeded template",
+				"already published", "no PR was opened", "moe sdlc push --pr "+f.projectID+"/"+f.runID)
+			committed := gittest.Output(t, f.root, "show", "HEAD:"+run.ContentPath(f.projectID, f.runID, "push"))
+			// The file bytes stand for the commit: the status check below
+			// proves the canvas has no uncommitted change.
+			if !strings.Contains(committed, seed) || !tc.canvas(readSynthesisTestFile(t, canvasPath)) {
+				t.Fatalf("committed canvas = %q", committed)
+			}
+			if got := gittest.Output(t, f.root, "status", "--porcelain", "--", run.ContentPath(f.projectID, f.runID, "push")); got != "" {
+				t.Fatalf("push canvas not committed: %q", got)
+			}
+			if got := readSynthesisTestFile(t, f.gh); got != "pr list\n" {
+				t.Fatalf("seeded body reached GitHub: %q", got)
+			}
+			assertSynthesisTestAbsent(t, f.body)
+			f.assertState(f.tipSHA, "", run.StatusInProgress)
+			if f.originHead() != main {
+				t.Fatal("refused PR route moved the default branch")
+			}
+			assertSynthesisTestAbsent(t, f.pin)
+			assertSynthesisTestAbsent(t, prRecordPendingPath(f.root, f.reloadRun()))
+			idx, err := run.BuildJournalIndex(f.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if key := f.projectID + "/" + f.runID; idx.PRURL[key] != "" || idx.PRHead[key] != "" {
+				t.Fatalf("refusal recorded a PR: %q at %q", idx.PRURL[key], idx.PRHead[key])
+			}
+
+			// Retry on the same run with a real body and no manual cleanup.
+			f.agent("")
+			f.pushPR(0, "opened PR: "+synthesisPR)
+			if got := readSynthesisTestFile(t, f.gh); got != "pr list\npr list\npr create\n" {
+				t.Fatalf("retry GitHub calls = %q", got)
+			}
+			if got, want := readSynthesisTestFile(t, f.body), "Read published source at "+f.tipSHA+"."; got != want {
+				t.Fatalf("retry body = %q, want %q", got, want)
+			}
+			f.assertState(f.tipSHA, f.tipSHA, run.StatusPushed)
+			assertSynthesisTestAbsent(t, f.pin)
+		})
+	}
+}
+
+// TestPushSynthesisExistingPRIgnoresSeededBody: the refusal guards only
+// the body a new PR would publish. A re-push to an open PR whose
+// refreshed canvas carries the seeded `## PR body` still refreshes the
+// canvas and records the new head, and the PR keeps its description.
+func TestPushSynthesisExistingPRIgnoresSeededBody(t *testing.T) {
+	f := newPinnedPushFixture(t)
+	f.agent("")
+	f.pushPR(0, "opened PR: "+synthesisPR)
+	priorBody := readSynthesisTestFile(t, f.body)
+	t.Setenv("MOE_TEST_SYNTHESIS_EXISTING", "1")
+	reviewed := gittest.WriteAndCommit(t, f.clonePath, "reviewed.txt", "reviewed update\n", "later reviewed update")
+	f.agent("", `cat > "$canvas" <<'SKELETON'
+`+pushCanvasSkeleton+`
+Refreshed for the re-push.
+SKELETON
+exit 0`)
+	f.pushPR(0, "existing PR: "+synthesisPR)
+	if got := readSynthesisTestFile(t, f.gh); got != "pr list\npr create\npr list\n" {
+		t.Fatalf("existing PR should only be looked up: %q", got)
+	}
+	if got := readSynthesisTestFile(t, f.body); got != priorBody {
+		t.Fatalf("existing PR body changed: %q", got)
+	}
+	f.assertState(reviewed, reviewed, run.StatusPushed)
+	got := gittest.Output(t, f.root, "show", "HEAD:"+run.ContentPath(f.projectID, f.runID, "push"))
+	if !strings.Contains(got, "Refreshed for the re-push.") || extractMarkdownSection(got, "PR body") != extractMarkdownSection(pushCanvasSkeleton, "PR body") {
+		t.Fatalf("existing PR canvas not refreshed with the seed: %q", got)
+	}
+}

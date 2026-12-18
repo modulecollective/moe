@@ -1146,13 +1146,16 @@ or restore the checkout, and names the branch and commits involved.
 
 On the PR route, MoE publishes the reviewed branch before it runs the push
 canvas turn. Synthesis refreshes the canvas on each push. A new PR takes its
-description from the canvas, and an existing PR keeps its description. The
+description from the canvas's `## PR body`, and an existing PR keeps its
+description. When that section is blank or still holds only the seeded template
+line, push exits 1 without opening or recording a PR; the branch stays
+published and `moe sdlc push --pr <project>/<run>` reruns synthesis. The
 workspace must stay on the run branch at the published commit with a clean
-tracked index and working tree. Synthesis allows untracked scratch files in
-the workspace and its submodules. If the tracked-state check fails, MoE
-keeps the canvas and the local work and refuses to open or record the PR.
-The reviewed commit is already on the remote branch. When the synthesis
-agent exits with a failure status, `moe sdlc push` returns that status.
+tracked index and working tree. Synthesis allows untracked scratch files in the
+workspace and its submodules. If the tracked-state check fails, MoE keeps the
+canvas and the local work and refuses to open or record the PR. The reviewed
+commit is already on the remote branch. When the synthesis agent exits with a
+failure status, `moe sdlc push` returns that status.
 
 The refusal names the workspace, run branch and full published commit. Until
 the checkout matches again, every stage that would open that workspace refuses

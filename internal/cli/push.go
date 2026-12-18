@@ -1364,10 +1364,15 @@ func writeMechanicalPushNote(root string, md *run.Metadata) (string, error) {
 // writePRBodyFile reads the push canvas, slices out the `## PR body`
 // section, and writes the trimmed content to a tempfile. Returns the
 // tempfile path and a cleanup func the caller defers. Errors if the
-// push canvas is missing, unreadable, or has no `## PR body` section
-// — synthesis ran immediately before this call, so any of those is a
-// real failure the operator needs to see, not a soft fallback to
-// stale source.
+// push canvas is missing, unreadable, has no `## PR body` section, or
+// that section is still the seeded skeleton text — synthesis ran
+// immediately before this call, so any of those is a real failure the
+// operator needs to see, not a soft fallback to stale source.
+//
+// The seed check compares the whole trimmed section with the
+// skeleton's, sliced by the same extractor: prose that quotes the seed
+// passes, and only the bytes about to become a new PR's description
+// are judged. An existing PR never reaches here.
 func writePRBodyFile(root string, md *run.Metadata) (string, func(), error) {
 	canvasPath := filepath.Join(root, run.ContentPath(md.Project, md.ID, "push"))
 	canvas, err := os.ReadFile(canvasPath)
@@ -1377,6 +1382,11 @@ func writePRBodyFile(root string, md *run.Metadata) (string, func(), error) {
 	body := extractMarkdownSection(string(canvas), "PR body")
 	if body == "" {
 		return "", nil, fmt.Errorf("push: push canvas %s has no `## PR body` section (synthesis produced nothing usable)", canvasPath)
+	}
+	if body == extractMarkdownSection(pushCanvasSkeleton, "PR body") {
+		return "", nil, fmt.Errorf("push: push canvas %s: `## PR body` still holds the seeded template (synthesis did not write it)\n"+
+			"       the branch is already published and no PR was opened — re-run "+
+			"`moe %s push --pr %s/%s` to rerun synthesis", canvasPath, md.Workflow, md.Project, md.ID)
 	}
 	f, err := os.CreateTemp("", "moe-pr-body-*.md")
 	if err != nil {
