@@ -26,7 +26,9 @@ controls, exit codes, and consequences of choosing to bypass it.
   to another registered project under the same slug. See
   [Backlog](workflows.md#backlog) for what it refuses.
 - `moe run state [--project <id>]` reads paged board JSON across every project,
-  or one. Use `--offset` and `--limit` to page through the rows.
+  or one. Use `--offset` and `--limit` to page through the rows. A visible run
+  in a named [Backlog group](workflows.md#groups) carries that name in
+  `items[].row.Group`; every other row omits the field.
 - `moe run context --project <id> [--area bureaucracy|source] [--path <p>]`
   reads a file or directory relative to the project's bureaucracy directory,
   the default, or with `--area source` its source root. `--offset` and
@@ -380,21 +382,23 @@ same Rex server running, picks it up rather than starting another, and Ctrl-C in
 its block is how to stop it. After reporting an exit, serve adds a `done:`
 prefix to the block's label; `done` acknowledges reporting, including a failed
 notification attempt. Successful blocks and quota deferrals close; failed
-screens stay readable until the next ride. A job a signal killed has no exit
-status: Rex reports its reason instead, and serve reports a failure naming it,
-for a ride or a handoff. Restart skips done blocks; the next ride cleans up
-those its own server instance made before launching. A crash between reporting
-and renaming can still duplicate a report, and failure cooldown remains
-process-local. With no recorded Rex identity and no reachable Rex server, rides
-run on serve's own terminals and stop with it. A recorded or unreadable identity
-holds new rides through discovery failures, even if the CLI is missing. Serve
-retries discovery and adoption on each heartbeat tick, including idle ticks,
-preserving known identity until replacement is recorded. Only the server's own
-guarded listing proving the session absent permits replacement. Session
-establishment and reconciliation must succeed before rides. An incompatible Rex
-discovery reply, including a server without the instance ID the guarded script
-checks, instead requires fixing the host and restarting serve. The startup log
-and `/serve` name which host is in use.
+screens stay readable until the next ride. A job Rex confirms ended without an
+exit code, as one a signal killed does, fails its ride or handoff, and serve
+names Rex's reason when Rex gives one. A handoff left `launch status unknown` by
+a replaced server is not such a failure; settle it as [Rex Server
+Replacement](#rex-server-replacement) says. Restart skips done blocks; the next
+ride cleans up those its own server instance made before launching. A crash
+between reporting and renaming can still duplicate a report, and failure
+cooldown remains process-local. With no recorded Rex identity and no reachable
+Rex server, rides run on serve's own terminals and stop with it. A recorded or
+unreadable identity holds new rides through discovery failures, even if the CLI
+is missing. Serve retries discovery and adoption on each heartbeat tick,
+including idle ticks, preserving known identity until replacement is recorded.
+Only the server's own guarded listing proving the session absent permits
+replacement. Session establishment and reconciliation must succeed before rides.
+An incompatible Rex discovery reply, including a server without the instance ID
+the guarded script checks, instead requires fixing the host and restarting
+serve. The startup log and `/serve` name which host is in use.
 
 The serve status at the foot of every page's side nav opens `/serve`, which
 holds the **Docket rides** switch; see [The
@@ -1197,14 +1201,15 @@ Design canvas under **Stages**, where **Edit brief** writes its first brief.
 Closed and merged rows no longer end in `· reopen?`; the run page's **Reopen**
 is the action, and `moe sdlc reopen` is unchanged.
 
-Backlog groups no longer nest. A `backlog.md` with a `## Subgroup` heading
-reads as malformed: the Board and `moe backlog` show its line error and the
-flat list, and nothing arranges it until `moe backlog edit` opens the file as
-written for you to make each subgroup a `#` group or fold its runs into one.
-`--subgroup` on `moe backlog docket` and `moe docket rm` is gone, and the
-conversation's matching `subgroup` fields are refused. A Board page loaded
-before the upgrade that posts a subgroup action is refused with nothing
-written; reload it.
+Backlog groups no longer nest. A `backlog.md` with a `## Subgroup` heading reads
+as malformed: the Board and `moe backlog` show its line error and the flat list,
+and nothing arranges it until `moe backlog edit` opens the file as written for
+you to make each subgroup a `#` group or fold its runs into one. `--subgroup` on
+`moe backlog docket` and `moe docket rm` is gone, and the conversation's
+matching `subgroup` fields are refused. The rows in `moe run state` JSON no
+longer carry `Subgroup`, so a script that reads it should read `Group` alone. A
+Board page loaded before the upgrade that posts a subgroup action is refused
+with nothing written; reload it.
 
 `moe ui` is gone, with no alias: use the web UI (`moe serve`). A
 `.moe/ui-drafts/` directory left by its chat drafts is safe to delete.

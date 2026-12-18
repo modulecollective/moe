@@ -442,19 +442,22 @@ moe sdlc close <project>/<slug>
 moe sdlc reopen <project>/<slug>
 ```
 
-The Backlog is derived, not stored. Every open sdlc run, in progress or
-pushed, sits in exactly one place. A run on the docket shows at its docket
-position, whatever else is true of it. A run off the docket that an invocation
-is running, or that is waiting on your answer, sits at the top with a dash for
-a position. Every other open sdlc run is in the Backlog, whatever its stage or
-who opened it: a chore's run, a stopped run past design and a pushed run
-awaiting merge included. Input you queued that the run has not read yet does
-not lift it. Backlog rows read **Parked** and show the first heading of the
-run's brief after the stage, and search matches it. Running a stage, asking you
-a question or putting the run on the docket takes it out. Open intents are
+The Backlog is derived, not stored. Every open sdlc run, in progress or pushed,
+sits in exactly one place. A run on the docket shows at its docket position,
+whatever else is true of it. A run off the docket that an invocation is running,
+or that is waiting on your answer, sits at the top with a dash for a position.
+Every other open sdlc run is in the Backlog, whatever its stage or who opened
+it: a chore's run, a stopped run past design and a pushed run awaiting merge
+included. Input you queued that the run has not read yet does not lift it. A
+Backlog card's note leads with the first heading of the run's brief, which
+search matches, above a status line with **Parked** and the stage. A pushed
+run's PR link stays in that note; the [Docket](#docket) section sets it beside
+the slug instead, on unranked cards too. In the text note `moe run list
+--backlog` prints, the heading follows the stage. Running a stage, asking you a
+question or putting the run on the docket takes it out. Open intents are
 standing goals, not work, and keep their own section; see [Intents](#intents).
-While an `intent edit --chat` session is open, the intent also shows at the
-top as running.
+While an `intent edit --chat` session is open, the intent also shows at the top
+as running.
 
 ### Groups
 
@@ -495,35 +498,40 @@ arranging waits until `moe backlog edit` repairs it. The Board, the project
 hub, `moe run list`, `moe backlog` and the [MoE
 conversation](#moe-conversation) read the same order.
 
-On the Board every run is a card: its slug, **Copy**, a **⋯** menu when it has
-an action, and any PR on the first line with its age at the far edge, then its
-note, then a status line. A group's header is a grip, one wide button with its
-name and the count of runs placed in it, and a **⋯** menu: **Add N to
-Docket**, **Edit group** and **Remove group** (**Remove group and note** when
-it has one). **New group** sits beside the Backlog title. **Ungrouped** shows
-only while it holds a run once there are groups. Edit group replaces the menu
-with the name and note fields; Save or Enter writes both, Cancel or Escape puts
-them back, and the text you typed survives a live refresh or a stale save. A
-note is plain text, shown as written. Removing a group lifts its runs to the
-end of Ungrouped; it never closes, starts or drops a run.
+On the Board every run is a card: its slug, **Copy** and, when it has an action,
+a **⋯** menu on the first line with its age at the far edge, then its note, then
+a status line. [Backlog](#backlog) says where a PR link goes. A group's header
+is a grip, one wide button with its name and the count of runs placed in it, and
+a **⋯** menu: **Add N to Docket**, **Edit group** and **Remove group** (**Remove
+group and note** when it has one). **New group** sits beside the Backlog title.
+**Ungrouped** shows only while it holds a run once there are groups. Edit group
+replaces the menu with the name and note fields; Save or Enter writes both,
+Cancel or Escape puts them back, and the text you typed survives a live refresh
+or a stale save. A note is plain text, shown as written. Removing a group lifts
+its runs to the end of Ungrouped; it never closes, starts or drops a run.
 
-Drag a run card between cards, onto a group's header to append it there, into
-an empty list, or, while Ungrouped is hidden, onto the **Ungrouped** target
-that stands in for New group during the drag. A press on the card's link,
-Copy, **⋯** or a form never starts a drag. Drag a group by its grip among the
-groups; `moe backlog edit` reorders them too. A run's **⋯** offers **Move
-to…**, for keyboard and touch, which moves the run to the end of a list, and
-**Add to Docket**, which appends it to the docket as dropping it there would.
-Moving a run among the Ungrouped cards saves them all as root bullets first,
-so the order you see is the order that stays; moving one to the end of
-Ungrouped saves it as the last root bullet and leaves the unlisted runs newest
-first. Each change is one journal commit of `backlog.md` alone, checked
-against the revision the page showed; a stale page is refused and reloads.
-After a change the page returns to the run or group it changed and tints a
-moved run where it landed for a moment; a change made from a menu puts focus
-back on its **⋯**, and a drag leaves focus alone so the Backlog keeps
-refreshing. One menu or form is open at a time, and Escape, Cancel, a second
-press or a click elsewhere closes it without saving.
+Drag a run card between cards, onto a group's header to append it there, into an
+empty list, or, while Ungrouped is hidden, onto the **Ungrouped** target that
+stands in for New group during the drag. A press on the card's link, Copy, **⋯**
+or a form never starts a drag. Drag a group by its grip among the groups; `moe
+backlog edit` reorders them too.
+
+With JavaScript, a Backlog run's **⋯** offers **Move to…**, for keyboard and
+touch, which moves the run to the end of a list, and **Add to Docket**, which
+appends it to the docket; dropping its card on the docket chooses the position.
+An unranked card, for a run that is running or waiting on your answer, offers
+only **Add to Docket**.
+
+Moving a run among the Ungrouped cards saves them all as root bullets first, so
+the order you see is the order that stays; moving one to the end of Ungrouped
+saves it as the last root bullet and leaves the unlisted runs newest first. Each
+layout edit is one journal commit of `backlog.md` alone, checked against the
+revision the page showed; a stale page is refused and reloads. After a change
+the page returns to the run or group it changed and tints a moved run where it
+landed for a moment; a change made from a menu puts focus back on its **⋯**, and
+a drag leaves focus alone so the Backlog keeps refreshing. One menu or form is
+open at a time, and Escape, Cancel, a second press or a click elsewhere closes
+it without saving.
 
 A group's header button folds it: its note and runs hide, and the header
 stays, still a drag source and still taking a dropped run at the end of its
@@ -743,11 +751,13 @@ and makes no commit. Each change writes one journal commit. Saving from the
 web or the editor checks the docket hash seen at open and refuses a stale edit.
 
 `moe docket rm` takes an entry off, and the run returns to its saved Backlog
-position. With `--group` it also files the run under that Backlog heading in
-the same commit, as dragging a numbered entry into the Backlog does on the
-Board; `--group Ungrouped` names the list under no heading. There `--before`
-names a run in the destination list, unlike `moe backlog docket`, where it
-names a docket entry; without it the run goes to the end of the list:
+position; a running or asking run stays at the top, unranked, until the
+[Backlog](#backlog) rule takes it. With `--group` it also files the run under
+that Backlog heading in the same commit, as dragging a numbered entry into the
+Backlog does on the Board; `--group Ungrouped` names the list under no heading.
+There `--before` names a run in the destination list, unlike `moe backlog
+docket`, where it names a docket entry; without it the run goes to the end of
+the list:
 
 ```sh
 moe docket rm widget/one --group Ungrouped --before widget/two
@@ -782,20 +792,19 @@ with the matching backend and stage and the earliest recheck in the server's
 local time zone. The run page also shows a matching retry, and the Backlog shows
 it beside **Parked**. Idle entries behind the head read **Queued**; the
 positions and these words are the whole queue, with no count of what waits
-behind the head. A docketed parked or pushed run shows only on its entry, its
-[PR number](#the-heartbeat) beside its name. A project page has its own Active
-section. Finished runs sit under **Closed**. With JavaScript, drag an entry to
-reorder it, and drag an undocketed or Backlog run onto the entries to docket it
-where you drop it. Releasing it over the undocketed rows adds nothing. Drag a
-Backlog heading onto the entries to add its runs (see [Groups](#groups)), or
-drag a numbered entry into a Backlog position to take it off and file it there
-in one step, offered only when the run would land in the Backlog. An entry's
-**×** takes it off, and the run returns to its saved Backlog slot. Each run page
-carries a **Docket** button, turning to **Undocket** once it is on, which works
-without JavaScript and wherever dragging does not. `moe docket edit` does the
-rest. The [MoE conversation](#moe-conversation) can list, add and remove entries
-and add a Backlog group; editing the whole file and riding stay with you and
-the clock.
+behind the head. A docketed parked or pushed run shows only on its entry. A
+project page has its own Active section. Finished runs sit under **Closed**.
+With JavaScript, drag an entry to reorder it, and drag an undocketed or Backlog
+run onto the entries to docket it where you drop it. Releasing it over the
+undocketed rows adds nothing. [Groups](#groups) covers **Add to Docket** in a
+card's **⋯**, and dragging a group there by its grip. Drag a numbered entry into
+a Backlog position to take it off and file it there in one step, offered only
+when the run would land in the Backlog. An entry's **×** takes it off as a plain
+`moe docket rm` does. Each run page carries a **Docket** button, turning to
+**Undocket** once it is on, which works without JavaScript and wherever dragging
+does not. `moe docket edit` does the rest. The [MoE
+conversation](#moe-conversation) can list, add and remove entries and add a
+Backlog group; editing the whole file and riding stay with you and the clock.
 
 ### The walk
 
@@ -996,6 +1005,14 @@ numbers a comment and `--at` address; a drawn diagram shows only its first and
 last line, at its top and bottom. Clicking a comment, or pressing `Enter` on it,
 scrolls its passage into view and marks it.
 
+With JavaScript, a valid gate with more than four lines of JSON first shows
+four, so the gutter skips from there to the line after the block. **Show all N
+lines** opens the rest and **Show less** folds it again. Folding changes no
+line's number, following a comment on the gate unfolds it, and the block's copy
+button takes all of it. A shorter or malformed gate, and any gate without
+JavaScript, shows in full. [Cascades](#cascades-the-bang-vocabulary) has the
+gate's grammar.
+
 A fenced `mermaid` block draws as a diagram in the page's light or dark theme,
 using the Mermaid build vendored in the binary, which has no mindmap,
 architecture or math diagrams. One that does not parse shows its source and
@@ -1174,16 +1191,15 @@ hold is a journal commit or a deadline the journal recorded, such as a quota
 retry's, so a restart walks to the same answer.
 
 Recorded pushed PRs are polled at this cadence outside the journal lock, in
-every project. A pushed run's board row shows what the last poll saw:
-`CI failed: #N` when a check failed, `awaiting CI: #N` while one is pending,
-and `awaiting merge: #N` otherwise. On the web Board and the run page, `#N`
-links to the PR in a new tab; the Board's Docket section sets it beside the
-run's name. The row reads serve's status file, so it lags GitHub by up to a
-tick, and without an armed serve, or once its last tick is more than one
-interval overdue, every row reads `awaiting merge`. A merged or closed PR's run
-is reconciled on the tick that sees it, with `MoE-Consent: dynamic` on its
-terminal commit and no agent turn; run `moe sync` for immediate
-reconciliation.
+every project. A pushed run's board row shows what the last poll saw: `CI
+failed: #N` when a check failed, `awaiting CI: #N` while one is pending, and
+`awaiting merge: #N` otherwise. On the web Board and the run page, `#N` links to
+the PR in a new tab; [Backlog](#backlog) says where a card puts it. The row
+reads serve's status file, so it lags GitHub by up to a tick, and without an
+armed serve, or once its last tick is more than one interval overdue, every row
+reads `awaiting merge`. A merged or closed PR's run is reconciled on the tick
+that sees it, with `MoE-Consent: dynamic` on its terminal commit and no agent
+turn; run `moe sync` for immediate reconciliation.
 
 For a pushed run at the head of the docket, the walk's pick is a **CI repair**.
 A completed failure, timeout or cancellation qualifies, even when GitHub gives

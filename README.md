@@ -164,10 +164,11 @@ Use the [MoE conversation](docs/workflows.md#moe-conversation) to ask about
 current work or request a run.
 
 Four bureaucracy-side artifacts have no workflow of their own — project
-[hooks](docs/workflows.md#hooks), [chores](docs/workflows.md#chores),
-[knowledge topics](docs/workflows.md#knowledge), and the
-[digital twin](docs/workflows.md#twin). Edit them by hand, or let an sdlc run
-land them: a stage's per-turn commit picks all four up.
+[hooks](docs/workflows.md#hooks), [chores](docs/workflows.md#chores), [knowledge
+topics](docs/workflows.md#knowledge), and the [digital
+twin](docs/workflows.md#twin). [Hooks And
+Environments](docs/reference.md#hooks-and-environments) says how to land an edit
+to any of them.
 
 ## Going Deeper
 
