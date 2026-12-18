@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -851,37 +853,42 @@ func TestCloseOffTheDocketRetiresThePosition(t *testing.T) {
 // Every Backlog control renders at its default state, in the full page and
 // the live refresh alike: live.js skips a region holding a field off its
 // default, so a select with no option marked selected would keep the
-// section from ever refreshing. Headings, menus and rows carry stable ids
-// for live.js's reopened menus and docket.js's landing focus, and a
-// heading's draggable part holds no field.
+// section from ever refreshing. The one select is the run picker's, one
+// destination per list however many runs there are, and no heading menu
+// carries a Move form. Headings, menus and rows carry stable ids for
+// live.js's reopened menus and docket.js's landing focus, each list a fold
+// toggle hidden until the script shows it, and a heading's draggable part
+// holds no field.
 func TestBoardBacklogControlsRestAtTheirDefaults(t *testing.T) {
 	root := layoutBoard(t)
+	for i := range 6 {
+		id := fmt.Sprintf("e%d", i)
+		if _, err := run.New(root, "beta", run.Options{ID: id, Workflow: "sdlc", SeedDocs: map[string]string{"design": "# " + id + "\n"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := srv.Handler()
-	selectRE := regexp.MustCompile(`(?s)<select[^>]*>(.*?)</select>`)
-	optionRE := regexp.MustCompile(`<option[^>]*>`)
+	wantLabels := []string{"Ungrouped", "Release", "Release › Search", "Later"}
+	wantDests := []string{"b=&g=&s=", "b=&g=Release&s=", "b=&g=Release&s=Search", "b=&g=Later&s="}
 	for _, path := range []string{"/", "/?live=1"} {
 		sec := sectionOf(getServeBody(t, h, path), `<section id="backlog"`)
 		if sec == "" {
 			t.Fatalf("%s: no Backlog section", path)
 		}
-		selects := selectRE.FindAllStringSubmatch(sec, -1)
-		if len(selects) < 3 {
-			t.Fatalf("%s: %d selects, want the picker and each movable heading's Move…:\n%s", path, len(selects), sec)
+		if n := strings.Count(sec, "<select"); n != 1 {
+			t.Fatalf("%s: %d selects, want the run picker's alone:\n%s", path, n, sec)
 		}
-		for _, m := range selects {
-			opts := optionRE.FindAllString(m[1], -1)
-			marked := 0
-			for _, o := range opts {
-				if strings.HasSuffix(o, " selected>") {
-					marked++
-				}
-			}
-			if len(opts) == 0 || marked != 1 || !strings.HasSuffix(opts[0], " selected>") {
-				t.Fatalf("%s: a select does not mark its first option selected: %s", path, m[0])
+		labels, dests := pickerChoices(t, sec)
+		if !slices.Equal(labels, wantLabels) || !slices.Equal(dests, wantDests) {
+			t.Fatalf("%s: picker offers %q -> %q, want %q -> %q", path, labels, dests, wantLabels, wantDests)
+		}
+		for _, m := range regexp.MustCompile(`(?s)<details class="bl-menu".*?</div></details>`).FindAllString(sec, -1) {
+			if strings.Contains(m, "<select") || strings.Contains(m, `value="move-heading"`) || strings.Contains(m, ">Move") {
+				t.Fatalf("%s: a heading menu carries a Move form: %s", path, m)
 			}
 		}
 		ids := map[string]bool{}
@@ -892,10 +899,24 @@ func TestBoardBacklogControlsRestAtTheirDefaults(t *testing.T) {
 			}
 			ids[id[1]] = true
 		}
+		toggles := regexp.MustCompile(`<button class="bl-tog"[^>]*>`).FindAllString(sec, -1)
+		if len(toggles) != 4 {
+			t.Fatalf("%s: %d fold toggles, want Ungrouped, Release, Search and Later:\n%s", path, len(toggles), sec)
+		}
+		for _, tg := range toggles {
+			body := regexp.MustCompile(`aria-controls="([^"]+)"`).FindStringSubmatch(tg)
+			if body == nil || !strings.Contains(tg, ` hidden>`) || !strings.Contains(tg, `aria-expanded="true"`) || !strings.Contains(tg, `aria-label="`) {
+				t.Fatalf("%s: a toggle not hidden, unnamed or controlling nothing: %s", path, tg)
+			}
+			if !strings.Contains(sec, `<div class="bl-body" id="`+body[1]+`">`) {
+				t.Fatalf("%s: %s controls no shown body", path, tg)
+			}
+		}
 		for _, want := range []string{
 			`id="` + strings.TrimPrefix(landing("Release", ""), "/#") + `"`,
 			`id="` + strings.TrimPrefix(landing("Release", "Search"), "/#") + `"`,
 			`id="blr-beta/c"`,
+			`id="bl-ung"`,
 		} {
 			if !strings.Contains(sec, want) {
 				t.Fatalf("%s: Backlog lacks %s:\n%s", path, want, sec)
@@ -905,9 +926,99 @@ func TestBoardBacklogControlsRestAtTheirDefaults(t *testing.T) {
 			t.Fatalf("%s: the whole heading drags, fields included", path)
 		}
 		for _, m := range regexp.MustCompile(`(?s)<span class="bl-drag"[^>]*>(.*?)</span></span>`).FindAllStringSubmatch(sec, -1) {
-			if strings.Contains(m[1], "<input") || strings.Contains(m[1], "<select") || strings.Contains(m[1], "<details") {
+			if strings.Contains(m[1], "<input") || strings.Contains(m[1], "<select") || strings.Contains(m[1], "<details") || strings.Contains(m[1], "bl-tog") {
 				t.Fatalf("%s: a field inside the draggable heading: %s", path, m[0])
 			}
 		}
 	}
+
+	// Each rendered choice, posted through the handler as the picker posts
+	// it, appends the run to that list's end in one commit, and leaves the
+	// docket alone.
+	docketBefore, _ := docket.Read(root)
+	unlisted := gatherBoard(t, root, dashFilter{}).Backlog.View.Unlisted
+	pick := func(ref, label, wantLayout string) {
+		t.Helper()
+		sec := sectionOf(getServeBody(t, h, "/"), `<section id="backlog"`)
+		form := regexp.MustCompile(`(?s)<form id="bl-pick".*?</form>`).FindString(sec)
+		labels, dests := pickerChoices(t, form)
+		i := slices.Index(labels, label)
+		if i < 0 {
+			t.Fatalf("no %q among %q", label, labels)
+		}
+		hidden := func(name string) string {
+			m := regexp.MustCompile(`name="` + name + `" value="([^"]*)"`).FindStringSubmatch(form)
+			if m == nil {
+				t.Fatalf("picker lacks %s: %s", name, form)
+			}
+			return html.UnescapeString(m[1])
+		}
+		head := gittest.HeadSHA(t, root)
+		rec := postBacklog(t, h, url.Values{"action": {hidden("action")}, "ref": {ref}, "dest": {dests[i]}, "layout": {hidden("layout")}, "ungrouped": {hidden("ungrouped")}})
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/#blr-"+ref {
+			t.Fatalf("%s to %s: %d %s", ref, label, rec.Code, rec.Header().Get("Location"))
+		}
+		if got := readLayout(t, root); got != wantLayout {
+			t.Fatalf("%s to %s:\n%s\nwant:\n%s", ref, label, got, wantLayout)
+		}
+		if n := gittest.Output(t, root, "rev-list", "--count", head+"..HEAD"); n != "1" {
+			t.Fatalf("%s to %s made %s commits", ref, label, n)
+		}
+		onlyChanged(t, root, "HEAD", backlog.FileName)
+	}
+	pick("beta/e2", "Release", "# Release\n> Ship it.\n\n- beta/c\n- beta/e2\n\n## Search\n- moe/a\n- moe/b\n\n# Later\n")
+	pick("beta/e4", "Release › Search", "# Release\n> Ship it.\n\n- beta/c\n- beta/e2\n\n## Search\n- moe/a\n- moe/b\n- beta/e4\n\n# Later\n")
+	pick("beta/c", "Later", "# Release\n> Ship it.\n\n- beta/e2\n\n## Search\n- moe/a\n- moe/b\n- beta/e4\n\n# Later\n- beta/c\n")
+	pick("moe/a", "Ungrouped", "- moe/a\n\n# Release\n> Ship it.\n\n- beta/e2\n\n## Search\n- moe/b\n- beta/e4\n\n# Later\n- beta/c\n")
+	// Ungrouping appended a saved root bullet after the unlisted runs,
+	// which keep their recency order.
+	var rest []string
+	for _, k := range unlisted {
+		if k != "beta/e2" && k != "beta/e4" {
+			rest = append(rest, k)
+		}
+	}
+	if got := gatherBoard(t, root, dashFilter{}).Backlog.View.Ungrouped(); !slices.Equal(got, append(rest, "moe/a")) {
+		t.Fatalf("Ungrouped %v, want %v then moe/a", got, rest)
+	}
+	if d, _ := docket.Read(root); d.Hash != docketBefore.Hash {
+		t.Fatalf("a picker move changed the docket: %q", d.Body)
+	}
+
+	// A flat Backlog offers Ungrouped alone and no fold.
+	flat := walkBoard(t)
+	fs, err := serve.New(serveOptions(flat, io.Discard, io.Discard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec := sectionOf(getServeBody(t, fs.Handler(), "/"), `<section id="backlog"`)
+	if labels, dests := pickerChoices(t, sec); !slices.Equal(labels, []string{"Ungrouped"}) || !slices.Equal(dests, []string{"b=&g=&s="}) {
+		t.Fatalf("flat picker %q %q", labels, dests)
+	}
+	if strings.Contains(sec, "bl-tog") || strings.Contains(sec, "bl-body") {
+		t.Fatalf("a flat Backlog folds:\n%s", sec)
+	}
+}
+
+// pickerChoices are the run picker's option labels and dest values, in
+// order, from rendered HTML; the first must be the only one marked
+// selected.
+func pickerChoices(t *testing.T, sec string) (labels, dests []string) {
+	t.Helper()
+	sel := regexp.MustCompile(`(?s)<form id="bl-pick".*?<select name="dest">(.*?)</select>`).FindStringSubmatch(sec)
+	if sel == nil {
+		t.Fatalf("no run picker:\n%s", sec)
+	}
+	opts := regexp.MustCompile(`<option value="([^"]*)"( selected)?>([^<]*)</option>`).FindAllStringSubmatch(sel[1], -1)
+	if len(opts) == 0 || strings.Count(sel[1], "<option") != len(opts) {
+		t.Fatalf("picker options unparsed: %s", sel[1])
+	}
+	for i, o := range opts {
+		if (o[2] != "") != (i == 0) {
+			t.Fatalf("picker does not mark exactly its first option selected: %s", sel[1])
+		}
+		labels = append(labels, html.UnescapeString(o[3]))
+		dests = append(dests, html.UnescapeString(o[1]))
+	}
+	return labels, dests
 }

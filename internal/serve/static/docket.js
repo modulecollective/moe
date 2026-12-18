@@ -22,9 +22,15 @@
   //
   // Every Backlog control rests at its default (a select's first option
   // marked selected, an input's value its default), and every Cancel,
-  // Escape or menu close returns it there: live.js leaves a region holding
-  // an edited field alone, so a control left off its default would stop
-  // the section refreshing.
+  // Escape, menu close or fold returns it there: live.js leaves a region
+  // holding an edited field alone, so a control left off its default would
+  // stop the section refreshing.
+  //
+  // Each list (Ungrouped, a group, a subgroup) folds: its toggle hides the
+  // body (note, rows, subgroups) and the heading stays, still a drag source
+  // and a drop target. Folding is this browser's alone (localStorage, or
+  // the page's memory when that fails), posts nothing, and never changes
+  // what a heading admits: that is the server's digest, not what shows.
 
   // dropBefore is where a row released at height y lands: before the first
   // row whose vertical midpoint is below y, else "" for the end. rows are
@@ -94,6 +100,52 @@
     } catch (_) { return false; }
   }
 
+  // foldKey is the localStorage entry listing the folded lists by their
+  // container's id: a heading's (its address) or bl-ung for Ungrouped.
+  const foldKey = 'moe-backlog-folded';
+
+  // createFolds is the folded set, read once from store (localStorage) and
+  // written back on each change; it lives on in memory when store fails.
+  function createFolds(store) {
+    let mem = new Set();
+    try { const v = store && store.getItem(foldKey); if (v) mem = new Set(JSON.parse(v)); } catch (_) { mem = new Set(); }
+    return {
+      has: id => mem.has(id),
+      set(id, on) {
+        if (on) mem.add(id); else mem.delete(id);
+        try { if (store) store.setItem(foldKey, JSON.stringify(Array.from(mem))); } catch (_) {}
+      },
+    };
+  }
+
+  const typed = f => f.type !== 'hidden' && f.type !== 'submit' && f.type !== 'button' && f.value !== f.defaultValue;
+  // holdsWork is whether body holds a form the operator is still in (an
+  // open heading editor, an open menu with typed text), which a fold
+  // leaves in view until it is saved or cancelled.
+  const holdsWork = body => Array.from(body.querySelectorAll('.bl-edit')).some(f => !f.hidden)
+    || Array.from(body.querySelectorAll('details')).some(d => d.open && Array.from(d.querySelectorAll('input')).some(typed));
+
+  // paintFolds shows each list's toggle and hides each folded body.
+  function paintFolds(doc, folds) {
+    for (const t of Array.from(doc.querySelectorAll('#backlog [data-bl-toggle]'))) {
+      const box = near(t, '[data-bl-fold]');
+      const body = doc.getElementById(t.getAttribute('aria-controls'));
+      if (!box || !body) continue;
+      const hide = folds.has(box.id) && !holdsWork(body);
+      body.hidden = hide;
+      t.hidden = false;
+      t.setAttribute('aria-expanded', hide ? 'false' : 'true');
+    }
+  }
+
+  // foldedOver is the toggle standing in for el when a folded body hides
+  // it (the outermost such body's, whose heading shows), else null.
+  function foldedOver(el) {
+    let hid = null;
+    for (let a = el; a; a = a.parentElement) if (a.classList && a.classList.contains('bl-body') && a.hidden) hid = a;
+    return hid && hid.parentElement ? hid.parentElement.querySelector('[data-bl-toggle]') : null;
+  }
+
   const boxes = (els, key) => els.map(el => { const b = el.getBoundingClientRect(); return { ref: key(el), top: b.top, height: b.height }; });
   const near = (el, sel) => (el && el.closest ? el.closest(sel) : null);
 
@@ -101,12 +153,15 @@
   const draftKeys = ['edit_group', 'edit_subgroup', 'draft_name', 'draft_note'];
 
   // landing is the control to focus for the element a committed post
-  // returned to (its fragment): a heading's … menu, a row's ⋯.
+  // returned to (its fragment): a heading's … menu, a row's ⋯, or, when a
+  // folded list hides it, that list's toggle.
   function landing(doc, hash) {
     let id = '';
     try { id = decodeURIComponent((hash || '').slice(1)); } catch (_) { return null; }
     const el = id.startsWith('bl') ? doc.getElementById(id) : null;
     if (!el) return null;
+    const over = foldedOver(el);
+    if (over) return over;
     if (el.classList.contains('bl-group')) return el.querySelector('.bl-menu > summary');
     if (el.classList.contains('bl-row')) return el.querySelector('[data-bl-move]');
     return null;
@@ -118,6 +173,10 @@
     let drag = null;
     let store = null;
     try { store = win ? win.sessionStorage || null : null; } catch (_) {}
+    let local = null;
+    try { local = win ? win.localStorage || null : null; } catch (_) {}
+    const folds = createFolds(local);
+    const paint = () => paintFolds(doc, folds);
     const section = () => doc.getElementById('docket');
     const rows = () => Array.from(doc.querySelectorAll('.docket-row'));
     const clear = () => {
@@ -168,14 +227,13 @@
       // A running or asking row (data-docket-add, no data-bl-ref) is not in
       // the Backlog and keeps its placement.
       if (drag.kind === 'run' && !drag.blRow) return null;
+      // A heading, folded or not, takes the run at the end of its direct
+      // list: the first list in its container.
       let list = near(el, '.bl-rows');
       let onHead = null;
       if (!list) {
-        const head = near(el, '.bl-head');
-        if (!head) return null;
-        const group = near(head, '.bl-group');
-        list = group ? group.querySelector('.bl-rows') : doc.querySelector('#backlog > .bl-rows');
-        onHead = group || head;
+        onHead = near(near(el, '.bl-head'), '[data-bl-fold]');
+        list = onHead ? onHead.querySelector('.bl-rows') : null;
         if (!list) return null;
       }
       const items = Array.from(list.querySelectorAll('.bl-row'));
@@ -192,9 +250,10 @@
     };
 
     // headingDrop places a dragged heading among its possible siblings: a
-    // group among the groups, a subgroup among a group's subgroups.
+    // group among the groups, a subgroup among a group's subgroups (at
+    // their end when that group is folded).
     const headingDrop = (el, y) => {
-      let sibs, parent = '';
+      let sibs, parent = '', folded = null;
       if (!drag.sub) {
         sibs = Array.from(doc.querySelectorAll('#backlog .bl-group:not(.bl-sub)'));
       } else {
@@ -202,13 +261,15 @@
         if (!g) return null;
         parent = g.dataset.blGroup;
         sibs = Array.from(g.querySelectorAll('.bl-sub'));
+        const body = g.querySelector('.bl-body');
+        if (body && body.hidden) folded = g;
       }
       const name = h => (drag.sub ? h.dataset.blSub : h.dataset.blGroup);
       const b = boxes(sibs, name);
-      let before = dropBefore(b, y);
+      let before = folded ? '' : dropBefore(b, y);
       if (!drag.sub || parent === drag.group) before = moveTarget(b.map(x => x.ref), drag.sub || drag.group, before);
       if (before === null) return { mark: null };
-      const mark = sibs.length === 0 ? { el: near(el, '.bl-group'), cls: 'drop-target' }
+      const mark = folded ? { el: folded, cls: 'drop-target' } : sibs.length === 0 ? { el: near(el, '.bl-group'), cls: 'drop-target' }
         : before === '' ? { el: sibs[sibs.length - 1], cls: 'drop-after' } : { el: sibs.find(h => name(h) === before), cls: 'drop-before' };
       return { mark, post: () => submitBacklog(doc, { action: 'move-heading', group: drag.group, subgroup: drag.sub, to_group: parent, before }, store) };
     };
@@ -254,10 +315,12 @@
       if (fresh(drag) && d.post) d.post();
       end();
     });
-    // A live swap that replaced the source or either section ends the drag.
-    doc.addEventListener('moe:swapped', () => { if (drag && !fresh(drag)) end(); });
+    // A live swap that replaced the source or either section ends the
+    // drag; the fresh section takes the folds again.
+    doc.addEventListener('moe:swapped', () => { if (drag && !fresh(drag)) end(); paint(); });
 
-    // The Move… picker, the heading editor and their Cancel and Escape.
+    // The run picker, the heading editor and their Cancel and Escape; the
+    // fold toggles.
     let opener = null;
     const dropDraft = () => {
       if (!win || !win.location || !win.history) return;
@@ -288,12 +351,35 @@
         const det = near(form, 'details');
         if (det) det.open = false;
       }
-      if (opener && opener.isConnected !== false) opener.focus();
+      // The form closed may have held a fold open; one that now hides the
+      // opener hands focus to the toggle standing in for it.
+      paint();
+      if (opener && opener.isConnected !== false) (foldedOver(opener) || opener).focus();
       opener = null;
+    };
+    // fold hides a list's body. A picker in it is dismissed as by Cancel
+    // and an idle menu in it closes, so nothing hidden holds the section
+    // off live.js; an editor or typed menu keeps the body in view.
+    const fold = (toggle, body) => {
+      const pick = doc.getElementById('bl-pick');
+      if (pick && !pick.hidden && body.contains(pick)) { opener = null; close(pick); }
+      Array.from(body.querySelectorAll('details')).forEach(d => {
+        if (d.open && !Array.from(d.querySelectorAll('input')).some(typed)) d.open = false;
+      });
+      toggle.focus();
     };
     doc.addEventListener('click', ev => {
       const t = ev.target;
-      if (near(t, '[data-bl-move]')) {
+      const toggle = near(t, '[data-bl-toggle]');
+      if (toggle) {
+        const box = near(toggle, '[data-bl-fold]');
+        const body = doc.getElementById(toggle.getAttribute('aria-controls'));
+        if (!box || !body) return;
+        const folding = toggle.getAttribute('aria-expanded') !== 'false';
+        folds.set(box.id, folding);
+        if (folding) fold(toggle, body);
+        paint();
+      } else if (near(t, '[data-bl-move]')) {
         const row = near(t, '.bl-row');
         const pick = doc.getElementById('bl-pick');
         if (!row || !pick) return;
@@ -323,25 +409,30 @@
       const form = near(ev.target, '.bl-form');
       if (form) { ev.preventDefault(); close(form); }
     });
-    // A Backlog menu closed without submitting drops what was chosen in it
-    // (a heading's Move… select, a half-typed New subgroup). toggle does
-    // not bubble, so this listens in the capture phase.
+    // A Backlog menu closed without submitting drops what was typed in it
+    // (a half-filled New subgroup), and a fold it held open now applies.
+    // toggle does not bubble, so this listens in the capture phase.
     doc.addEventListener('toggle', ev => {
       const d = ev.target;
       if (!d || d.open || !near(d, '#backlog')) return;
       d.querySelectorAll('form').forEach(f => f.reset());
+      paint();
     }, true);
-    // A committed post lands on the run or heading it changed. After a
-    // picker or menu post, whose focus was in the section, focus the
-    // control a keyboard user would take next; after a drag, leave focus
-    // where the page puts it so the section keeps refreshing.
+    // The folds apply before the landing resolves. A committed post lands
+    // on the run or heading it changed, or, when a folded list hides it,
+    // on that list's heading, scrolled to. After a picker or menu post,
+    // whose focus was in the section, focus the control a keyboard user
+    // would take next; after a drag, leave focus where the page puts it so
+    // the section keeps refreshing.
+    paint();
     if (win && win.location) {
       const pointer = pointerPost(store);
       const target = landing(doc, win.location.hash);
+      if (target && 'blToggle' in target.dataset && target.scrollIntoView) target.scrollIntoView({ block: 'center' });
       if (target && !pointer) target.focus({ preventScroll: true });
     }
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { dropBefore, moveTarget, dropTarget, submitDrop, submitBacklog, pointerPost, landing, install };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { dropBefore, moveTarget, dropTarget, submitDrop, submitBacklog, pointerPost, landing, createFolds, foldKey, install };
   if (root.document) install(root.document, root);
 })(globalThis);

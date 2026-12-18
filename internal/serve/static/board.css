@@ -28,9 +28,10 @@
 .docket-notice.failed { color: var(--warn); }
 @media (min-width: 48rem) { .row .docket-name { flex: 1 1 0; } }
 
-/* Backlog. Quiet headings (grip, name, visible count, … menu) over their
-   rows; subgroups indent once. Rows stay expanded so a group's drag shows
-   what it admits. Dragging and the Move… picker are docket.js's. */
+/* Backlog. Quiet headings (fold chevron, grip, name, visible count, …
+   menu) over their bodies (note, rows, subgroups); subgroups indent once.
+   A folded body is hidden; its heading still drags, drops and admits.
+   Dragging, folding and the run picker are docket.js's. */
 .bl-group { margin-top: .9rem; }
 .bl-sub { margin-left: 1.25rem; margin-top: .6rem; }
 .bl-head { display: flex; align-items: center; gap: .5rem; font-size: .9rem; font-weight: 600; color: var(--muted); padding: .15rem 0; }
@@ -44,9 +45,14 @@
 .bl-note { margin: 0 0 .25rem; font-size: .85rem; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .bl-rows { list-style: none; min-height: .6rem; }
 .bl-group.dragging, .bl-row.dragging { opacity: .5; }
-.bl-rows.drop-target, .bl-group.drop-target > .bl-head { outline: 1px dashed var(--muted); outline-offset: 2px; border-radius: var(--r-sm); }
+.bl-rows.drop-target, .bl-group.drop-target > .bl-head, .bl-ung.drop-target > .bl-head { outline: 1px dashed var(--muted); outline-offset: 2px; border-radius: var(--r-sm); }
 .bl-row.drop-before, .bl-group.drop-before { box-shadow: inset 0 2px 0 var(--fg); }
 .bl-row.drop-after, .bl-group.drop-after { box-shadow: inset 0 -2px 0 var(--fg); }
+.bl-tog { font: inherit; line-height: 1; color: var(--muted); background: none; border: 0; border-radius: var(--r-sm); padding: .1rem .2rem; margin-right: -.25rem; cursor: pointer; }
+.bl-tog > span { display: inline-block; transition: transform .1s; }
+.bl-tog[aria-expanded="false"] > span { transform: rotate(-90deg); }
+.bl-tog:hover, .bl-tog:focus-visible { color: var(--fg); }
+.bl-tog:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 .bl-menu { position: relative; margin-left: auto; font-weight: 400; }
 .bl-menu > summary { list-style: none; cursor: pointer; padding: 0 .4rem; border-radius: var(--r-sm); }
 .bl-menu > summary::-webkit-details-marker { display: none; }
@@ -61,6 +67,6 @@
 .bl-mv { font: inherit; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 0 .3rem; opacity: 0; }
 .bl-row:hover .bl-mv, .bl-row:focus-within .bl-mv, .bl-mv:focus-visible { opacity: 1; }
 @media (hover: none) { .bl-mv { opacity: 1; } }
-/* A grouped row reserves the actions column as every Board row does
-   (style.css's rule reaches only rows directly under a section). */
-@media (min-width: 48rem) { .bl-group .rows > .row > .row-meta { margin-right: calc(var(--actions-w) + .75rem); } }
+/* A row in a list body reserves the actions column as every Board row
+   does (style.css's rule reaches only rows directly under a section). */
+@media (min-width: 48rem) { .bl-body > .rows > .row > .row-meta { margin-right: calc(var(--actions-w) + .75rem); } }

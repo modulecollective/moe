@@ -37,7 +37,8 @@ func TestBacklogLandingFollowsTheChange(t *testing.T) {
 	}
 }
 
-// Rows under a heading reserve the actions column as rows directly under a
+// Rows in a list body (Ungrouped once there are headings, a group, a
+// subgroup) reserve the actions column as rows directly under a
 // section do, so every Board row's status column lines up when wide.
 func TestGroupedBacklogRowsLineUp(t *testing.T) {
 	reserve := func(name, sel string) string {
@@ -49,7 +50,7 @@ func TestGroupedBacklogRowsLineUp(t *testing.T) {
 		return ""
 	}
 	top := reserve("style.css", "section > .rows > .row > .row-meta")
-	grouped := reserve("board.css", ".bl-group .rows > .row > .row-meta")
+	grouped := reserve("board.css", ".bl-body > .rows > .row > .row-meta")
 	if top == "" || grouped != top {
 		t.Fatalf("grouped rows reserve %q, rows under a section %q", grouped, top)
 	}

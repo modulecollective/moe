@@ -6,8 +6,10 @@ const { busy } = require('../static/live.js');
 // A small element tree with enough of the DOM for docket.js's Backlog
 // gestures: closest, querySelector(All) over simple selectors (tag, #id,
 // .class, [attr], [attr="v"], :not(.class), descendant and child
-// combinators, comma lists), dataset from data-* attributes, after(),
-// isConnected and focus. Boxes are given per element as {top, height}.
+// combinators, comma lists), dataset from data-* attributes, get and set
+// attributes (hidden reflects its attribute), parentElement, after(),
+// isConnected, focus and scrollIntoView (recorded in scrolled). Boxes are
+// given per element as {top, height}.
 // Form fields follow the HTML default rules live.js's edited() reads: an
 // input's defaultValue is its value attribute; an option's defaultSelected
 // is its selected attribute, and a select with none marked selects its
@@ -65,7 +67,13 @@ function el(tag, attrs = {}, ...children) {
   const classes = new Set((attrs.class || '').split(/\s+/).filter(Boolean));
   const e = {
     tag, attrs: { ...attrs }, children: [], parent: null, value: attrs.value || '', defaultValue: attrs.value || '', box: attrs.box,
-    hidden: 'hidden' in attrs, open: false, textContent: '',
+    open: false, textContent: '',
+    get hidden() { return 'hidden' in this.attrs; },
+    set hidden(v) { if (v) this.attrs.hidden = ''; else delete this.attrs.hidden; },
+    get parentElement() { return this.parent && this.parent.tag ? this.parent : null; },
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    scrollIntoView() { scrolled.push(this); },
     type: attrs.type, defaultSelected: 'selected' in attrs, selected: 'selected' in attrs,
     get tagName() { return this.tag.toUpperCase(); },
     get options() { return this.querySelectorAll('option'); },
@@ -131,7 +139,7 @@ function detach(n) {
   n.parent = null;
 }
 
-let doc, submitted;
+let doc, submitted, scrolled;
 
 // same asserts identity with a boolean. Never hand a stub element to
 // assert as actual or expected: a failing assertion renders it to depth
@@ -152,18 +160,28 @@ const list = (g, s, rows) => el('ul', { class: 'rows bl-rows', 'data-bl-to-group
 // opts renders a destination select as dash.html does: the first option
 // marked selected.
 const opts = n => Array.from({ length: n }, (_, i) => el('option', i === 0 ? { selected: '' } : {}));
-const head = () => el('div', { class: 'bl-head' }, el('span', { class: 'bl-drag', draggable: 'true' }),
-  el('details', { class: 'bl-menu' }, el('summary', {}), el('button', { 'data-bl-edit': '' }),
-    el('form', { class: 'bl-move' }, el('select', { name: 'dest' }, ...opts(3)))));
+// A list's fold toggle as dash.html renders it: hidden until docket.js
+// shows it, controlling the body id-b.
+const toggle = id => el('button', { class: 'bl-tog', type: 'button', 'data-bl-toggle': '', 'aria-controls': id + '-b', 'aria-expanded': 'true', hidden: '' });
+// A heading: toggle, grip, then the … menu (Edit heading, and New subgroup
+// on a group); no Move form.
+const head = (id, sub) => el('div', { class: 'bl-head' }, toggle(id), el('span', { class: 'bl-drag', draggable: 'true' }),
+  el('details', { class: 'bl-menu', id: id + '-m' }, el('summary', {}), el('button', { 'data-bl-edit': '' }),
+    ...(sub ? [] : [el('details', { id: id + '-n' }, el('summary', {}),
+      el('form', { class: 'bl-form' }, hidden('action', 'new-subgroup'), el('input', { name: 'name' }), el('input', { name: 'note' }), el('button', { 'data-bl-cancel': '' })))])));
+const body = (id, ...kids) => el('div', { class: 'bl-body', id: id + '-b' }, ...kids);
 const editForm = (name, note, draft) => el('form', { class: 'bl-form bl-edit', 'data-name': name, 'data-note': note, ...(draft ? {} : { hidden: '' }) },
   el('input', { name: 'name', value: draft ? draft.name : name }), el('input', { name: 'note', value: draft ? draft.note : note }), el('button', { 'data-bl-cancel': '' }));
 
 // The Board: the Docket with entries x (returnable) and y, and the
 // Backlog with an ungrouped run u, group Release (note, runs r1 r2,
-// subgroup Web with run w), group Later (empty, no members) and the
-// picker.
+// subgroup Web with run w), group Later (empty, no members; with
+// opt.laterSub an empty subgroup Soon) and the picker. opt.win is the
+// window (location, sessionStorage, localStorage); opt.draft and
+// opt.webDraft are a returned edit of Release or Web.
 function board(opt = {}) {
   submitted = [];
+  scrolled = [];
   const listeners = {};
   const entries = [
     el('li', { class: 'docket-row', 'data-ref': 'moe/x', 'data-returnable': '', box: { top: 0, height: 20 } }),
@@ -191,7 +209,7 @@ function board(opt = {}) {
   const q = sel => html.querySelector(sel);
   const swapBacklog = () => {
     const old = q('#backlog');
-    const fresh = backlogSection({});
+    const fresh = backlogSection({ laterSub: opt.laterSub });
     old.after(fresh);
     detach(old);
     return fresh;
@@ -199,16 +217,24 @@ function board(opt = {}) {
   return { html, q, fire, swapBacklog };
 }
 
+// Each list is a container (data-bl-fold) holding its heading, its editor
+// and its body: the note, the rows and the subgroups.
 function backlogSection(opt) {
-  const web = el('div', { class: 'bl-group bl-sub', id: 'blh-web', 'data-bl-group': 'Release', 'data-bl-sub': 'Web', 'data-bl-members': 'mw', box: { top: 300, height: 80 } },
-    head(), editForm('Web', ''), list('Release', 'Web', [blRow('moe/w', 340)]));
-  const release = el('div', { class: 'bl-group', id: 'blh-release', 'data-bl-group': 'Release', 'data-bl-sub': '', 'data-bl-members': 'mr', box: { top: 160, height: 240 } },
-    head(), el('p', { class: 'bl-note' }), editForm('Release', 'Ship it.', opt.draft), list('Release', '', [blRow('moe/r1', 220), blRow('moe/r2', 260)]), web);
-  const later = el('div', { class: 'bl-group', 'data-bl-group': 'Later', 'data-bl-sub': '', box: { top: 400, height: 40 } },
-    head(), editForm('Later', ''), list('Later', '', []));
+  const web = el('div', { class: 'bl-group bl-sub', id: 'blh-web', 'data-bl-fold': '', 'data-bl-group': 'Release', 'data-bl-sub': 'Web', 'data-bl-members': 'mw', box: { top: 300, height: 80 } },
+    head('blh-web', true), editForm('Web', '', opt.webDraft), body('blh-web', list('Release', 'Web', [blRow('moe/w', 340)])));
+  const release = el('div', { class: 'bl-group', id: 'blh-release', 'data-bl-fold': '', 'data-bl-group': 'Release', 'data-bl-sub': '', 'data-bl-members': 'mr', box: { top: 160, height: 240 } },
+    head('blh-release'), editForm('Release', 'Ship it.', opt.draft), body('blh-release', el('p', { class: 'bl-note' }), list('Release', '', [blRow('moe/r1', 220), blRow('moe/r2', 260)]), web));
+  const soon = opt.laterSub ? [el('div', { class: 'bl-group bl-sub', id: 'blh-soon', 'data-bl-fold': '', 'data-bl-group': 'Later', 'data-bl-sub': 'Soon', box: { top: 420, height: 20 } },
+    head('blh-soon', true), editForm('Soon', ''), body('blh-soon', list('Later', 'Soon', [])))] : [];
+  const later = el('div', { class: 'bl-group', id: 'blh-later', 'data-bl-fold': '', 'data-bl-group': 'Later', 'data-bl-sub': '', box: { top: 400, height: 40 } },
+    head('blh-later'), editForm('Later', ''), body('blh-later', list('Later', '', []), ...soon));
+  // The picker: one destination per list (Ungrouped, Release, Release ›
+  // Web, Later), the first marked selected.
   const pick = el('form', { id: 'bl-pick', class: 'bl-form', hidden: '' },
     el('input', { name: 'ref', type: 'hidden', value: '' }), el('span', { 'data-bl-pick-ref': '' }), el('select', { name: 'dest' }, ...opts(4)), el('button', { 'data-bl-cancel': '' }));
-  return el('section', { id: 'backlog' }, list('', '', [blRow('moe/u', 100)]), release, later, opForm(), pick);
+  const ung = el('div', { class: 'bl-ung', id: 'bl-ung', 'data-bl-fold': '' },
+    el('div', { class: 'bl-head bl-root' }, toggle('bl-ung'), el('span', { class: 'bl-name' })), body('bl-ung', list('', '', [blRow('moe/u', 100)])));
+  return el('section', { id: 'backlog' }, ung, release, later, opForm(), pick);
 }
 
 const row = (b, ref) => b.q(`.bl-row[data-bl-ref="${ref}"]`);
@@ -402,15 +428,18 @@ test('the picker chosen and then cancelled, or escaped, rests again', () => {
   assert.deepEqual(submitted, []);
 });
 
-test('a heading menu closed without submitting drops its Move… choice', () => {
+test('a heading menu closed without submitting drops a half-filled New subgroup', () => {
   const b = board();
-  const menu = b.q('.bl-group[data-bl-group="Release"] .bl-menu');
-  menu.open = true;
-  choose(menu.querySelector('select'), 1);
-  assert.equal(idle(b), true);
+  const menu = b.q('#blh-release-m');
+  const add = b.q('#blh-release-n');
+  menu.open = true; add.open = true;
+  add.querySelector('input[name="name"]').value = 'Mobile';
+  assert.equal(idle(b), true, 'typed text holds the section');
   menu.open = false;
   b.fire('toggle', menu, {});
+  assert.equal(add.querySelector('input[name="name"]').value, '');
   assert.equal(idle(b), false);
+  assert.deepEqual(submitted, []);
 });
 
 test('Cancel on a returned draft restores the saved text as the default and drops the draft from the address', () => {
@@ -490,4 +519,213 @@ test('a running row dragged over the Backlog is refused there and still lands on
   const [, y] = b.html.querySelectorAll('.docket-row');
   b.fire('drop', y, { clientY: 25 });
   assert.deepEqual(submitted, [{ hash: 'dk-docket', action: 'add', ref: 'moe/run', before: 'moe/y' }]);
+});
+
+// Folding. A browser's localStorage, or one whose every call throws.
+function local() {
+  const m = new Map();
+  return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), dump: () => Object.fromEntries(m) };
+}
+const broken = () => { const f = () => { throw new Error('denied'); }; return { getItem: f, setItem: f, removeItem: f }; };
+const tog = (b, id) => b.q('#' + id + ' > .bl-head > .bl-tog');
+const bodyOf = (b, id) => b.q('#' + id + '-b');
+const folded = (b, id) => { const t = tog(b, id); return bodyOf(b, id).hidden === true && t.getAttribute('aria-expanded') === 'false'; };
+const open = (b, id) => { const t = tog(b, id); return bodyOf(b, id).hidden === false && t.getAttribute('aria-expanded') === 'true'; };
+const lists = ['bl-ung', 'blh-release', 'blh-web', 'blh-later'];
+
+test('each list folds on its own toggle, posts nothing, and a reopened parent keeps its child folded', () => {
+  const store = local();
+  const b = board({ win: { localStorage: store } });
+  for (const id of lists) {
+    assert.equal(tog(b, id).hidden, false, id + ': the script shows its toggle');
+    assert.ok(open(b, id), id + ' starts expanded');
+  }
+  b.fire('click', tog(b, 'blh-web'), {});
+  assert.ok(folded(b, 'blh-web'));
+  b.fire('click', tog(b, 'blh-release'), {});
+  assert.ok(folded(b, 'blh-release'));
+  assert.ok(open(b, 'bl-ung') && open(b, 'blh-later'), 'the other lists stay as they were');
+  assert.ok(!b.q('#blh-release > .bl-head').hidden, 'the heading stays');
+  same(doc.activeElement, tog(b, 'blh-release'), 'focus stays on the toggle');
+  b.fire('click', tog(b, 'blh-release'), {});
+  assert.ok(open(b, 'blh-release'));
+  assert.ok(folded(b, 'blh-web'), 'Web keeps its own state');
+  assert.deepEqual(submitted, [], 'a toggle posts nothing');
+  assert.deepEqual(JSON.parse(store.dump()['moe-backlog-folded']), ['blh-web']);
+  assert.equal(idle(b), false, 'a folded section still refreshes once focus leaves');
+});
+
+test('folds come back on reload and after a live swap; Ungrouped folds under its fixed key', () => {
+  const store = local();
+  let b = board({ win: { localStorage: store } });
+  b.fire('click', tog(b, 'bl-ung'), {});
+  b.fire('click', tog(b, 'blh-web'), {});
+  b = board({ win: { localStorage: store } });
+  assert.ok(folded(b, 'bl-ung') && folded(b, 'blh-web'), 'reload restores both');
+  assert.ok(open(b, 'blh-release') && open(b, 'blh-later'));
+  const fresh = b.swapBacklog();
+  assert.equal(tog(b, 'bl-ung').hidden, true, 'the swapped-in section arrives as rendered');
+  b.fire('moe:swapped', fresh, {});
+  assert.ok(folded(b, 'bl-ung') && folded(b, 'blh-web'), 'the swap takes the folds again');
+  assert.ok(open(b, 'blh-release'));
+  assert.deepEqual(JSON.parse(store.dump()['moe-backlog-folded']).sort(), ['bl-ung', 'blh-web']);
+});
+
+test('a storage that throws still folds for the page, and a reload starts expanded', () => {
+  let b = board({ win: { localStorage: broken(), sessionStorage: broken() } });
+  b.fire('click', tog(b, 'blh-release'), {});
+  assert.ok(folded(b, 'blh-release'));
+  b.swapBacklog();
+  b.fire('moe:swapped', b.q('#backlog'), {});
+  assert.ok(folded(b, 'blh-release'), 'page memory survives a live swap');
+  b = board({ win: { localStorage: broken() } });
+  assert.ok(open(b, 'blh-release'));
+  // A window whose localStorage getter itself throws.
+  b = board({ win: { get localStorage() { throw new Error('denied'); } } });
+  b.fire('click', tog(b, 'blh-later'), {});
+  assert.ok(folded(b, 'blh-later'));
+});
+
+test('folding over an open picker dismisses it as Cancel does and keeps focus on the toggle', () => {
+  const b = board();
+  const opener = row(b, 'moe/r2').querySelector('[data-bl-move]');
+  b.fire('click', opener, {});
+  const pick = b.q('#bl-pick');
+  choose(pick.querySelector('select'), 2);
+  b.fire('click', tog(b, 'blh-release'), {});
+  assert.ok(folded(b, 'blh-release'));
+  assert.equal(pick.hidden, true);
+  same(doc.activeElement, tog(b, 'blh-release'));
+  assert.equal(idle(b), false, 'its choice was reset, so the section refreshes');
+  assert.deepEqual(submitted, []);
+});
+
+test('a fold leaves an open editor or typed menu in view until Save or Cancel, then applies', () => {
+  const b = board();
+  // A subgroup's editor open inside the folding parent.
+  const web = b.q('#blh-web');
+  const webMenu = b.q('#blh-web-m');
+  webMenu.open = true;
+  b.fire('click', webMenu.querySelector('[data-bl-edit]'), {});
+  b.fire('click', tog(b, 'blh-release'), {});
+  assert.ok(open(b, 'blh-release'), 'the editor keeps Release in view');
+  assert.equal(web.querySelector('.bl-edit').hidden, false);
+  b.fire('click', web.querySelector('.bl-edit [data-bl-cancel]'), {});
+  assert.ok(folded(b, 'blh-release'), 'Cancel lets the fold apply');
+  same(doc.activeElement, tog(b, 'blh-release'), 'focus goes to the toggle standing in for the hidden menu');
+  // A group's own editor sits outside its body: folding never hides it.
+  const releaseMenu = b.q('#blh-release-m');
+  releaseMenu.open = true;
+  b.fire('click', releaseMenu.querySelector('[data-bl-edit]'), {});
+  assert.ok(folded(b, 'blh-release'));
+  assert.equal(b.q('#blh-release > .bl-edit').hidden, false, 'Edit heading works on a folded group');
+  // A half-filled New subgroup sits in the heading's menu, outside the body.
+  const add = b.q('#blh-later-n');
+  b.q('#blh-later-m').open = true; add.open = true;
+  add.querySelector('input[name="name"]').value = 'Mobile';
+  b.fire('click', tog(b, 'blh-later'), {});
+  assert.ok(folded(b, 'blh-later'));
+  assert.equal(add.open, true);
+  assert.equal(add.querySelector('input[name="name"]').value, 'Mobile', 'the typed name survives the fold');
+  assert.deepEqual(submitted, []);
+});
+
+test('a returned draft shows even under a folded parent', () => {
+  const store = local();
+  store.setItem('moe-backlog-folded', JSON.stringify(['blh-release']));
+  let b = board({ win: { localStorage: store }, draft: { name: 'Release prep', note: 'typed' } });
+  assert.ok(folded(b, 'blh-release'));
+  assert.equal(b.q('#blh-release > .bl-edit').hidden, false, "the group's own draft shows beside its folded body");
+  b = board({ win: { localStorage: store }, webDraft: { name: 'Web 2', note: '' } });
+  assert.ok(open(b, 'blh-release'), "a subgroup's draft keeps its parent in view");
+  assert.equal(tog(b, 'blh-release').getAttribute('aria-expanded'), 'true');
+  b.fire('click', b.q('#blh-web > .bl-edit [data-bl-cancel]'), {});
+  assert.ok(folded(b, 'blh-release'), 'once cancelled the saved fold applies');
+  assert.equal(idle(b), false);
+});
+
+test('a folded heading still takes drops at its end and is the one marked; row drops stay exact', () => {
+  const b = board();
+  // A run of an open list dropped on the folded Ungrouped heading.
+  b.fire('click', tog(b, 'bl-ung'), {});
+  const ungHead = b.q('#bl-ung > .bl-head');
+  b.fire('dragstart', row(b, 'moe/w'), {});
+  b.fire('dragover', ungHead, { clientY: 90 });
+  assert.ok(b.q('#bl-ung').classList.contains('drop-target'), 'the folded Ungrouped heading is marked');
+  assert.equal(marked(b).length, 1);
+  b.fire('drop', ungHead, { clientY: 90 });
+  // One dropped on the folded Release heading.
+  b.fire('click', tog(b, 'bl-ung'), {});
+  b.fire('click', tog(b, 'blh-release'), {});
+  const releaseHead = b.q('#blh-release > .bl-head');
+  b.fire('dragstart', row(b, 'moe/u'), {});
+  b.fire('dragover', releaseHead, { clientY: 170 });
+  assert.ok(b.q('#blh-release').classList.contains('drop-target'));
+  assert.equal(marked(b).length, 1);
+  b.fire('drop', releaseHead, { clientY: 170 });
+  // Between two rows of an open list the drop is still exact.
+  b.fire('click', tog(b, 'blh-release'), {});
+  b.fire('dragstart', row(b, 'moe/u'), {});
+  b.fire('drop', row(b, 'moe/r1'), { clientY: 250 });
+  assert.deepEqual(submitted.map(s => [s.action, s.ref, s.to_group, s.to_subgroup, s.before]), [
+    ['move-run', 'moe/w', '', '', ''],
+    ['move-run', 'moe/u', 'Release', '', ''],
+    ['move-run', 'moe/u', 'Release', '', 'moe/r2'],
+  ]);
+});
+
+test('a subgroup dropped on a folded group goes to the end of its subgroups', () => {
+  // Open, Later's Soon sits below y=405, so Web lands before it.
+  let b = board({ laterSub: true });
+  const drop = bb => { bb.fire('dragstart', bb.q('#blh-web > .bl-head > .bl-drag'), {}); bb.fire('dragover', bb.q('#blh-later > .bl-head'), { clientY: 405 }); };
+  drop(b);
+  assert.ok(b.q('#blh-soon').classList.contains('drop-before'));
+  b.fire('drop', b.q('#blh-later > .bl-head'), { clientY: 405 });
+  // Folded, the same release appends and marks the visible heading.
+  b = board({ laterSub: true });
+  b.fire('click', tog(b, 'blh-later'), {});
+  drop(b);
+  assert.ok(b.q('#blh-later').classList.contains('drop-target'));
+  assert.ok(!b.q('#blh-soon').classList.contains('drop-before'));
+  b.fire('drop', b.q('#blh-later > .bl-head'), { clientY: 405 });
+  assert.deepEqual(submitted.map(s => [s.action, s.group, s.subgroup, s.to_group, s.before]), [['move-heading', 'Release', 'Web', 'Later', '']]);
+});
+
+test('a folded child changes nothing a group admits', () => {
+  const b = board();
+  b.fire('click', tog(b, 'blh-web'), {});
+  const entries = b.html.querySelectorAll('.docket-row');
+  b.fire('dragstart', b.q('#blh-release > .bl-head > .bl-drag'), {});
+  b.fire('drop', entries[1], { clientY: 25 });
+  b.fire('click', tog(b, 'blh-release'), {});
+  b.fire('dragstart', b.q('#blh-release > .bl-head > .bl-drag'), {});
+  b.fire('drop', entries[1], { clientY: 25 });
+  const want = { action: 'docket-group', ref: '', group: 'Release', subgroup: '', to_group: '', to_subgroup: '', before: 'moe/y', members: 'mr', ...revs, docket: 'dk-docket' };
+  assert.deepEqual(submitted, [want, want]);
+});
+
+test('a post landing in a folded list scrolls to and, unless a drag, focuses the visible heading toggle', () => {
+  const store = local();
+  const sess = session();
+  store.setItem('moe-backlog-folded', JSON.stringify(['blh-release', 'blh-web']));
+  const at = (hash, pointer) => {
+    if (pointer) sess.setItem('moe-backlog-pointer', '1');
+    const b = board({ win: { localStorage: store, sessionStorage: sess, location: { pathname: '/', search: '', hash } } });
+    return b;
+  };
+  let b = at('#blr-moe/w');
+  same(doc.activeElement, tog(b, 'blh-release'), 'the outermost folded heading stands in');
+  assert.ok(scrolled.length === 1 && scrolled[0] === tog(b, 'blh-release'));
+  assert.ok(folded(b, 'blh-release') && folded(b, 'blh-web'), 'filing leaves the destination folded');
+  b = at('#blh-web');
+  same(doc.activeElement, tog(b, 'blh-release'));
+  b = at('#blr-moe/r1', true);
+  same(doc.activeElement, null, 'a drag takes no focus');
+  assert.ok(scrolled.length === 1 && scrolled[0] === tog(b, 'blh-release'), 'but still scrolls to the heading');
+  b = at('#blh-release');
+  assert.equal(doc.activeElement.tag, 'summary', "a folded group's own landing is its menu");
+  same(doc.activeElement.parent, b.q('#blh-release-m'));
+  assert.equal(scrolled.length, 0);
+  b = at('#blr-moe/u');
+  assert.ok('data-bl-move' in doc.activeElement.attrs, 'an open list lands as before');
 });

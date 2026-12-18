@@ -64,7 +64,7 @@ type backlogSectionVM struct {
 	// Error is a layout that could not be read; Notice and Failed are a
 	// redirected post's outcome.
 	Error, Notice, Failed string
-	// Dests are the Move… picker's destinations for a run, in order.
+	// Dests are the run picker's destinations, one per list in order.
 	Dests []backlogDestVM
 }
 
@@ -91,17 +91,13 @@ type backlogHeadingVM struct {
 	Members         string
 	List            backlogListVM
 	Subgroups       []backlogHeadingVM
-	// Siblings are the headings this one may move before, for its Move…
-	// picker: the other groups for a group; every subgroup slot for a
-	// subgroup, as parent and before.
-	Moves []backlogDestVM
 	// Draft is an edit that could not be saved, returned with the stale
 	// notice so the typed text survives.
 	Draft *backlogDraftVM
 }
 
-// backlogDestVM is one picker option: a list and the run (or heading) to
-// land before.
+// backlogDestVM is one picker option: a list and the run to land before
+// ("" for its end).
 type backlogDestVM struct {
 	Label               string
 	ToGroup, ToSubgroup string
@@ -175,62 +171,22 @@ func newBacklogSectionVM(rows []dashRowVM, l *BacklogLayout, q url.Values) *back
 	}
 	vm.Grouped = len(vm.Groups) > 0
 	vm.Dests = backlogDests(vm)
-	for i := range vm.Groups {
-		vm.Groups[i].Moves = groupMoves(vm, i)
-		for j := range vm.Groups[i].Subgroups {
-			vm.Groups[i].Subgroups[j].Moves = subgroupMoves(vm, i, j)
-		}
-	}
 	return vm
 }
 
-// backlogDests is every position a run may take: before each shown run of
-// each list, then the list's end.
+// backlogDests are the run picker's destinations: one per list, in Board
+// order (Ungrouped, then each group followed by its subgroups), each the
+// end of that list. Empty and current lists are included; a flat Backlog
+// has Ungrouped alone.
 func backlogDests(vm *backlogSectionVM) []backlogDestVM {
-	var out []backlogDestVM
-	add := func(l backlogListVM) {
-		for _, r := range l.Rows {
-			out = append(out, backlogDestVM{Label: l.Label + ": before " + r.Project + "/" + r.Run, ToGroup: l.Group, ToSubgroup: l.Subgroup, Before: r.Project + "/" + r.Run})
-		}
-		out = append(out, backlogDestVM{Label: l.Label + ": end", ToGroup: l.Group, ToSubgroup: l.Subgroup})
+	add := func(out []backlogDestVM, l backlogListVM) []backlogDestVM {
+		return append(out, backlogDestVM{Label: l.Label, ToGroup: l.Group, ToSubgroup: l.Subgroup})
 	}
-	add(vm.Ungrouped)
+	out := add(nil, vm.Ungrouped)
 	for _, g := range vm.Groups {
-		add(g.List)
+		out = add(out, g.List)
 		for _, s := range g.Subgroups {
-			add(s.List)
-		}
-	}
-	return out
-}
-
-// groupMoves are a group's positions among the other groups.
-func groupMoves(vm *backlogSectionVM, i int) []backlogDestVM {
-	var out []backlogDestVM
-	for j, g := range vm.Groups {
-		if j == i || j == i+1 {
-			continue
-		}
-		out = append(out, backlogDestVM{Label: "before " + g.Name, Before: g.Name})
-	}
-	if i != len(vm.Groups)-1 {
-		out = append(out, backlogDestVM{Label: "end"})
-	}
-	return out
-}
-
-// subgroupMoves are a subgroup's positions under any group.
-func subgroupMoves(vm *backlogSectionVM, gi, si int) []backlogDestVM {
-	var out []backlogDestVM
-	for i, g := range vm.Groups {
-		for j, s := range g.Subgroups {
-			if i == gi && (j == si || j == si+1) {
-				continue
-			}
-			out = append(out, backlogDestVM{Label: g.Name + ": before " + s.Name, ToGroup: g.Name, Before: s.Name})
-		}
-		if i != gi || si != len(g.Subgroups)-1 {
-			out = append(out, backlogDestVM{Label: g.Name + ": end", ToGroup: g.Name})
+			out = add(out, s.List)
 		}
 	}
 	return out
