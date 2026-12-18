@@ -798,3 +798,23 @@ func TestLayoutJoinsRowsByFullKey(t *testing.T) {
 		t.Fatalf("G counts %d", g.Count)
 	}
 }
+
+// A run off the docket retires its saved position on close too, in the
+// status commit, with no docket change or receipt.
+func TestCloseOffTheDocketRetiresThePosition(t *testing.T) {
+	root := seedCloseFixture(t, "tele", "solo", "sdlc", run.StatusInProgress)
+	gittest.WriteAndCommit(t, root, backlog.FileName, "# Group\n> Kept.\n\n- tele/solo\n- tele/other\n", "layout")
+	t.Setenv("MOE_HOME", root)
+	t.Setenv("NO_COLOR", "1")
+	var out, errb bytes.Buffer
+	if code := Run([]string{"sdlc", "close", "tele/solo"}, &out, &errb); code != 0 {
+		t.Fatalf("close: %s", &errb)
+	}
+	onlyChanged(t, root, "HEAD", filepath.Join(run.Dir("tele", "solo"), "run.json"), backlog.FileName)
+	if msg := lastCommitMessage(t, root); strings.Contains(msg, "MoE-Docket") {
+		t.Fatalf("close off the docket carries a docket receipt:\n%s", msg)
+	}
+	if got := readLayout(t, root); got != "# Group\n> Kept.\n\n- tele/other\n" {
+		t.Fatalf("layout after close %q", got)
+	}
+}
