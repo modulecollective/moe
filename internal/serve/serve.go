@@ -419,6 +419,7 @@ func New(opts Options) (*server, error) {
 		s.activity.recordRideRun(project, "")
 	}
 	s.children.beforeExit = s.conversationHostExit
+	s.children.onUncertain = s.conversationHostUncertain
 	s.children.onStart = func(c *child) {
 		s.conversationHostReceipt(c)
 		if project := heartbeatProject(c.id); project != "" {

@@ -82,8 +82,8 @@ func TestTemporaryAgentDoesNotFreezeRexLaunchArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := newFakeRex(t)
-	fake.reply("run", `{"block_ids":["block:A"]}`, 0)
-	fake.reply("wait", `{"exit_code":0}`, 0)
+	fake.nextBlocks("block:A")
+	fake.autoExit(0)
 	s := rexServer(t, fake, Options{Root: root, MoeBin: "/bin/true", Heartbeat: &fakeHeartbeat{due: []string{DocketSubject}}})
 	s.heartbeatTick()
 	c, ok := s.children.get("heartbeat:docket")
@@ -93,7 +93,7 @@ func TestTemporaryAgentDoesNotFreezeRexLaunchArguments(t *testing.T) {
 	waitFor(t, "Rex settlement", c.isSettled)
 	launches := 0
 	for _, call := range fake.calls() {
-		if strings.HasPrefix(call, "run ") {
+		if strings.HasPrefix(call, "do launch ") {
 			launches++
 			if strings.Contains(call, "--agent") || strings.Contains(call, "MOE_FORCE_AGENT=") {
 				t.Fatalf("temporary choice frozen into host arguments: %s", call)

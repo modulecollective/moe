@@ -58,7 +58,7 @@ func TestServePauseCLIWriter(t *testing.T) {
 			t.Fatalf("extra operands %v: %d %s", args, code, &out)
 		}
 	}
-	if got := strings.Join(completeWords(root, []string{"serve", ""}), ","); got != "pause,status,unpause" {
+	if got := strings.Join(completeWords(root, []string{"serve", ""}), ","); got != "pause,resolve-rex,status,unpause" {
 		t.Fatalf("completion: %s", got)
 	}
 	if err := os.WriteFile(filepath.Join(root, overrides.FileName), []byte("bad"), 0o644); err != nil {

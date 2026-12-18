@@ -29,15 +29,15 @@ func rexWorkersDone(h *rexHost) <-chan struct{} {
 
 func TestRexWorkerJoinIncludesFinalClose(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.reply("run", `{"block_ids":["block:A"]}`, 0)
-	fake.reply("wait", `{"exit_code":0}`, 0)
-	fake.reply("capture", "final screen", 0)
+	fake.nextBlocks("block:A")
+	fake.autoExit(0)
+	fake.setScreen("final screen")
 	gate := &fakeHeartbeat{due: []string{DocketSubject}}
 	s := rexServer(t, fake, Options{Root: t.TempDir(), MoeBin: "/bin/true", Heartbeat: gate})
-	fake.hold("block-close")
+	fake.hold("do-close")
 	// Release non-cancellable calls even when an assertion fails, before
 	// the server cleanup joins workers and removes their fixtures.
-	t.Cleanup(func() { fake.release("block-close") })
+	t.Cleanup(func() { fake.release("do-close") })
 	exited := make(chan struct{})
 	onExit := s.children.onExit
 	s.children.onExit = func(id string, at time.Time, err error, tail string) {
@@ -46,7 +46,7 @@ func TestRexWorkerJoinIncludesFinalClose(t *testing.T) {
 	}
 
 	s.heartbeatTick()
-	waitFor(t, "held final close", func() bool { return fake.called("block close block:A") })
+	waitFor(t, "held final close", func() bool { return fake.called("do close block:A") })
 	c, _ := s.children.get("heartbeat:docket")
 	select {
 	case <-c.done:
@@ -66,16 +66,21 @@ func TestRexWorkerJoinIncludesFinalClose(t *testing.T) {
 		t.Fatal("join returned while final close was held")
 	case <-time.After(50 * time.Millisecond):
 	}
-	fake.release("block-close")
+	fake.release("do-close")
 	select {
 	case <-joined:
 	case <-time.After(5 * time.Second):
 		t.Fatal("join did not return after final close was released")
 	}
-	if c.tail() != "final screen\n" || !slices.Equal(gate.cleanList(), []bool{true}) {
+	if c.tail() != "final screen" || !slices.Equal(gate.cleanList(), []bool{true}) {
 		t.Fatalf("completion lost: tail %q, clean %v", c.tail(), gate.cleanList())
 	}
-	if calls := fake.calls(); len(calls) != 6 || calls[3] != "capture -b block:A --trim" || calls[4] != "block rename -s session:S block:A done:heartbeat:docket" || calls[5] != "block close block:A" {
+	want := []string{
+		"do capture block:A heartbeat:docket@I1 code=0 @I1",
+		"do rename block:A heartbeat:docket@I1 -> done:heartbeat:docket@I1 code=0 @I1",
+		"do close block:A done:heartbeat:docket@I1 code=0 @I1",
+	}
+	if calls := fake.calls(); len(calls) < 3 || !slices.Equal(calls[len(calls)-3:], want) {
 		t.Fatalf("unexpected completed calls: %q", calls)
 	}
 }
@@ -94,8 +99,8 @@ func (h *heldRideEndedHeartbeat) RideEnded(project string, clean bool) {
 
 func TestRexWorkerJoinIncludesHeartbeatCompletion(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.reply("run", `{"block_ids":["block:A"]}`, 0)
-	fake.reply("wait", `{"exit_code":1}`, 1)
+	fake.nextBlocks("block:A")
+	fake.autoExit(1)
 	gate := &heldRideEndedHeartbeat{
 		fakeHeartbeat: fakeHeartbeat{due: []string{DocketSubject}},
 		entered:       make(chan struct{}), release: make(chan struct{}),
@@ -126,7 +131,7 @@ func TestRexWorkerJoinIncludesHeartbeatCompletion(t *testing.T) {
 	if !slices.Equal(gate.cleanList(), []bool{false}) || s.heartbeat.fails[DocketSubject] != 1 || s.heartbeat.skip[DocketSubject] != 1 {
 		t.Fatalf("completion lost: clean %v, failures %v, skips %v", gate.cleanList(), s.heartbeat.fails, s.heartbeat.skip)
 	}
-	if fake.called("block close") {
+	if fake.did("close") {
 		t.Fatal("failed block closed")
 	}
 }
@@ -139,9 +144,10 @@ func TestRexWorkerCancellationLeavesLiveJob(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			fake := newFakeRex(t)
-			fake.reply("run", `{"block_ids":["block:A"]}`, 0)
-			fake.reply("block-ls", `{"blocks":[{"block_id":"block:A","label":"heartbeat:docket"}]}`, 0)
-			fake.hold("wait")
+			fake.nextBlocks("block:A")
+			if adopted {
+				fake.addBlock("session:S", "block:A", "heartbeat:docket@I1", nil)
+			}
 			gate := &fakeHeartbeat{due: []string{DocketSubject}}
 			s := rexServer(t, fake, Options{Root: t.TempDir(), MoeBin: "/bin/true", Heartbeat: gate})
 			if adopted {
@@ -156,7 +162,7 @@ func TestRexWorkerCancellationLeavesLiveJob(t *testing.T) {
 			if err := os.WriteFile(path, []byte("sentinel\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			waitFor(t, "live Rex wait", func() bool { return fake.called("wait --json block:A") })
+			waitFor(t, "live Rex wait", func() bool { return fake.called("wait --json --for 30s -s session:S block:A") })
 			before := fake.calls()
 			h := testRex(s.children)
 			h.cancel()
@@ -184,7 +190,7 @@ func TestRexHeartbeatPublishedExitWinsCancellation(t *testing.T) {
 	for _, adopted := range []bool{false, true} {
 		t.Run(map[bool]string{false: "dispatched", true: "adopted"}[adopted], func(t *testing.T) {
 			fake := newFakeRex(t)
-			fake.reply("wait", `{"exit_code":1}`, 1)
+			fake.addBlock("session:S", "block:A", "heartbeat:docket@I1", intp(1))
 			gate := &fakeHeartbeat{}
 			s := rexServer(t, fake, Options{Root: t.TempDir(), Heartbeat: gate})
 			entered, unblock := make(chan struct{}), make(chan struct{})
@@ -196,7 +202,7 @@ func TestRexHeartbeatPublishedExitWinsCancellation(t *testing.T) {
 				<-unblock
 				original(id, at, err, tail)
 			}
-			c := testRex(s.children).register("heartbeat:docket", "block:A", adopted, io.Discard)
+			c := testRex(s.children).register(rexJob{instance: "I1", session: "session:S", block: "block:A", id: "heartbeat:docket", label: "heartbeat:docket@I1"}, adopted, io.Discard)
 			select {
 			case <-entered:
 			case <-time.After(5 * time.Second):

@@ -33,6 +33,9 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && (args[0] == "pause" || args[0] == "unpause" || args[0] == "status") {
 		return runServePause(args, stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "resolve-rex" {
+		return runServeResolveRex(args[1:], stdout, stderr)
+	}
 
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -45,6 +48,8 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "moe serve pause|unpause|status: global pause of new docket rides.")
 		moePrintln(stderr, "A ride already started may finish.")
 		moePrintln(stderr, "These commands work with serve stopped; unpause grants no consent.")
+		moePrintln(stderr, "moe serve resolve-rex: with serve stopped, record that a Rex handoff")
+		moePrintln(stderr, "whose exit was lost has stopped (see its own usage).")
 		moePrintln(stderr, "Runs the moe server: serves the web UI, pushes pending bureaucracy")
 		moePrintln(stderr, "journal commits to origin, and optionally runs the heartbeat with")
 		moePrintln(stderr, "--dynamic. Journal pushing runs armed or unarmed; it does not ship")

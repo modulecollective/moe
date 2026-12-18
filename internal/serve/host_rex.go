@@ -14,12 +14,19 @@ import (
 
 // spawn launches a job as a Rex block and registers it under id.
 //
-// Retention ends here: close the previous child's block and every done
-// block for this id, including screens retained across serve restarts.
-// Uncertain listing or cleanup holds this launch for the next tick.
+// A heartbeat binds to the instance its own preflight reads; a conversation
+// handoff binds to the instance and session its committed dispatch records,
+// read back here. Every Rex call below is checked against that instance.
 //
-// Preflight failures never reach Rex run. Once Rex run is called, an
-// error may be a lost reply. Read back the original label to adopt it.
+// Retention ends here: close the previous child's block and every done
+// block for this id on the same instance, including screens retained
+// across serve restarts. Screens from another instance, or from before
+// instances were recorded, are never touched. Uncertain listing or cleanup
+// holds this launch for the next tick.
+//
+// Preflight failures never reach the launch. Once it is called, an error
+// may be a lost reply: read back the original label on the same instance
+// and session to adopt it.
 //
 // children.spawn holds spawnMu across heartbeat and conversation launches.
 func (h *rexHost) spawn(id, moeBin string, args []string, root string, logger io.Writer) (*child, error) {
@@ -27,60 +34,77 @@ func (h *rexHost) spawn(id, moeBin string, args []string, root string, logger io
 	if err := h.ctx.Err(); err != nil {
 		return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
 	}
+	var job rexJob
+	if conversationJob(id) != "" {
+		var err error
+		if job, err = h.dispatchBinding(id); err != nil {
+			return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
+		}
+	} else {
+		instance, session, err := h.prepare()
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
+		}
+		job = rexJob{instance: instance, session: session, id: id, label: heartbeatLabel(id, instance)}
+	}
+
 	cs.mu.RLock()
 	prev, had := cs.all[id]
-	previousBlock := h.jobs[prev]
+	previous, hadJob := h.jobs[prev]
 	cs.mu.RUnlock()
 
-	var active string
-	var blocks []string
-	var sessionMissing bool
-	seen := map[string]bool{}
-	if had && previousBlock != "" {
-		blocks = append(blocks, previousBlock)
-		seen[previousBlock] = true
-	}
-	if session := h.sessionID(); session != "" {
-		bs, err := h.blocks(session)
-		if err != nil {
-			if present, probeErr := h.sessionPresent(session); probeErr != nil || present {
-				return nil, fmt.Errorf("%w: list kept rex blocks: %w (session present: %t, check: %v)", errChildNotSpawned, err, present, probeErr)
-			}
-			sessionMissing = true
-		}
-		if err := validateOwnedBlocks(bs); err != nil {
+	bs, absent, err := h.list(job.instance, job.session)
+	if err != nil {
+		if errors.Is(err, errRexIdentity) {
 			return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
 		}
-		if err := validateConversationBlocks(h.root, bs); err != nil {
-			return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
+		return nil, fmt.Errorf("%w: list kept rex blocks: %w", errChildNotSpawned, err)
+	}
+	if absent && conversationJob(id) != "" {
+		return nil, fmt.Errorf("%w: recorded rex session %s is gone on instance %s", errChildNotSpawned, job.session, job.instance)
+	}
+	if err := validateOwnedBlocks(bs); err != nil {
+		return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
+	}
+	if err := validateConversationBlocks(h.root, bs); err != nil {
+		return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
+	}
+	var retained []rexJob
+	for _, b := range bs {
+		owned, _, _ := parseOwnedLabel(b.Label)
+		if owned.id != id {
+			continue
 		}
-		for _, b := range bs {
-			if b.Label == id {
-				active = b.ID
-			}
-			if b.Label == "done:"+id && !seen[b.ID] {
-				blocks = append(blocks, b.ID)
-				seen[b.ID] = true
-			}
+		switch {
+		case !owned.done && b.Label == job.label:
+			job.block = b.ID
+			return h.register(job, false, logger), nil
+		case !owned.done:
+			// An active label from another instance, or from before
+			// instances were recorded: its job may still be running.
+			return nil, fmt.Errorf("%w: rex block %s carries %q from another server instance; confirm that job stopped, then remove its label", errChildNotSpawned, b.ID, b.Label)
+		case b.Label == job.doneLabel() && (!hadJob || previous.block != b.ID):
+			retained = append(retained, rexJob{instance: job.instance, session: job.session, block: b.ID, id: id, label: job.label})
 		}
 	}
-	if active != "" {
-		return h.register(id, active, false, logger), nil
-	}
-	for _, block := range blocks {
-		// A kept block the operator closed by hand, or that went with
-		// its server, fails the close with nothing left to close. Only a
-		// block still in the session holds the launch back.
-		if err := h.closeBlock(block); err != nil {
-			if found, ferr := h.findBlock(block); ferr != nil || found != "" {
-				return nil, fmt.Errorf("%w: close kept rex block %s: %w", errChildNotSpawned, block, err)
+	if had && hadJob {
+		var code *int
+		if exited, exitErr := prev.snapshot(); exited {
+			if c, ok := observedCode(exitErr); ok {
+				code = &c
 			}
 		}
-	}
-	if had {
+		if err := h.closeRetained(previous, code); err != nil {
+			return nil, err
+		}
 		cs.mu.Lock()
 		delete(h.jobs, prev)
 		cs.mu.Unlock()
+	}
+	for _, kept := range retained {
+		if err := h.closeRetained(kept, nil); err != nil {
+			return nil, err
+		}
 	}
 
 	// The same two variables serve adds for a local child.
@@ -88,45 +112,110 @@ func (h *rexHost) spawn(id, moeBin string, args []string, root string, logger io
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
 	}
-	if sessionMissing && conversationJob(id) != "" {
-		h.logf("rex: recorded session is gone before launch of %s — creating a replacement", id)
-		if err := h.establish(); err != nil {
-			return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
+	if absent {
+		// A recurring heartbeat recovers a session its instance proves gone.
+		h.logf("rex: session %s is gone — creating a replacement", job.session)
+		if h.sessionID() == job.session {
+			if err := h.establish(job.instance); err != nil {
+				return nil, fmt.Errorf("%w: %w", errChildNotSpawned, err)
+			}
 		}
+		job.session = h.sessionID()
 	}
 	if cs.beforeLaunch != nil {
 		cs.beforeLaunch(id)
 	}
-	block, err := h.launch(id, argv)
+	block, err := h.launch(job.instance, job.session, job.label, argv)
 	if errors.Is(err, errChildNotSpawned) {
 		return nil, err
 	}
 	if err != nil {
-		found, ferr := h.findLabel(id)
+		found, ferr := h.findLabel(job.instance, job.session, job.label)
 		if ferr != nil || found == "" {
 			return nil, fmt.Errorf("rex launch unresolved: %w", err)
 		}
 		h.logf("rex: launch of %s reported %v, but block %s carries its label — taking it", id, err, found)
 		block = found
 	}
-	return h.register(id, block, false, logger), nil
+	job.block = block
+	return h.register(job, false, logger), nil
+}
+
+// closeRetained closes a reported screen of this job id on the instance
+// that created it. A screen from another instance stays for the operator.
+func (h *rexHost) closeRetained(kept rexJob, code *int) error {
+	_, _, err := h.mutate(context.Background(), "close", kept, kept.doneLabel(), code)
+	if errors.Is(err, errRexIdentity) {
+		h.logf("rex: leaving retained block %s: %v", kept.block, err)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("%w: close kept rex block %s: %w", errChildNotSpawned, kept.block, err)
+	}
+	return nil
+}
+
+// observedCode is the exit code a reported child's error carries.
+func observedCode(exitErr error) (int, bool) {
+	if exitErr == nil {
+		return 0, true
+	}
+	if errors.Is(exitErr, errRexBlockGone) {
+		return 0, false
+	}
+	var exited interface{ ExitCode() int }
+	if errors.As(exitErr, &exited) {
+		return exited.ExitCode(), true
+	}
+	return 0, false
+}
+
+// dispatchBinding reads the committed Rex dispatch of a conversation child.
+// A dispatch without an instance and session confers no authority.
+func (h *rexHost) dispatchBinding(id string) (rexJob, error) {
+	l, err := (&conversation.Store{Root: h.root}).ReadLaunch(conversationJob(id))
+	if err != nil {
+		return rexJob{}, err
+	}
+	dispatch, ok := launchEvidence(l, conversation.LaunchDispatching)
+	if !ok || dispatch.Host != "rex" {
+		return rexJob{}, errors.New("launch has no Rex dispatch")
+	}
+	if dispatch.Instance == "" {
+		return rexJob{}, &rexIdentityError{}
+	}
+	return rexJob{instance: dispatch.Instance, session: dispatch.Session, id: id, label: id}, nil
 }
 
 // register records a Rex-hosted child and starts its watcher. how is
 // the activity ring's word for it: "started" or "adopted".
-func (h *rexHost) register(id, block string, adopted bool, logger io.Writer) *child {
+func (h *rexHost) register(job rexJob, adopted bool, logger io.Writer) *child {
 	cs := h.children
 	how := "started"
 	if adopted {
 		how = "adopted"
 	}
+	c := &child{id: job.id, host: "rex", job: job.block, started: time.Now(), done: make(chan struct{}), settled: make(chan struct{})}
+	cs.mu.Lock()
+	delete(h.jobs, cs.all[job.id])
+	h.jobs[c] = job
+	cs.mu.Unlock()
+	cs.register(c, how+" in rex block "+job.block+" on instance "+job.instance)
+	h.workers.Go(func() { h.watch(c, job, logger) })
+	return c
+}
+
+// hold registers a heartbeat child for a block serve cannot bind: it keeps
+// the automatic slot, visibly, and never reports an exit.
+func (h *rexHost) hold(id, block, reason string) *child {
+	cs := h.children
 	c := &child{id: id, host: "rex", job: block, started: time.Now(), done: make(chan struct{}), settled: make(chan struct{})}
+	c.setHold(reason)
 	cs.mu.Lock()
 	delete(h.jobs, cs.all[id])
-	h.jobs[c] = block
 	cs.mu.Unlock()
-	cs.register(c, how+" in rex block "+block)
-	h.workers.Go(func() { h.watch(c, block, logger) })
+	cs.register(c, "held: "+reason)
+	h.logf("heartbeat: holding %s — %s", id, reason)
 	return c
 }
 
@@ -136,10 +225,16 @@ func (h *rexHost) register(id, block string, adopted bool, logger io.Writer) *ch
 // screen until the next launch of the same id.
 //
 // A shutdown returns without finishing: the job is Rex's, and a
-// restarted serve adopts it.
-func (h *rexHost) watch(c *child, block string, logger io.Writer) {
-	code, err := h.waitExit(block)
+// restarted serve adopts it. So does a change of server instance, which
+// leaves the child unsettled: a conversation launch records why its exit
+// is unknown, and a heartbeat holds the automatic slot.
+func (h *rexHost) watch(c *child, job rexJob, logger io.Writer) {
+	code, err := h.waitExit(job)
 	if errors.Is(err, context.Canceled) {
+		return
+	}
+	if errors.Is(err, errRexIdentity) {
+		h.obsolete(c, job, err)
 		return
 	}
 	var exitErr error
@@ -151,8 +246,8 @@ func (h *rexHost) watch(c *child, block string, logger io.Writer) {
 	}
 	if err == nil {
 		// A failed capture costs the tail, never the exit.
-		if screen, cerr := h.capture(block); cerr != nil {
-			h.logf("rex: capture block %s: %v", block, cerr)
+		if screen, cerr := h.capture(job, code); cerr != nil {
+			h.logf("rex: capture block %s: %v", job.block, cerr)
 		} else {
 			c.appendTail([]byte(screen))
 		}
@@ -165,12 +260,18 @@ func (h *rexHost) watch(c *child, block string, logger io.Writer) {
 	if errors.Is(err, errRexBlockGone) {
 		return
 	}
-	present, ackErr := h.acknowledge(block, c.id)
-	if ackErr != nil || (exitErr != nil && !quotaDeferred(exitErr)) {
+	present, ackErr := h.acknowledge(job, code)
+	if ackErr != nil {
+		if errors.Is(ackErr, errRexIdentity) {
+			h.logf("rex: block %s left as it is: %v", job.block, ackErr)
+		}
+		return
+	}
+	if exitErr != nil && !quotaDeferred(exitErr) {
 		return
 	}
 	if conversationJob(c.id) != "" {
-		if present && !h.retireConversationBlock(block) {
+		if present && !h.retire(job, job.doneLabel(), &code) {
 			return
 		}
 		cs := h.children
@@ -181,30 +282,25 @@ func (h *rexHost) watch(c *child, block string, logger io.Writer) {
 		}
 		cs.mu.Unlock()
 	} else if present {
-		if err := h.closeBlock(block); err != nil {
-			h.logf("rex: close block %s: %v", block, err)
+		if _, _, err := h.mutate(context.Background(), "close", job, job.doneLabel(), &code); err != nil {
+			h.logf("rex: close block %s: %v", job.block, err)
 		}
 	}
 }
 
-// Retry by block ID. A lost close reply is settled by confirmed absence.
-func (h *rexHost) retireConversationBlock(block string) bool {
-	for h.ctx.Err() == nil {
-		if _, err := h.call(h.ctx, "block", "close", block); err != nil {
-			h.logf("rex: close block %s: %v — checking for removal", block, err)
-			if id, readErr := h.findBlock(block); readErr == nil && id == "" {
-				return true
-			}
-		} else {
-			return true
+// obsolete stops an observer whose job's server instance is gone without
+// publishing success or failure.
+func (h *rexHost) obsolete(c *child, job rexJob, err error) {
+	reason := fmt.Sprintf("rex block %s cannot be bound to its job: %v", job.block, err)
+	if conversationJob(c.id) != "" {
+		h.logf("rex: %s — its outcome is unknown", reason)
+		if h.children.onUncertain != nil {
+			h.children.onUncertain(c, err)
 		}
-		select {
-		case <-h.ctx.Done():
-			return false
-		case <-time.After(rexRetryDelay):
-		}
+		return
 	}
-	return false
+	c.setHold(reason + "; confirm that job stopped, remove its label in Rex and restart serve")
+	h.logf("heartbeat: holding %s — %s", c.id, c.holdReason())
 }
 
 // selectHost is the only composition point. Identity is inspected before fallback.
@@ -243,7 +339,11 @@ func (h *rexHost) reconcile() error {
 		return fmt.Errorf("rex host unusable: %w", h.permanentErr)
 	}
 	if h.candidate != "" {
-		if err := h.establish(); err != nil {
+		instance, err := h.rexStatus(h.ctx)
+		if err != nil {
+			return err
+		}
+		if err := h.establish(instance); err != nil {
 			return err
 		}
 	}
@@ -283,16 +383,22 @@ func (h *rexHost) reconcile() error {
 }
 func (h *rexHost) shutdown(context.Context, io.Writer) { h.cancel() }
 
-// adopt picks up the jobs a previous serve launched. The session's
-// blocks labelled "heartbeat:<project>" are registered under that id and
-// watched: a live one holds its project's single-flight until it exits,
-// and an exited one is consumed at once. Either way the exit runs the
-// ordinary hooks — emit file, activity, log line, webhook — and the
-// backoff ledger, but not the gate's RideEnded, because this serve never saw
-// the dispatch. Done labels never report another exit. Successful
-// conversation blocks may still need retirement. The emit file is left
-// for an active job's exit to read, since
-// that job may still write it.
+// adopt picks up the jobs a previous serve launched on the server instance
+// answering now. Active heartbeat blocks labelled for this instance are
+// registered and watched: a live one holds its project's single-flight
+// until it exits, and an exited one is consumed at once. Either way the
+// exit runs the ordinary hooks — emit file, activity, log line, webhook —
+// and the backoff ledger, but not the gate's RideEnded, because this serve
+// never saw the dispatch. An active heartbeat block from another instance,
+// or from before instances were recorded, holds the slot visibly instead.
+//
+// A conversation block is registered only when its committed dispatch
+// names this instance and session and its launch is unsettled; otherwise
+// the launch monitor records why its outcome is unknown. A settled launch
+// whose block still carries its active label only finishes cleanup, from a
+// matching receipt and an exit the instance confirms. Done labels never
+// report another exit. The emit file is left for an active job's exit to
+// read, since that job may still write it.
 //
 // An unreadable listing holds dispatch until a retry reconciles the jobs
 // or a valid session listing proves absence. Even then the old identity
@@ -302,15 +408,15 @@ func (h *rexHost) adopt() error {
 	if session == "" {
 		return nil
 	}
-	bs, err := h.blocks(session)
+	instance, err := h.rexStatus(h.ctx)
 	if err != nil {
-		present, probeErr := h.sessionPresent(session)
-		if probeErr != nil {
-			return fmt.Errorf("rex session %s unreadable: %w (check session: %v)", session, err, probeErr)
-		}
-		if present {
-			return fmt.Errorf("rex session %s unreadable: %w", session, err)
-		}
+		return err
+	}
+	bs, absent, err := h.list(instance, session)
+	if err != nil {
+		return fmt.Errorf("rex session %s unreadable: %w", session, err)
+	}
+	if absent {
 		return nil
 	}
 	if err := validateOwnedBlocks(bs); err != nil {
@@ -319,65 +425,76 @@ func (h *rexHost) adopt() error {
 	if err := validateConversationBlocks(h.root, bs); err != nil {
 		return err
 	}
-	var retire []string
 	store := &conversation.Store{Root: h.root}
+	type cleanup struct {
+		job      rexJob
+		label    string
+		code     int
+		finished bool // rename first, then close only on success
+	}
+	var cleanups []cleanup
 	for _, b := range bs {
-		label, done := strings.CutPrefix(b.Label, "done:")
-		if id := conversationJob(label); done && id != "" {
-			l, err := store.ReadLaunch(id)
+		owned, ok, _ := parseOwnedLabel(b.Label)
+		if !ok {
+			continue
+		}
+		if launchID := conversationJob(owned.id); launchID != "" {
+			l, err := store.ReadLaunch(launchID)
 			if err != nil {
 				return err
 			}
-			receipt, known := launchEvidence(l, conversation.LaunchHostReceipt)
+			dispatch, _ := launchEvidence(l, conversation.LaunchDispatching)
+			job := rexJob{instance: dispatch.Instance, session: dispatch.Session, block: b.ID, id: owned.id, label: owned.id}
+			bound := dispatch.Instance == instance && dispatch.Session == session
+			receipt, receipted := launchEvidence(l, conversation.LaunchHostReceipt)
 			exit, exited := launchEvidence(l, conversation.LaunchExited)
-			if known && receipt.Job == b.ID && exited && (*exit.ExitCode == 0 || quotaDeferred(rexExit(*exit.ExitCode))) {
-				retire = append(retire, receipt.Job)
+			switch {
+			case !bound:
+				h.logf("rex: block %s (%s) is not bound to instance %s; leaving it alone", b.ID, b.Label, instance)
+			case owned.done:
+				if receipted && receipt.Job == b.ID && exited && (*exit.ExitCode == 0 || quotaDeferred(rexExit(*exit.ExitCode))) {
+					cleanups = append(cleanups, cleanup{job: job, label: b.Label, code: *exit.ExitCode})
+				}
+			case l.Settled():
+				if receipted && receipt.Job == b.ID && exited {
+					cleanups = append(cleanups, cleanup{job: job, label: b.Label, code: *exit.ExitCode, finished: true})
+				}
+			default:
+				if prior, ok := h.children.get(owned.id); ok && !prior.isSettled() {
+					continue
+				}
+				h.register(job, true, h.logger)
 			}
+			continue
 		}
-	}
-	for _, block := range retire {
-		h.workers.Go(func() { h.retireConversationBlock(block) })
-	}
-	for _, b := range bs {
-		if conversationJob(b.Label) != "" {
-			if prior, ok := h.children.get(b.Label); ok && !prior.isSettled() {
+		if owned.done {
+			continue
+		}
+		switch owned.instance {
+		case instance:
+			h.register(rexJob{instance: instance, session: session, block: b.ID, id: owned.id, label: b.Label}, true, h.logger)
+			h.logf("heartbeat: adopted %s from rex block %s", heartbeatProject(owned.id), b.ID)
+		default:
+			if prior, ok := h.children.get(owned.id); ok && !prior.isSettled() {
 				continue
 			}
-			h.register(b.Label, b.ID, true, h.logger)
-			continue
+			from := "before server instances were recorded"
+			if owned.instance != "" {
+				from = "by server instance " + owned.instance
+			}
+			h.hold(owned.id, b.ID, fmt.Sprintf("rex block %s was started %s, and server instance %s cannot vouch for it; confirm that job stopped, remove its label in Rex and restart serve", b.ID, from, instance))
 		}
-		project := heartbeatProject(b.Label)
-		if project == "" {
-			continue
-		}
-		h.register(b.Label, b.ID, true, h.logger)
-		h.logf("heartbeat: adopted %s from rex block %s", project, b.ID)
 	}
-
-	return nil
-}
-
-// Validate the whole list before any observer or path access can start.
-func validateOwnedBlocks(bs []rexBlock) error {
-	seen := map[string]bool{}
-	for _, b := range bs {
-		label := b.Label
-		label = strings.TrimPrefix(label, "done:")
-		heartbeat := strings.HasPrefix(label, heartbeatChildPrefix)
-		explicit := strings.HasPrefix(label, conversationChildPrefix)
-		if !heartbeat && !explicit {
-			continue
-		}
-		if (heartbeat && heartbeatProject(label) == "") || (explicit && conversationJob(label) == "") {
-			return fmt.Errorf("rex malformed owned label %q", b.Label)
-		}
-		if b.Label != label {
-			continue
-		}
-		if seen[label] {
-			return fmt.Errorf("rex duplicate active label %q", label)
-		}
-		seen[label] = true
+	for _, c := range cleanups {
+		h.workers.Go(func() {
+			code := c.code
+			if c.finished {
+				if present, err := h.acknowledge(c.job, code); err != nil || !present || (code != 0 && !quotaDeferred(rexExit(code))) {
+					return
+				}
+			}
+			h.retire(c.job, c.job.doneLabel(), &code)
+		})
 	}
 	return nil
 }

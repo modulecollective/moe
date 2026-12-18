@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -90,7 +89,7 @@ func quietConversationJobs(t *testing.T, store *conversation.Store, n int) []con
 	for i := range n {
 		l := prepareQuietLaunch(t, store, fmt.Sprintf("quiet-%d", i))
 		owner := fmt.Sprintf("gone-owner-%d", i)
-		quietEvent(t, store, l.ID, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+		quietEvent(t, store, l.ID, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex", Instance: "I1", Session: "session:S"})
 		quietEvent(t, store, l.ID, conversation.LaunchEvent{Kind: conversation.LaunchHostReceipt, Host: "rex", Job: quietBlock(i)})
 		quietEvent(t, store, l.ID, conversation.LaunchEvent{Kind: conversation.LaunchClaimed, Owner: owner})
 		quietEvent(t, store, l.ID, conversation.LaunchEvent{Kind: conversation.LaunchAdmitted, Owner: owner, Stage: "build"})
@@ -100,33 +99,15 @@ func quietConversationJobs(t *testing.T, store *conversation.Store, n int) []con
 }
 
 // quietRex is a session holding each launch's open block. Every shell is
-// still running (a null last exit), and each wait sleeps without polling.
+// still running, and each wait is held until the test releases it.
 func quietRex(t *testing.T, launches []conversation.Launch) *fakeRex {
 	t.Helper()
 	fake := newFakeRex(t)
-	var blocks []rexBlock
 	for i, l := range launches {
-		blocks = append(blocks, rexBlock{ID: quietBlock(i), Label: conversationChildPrefix + l.ID})
+		fake.addBlock("session:S", quietBlock(i), conversationChildPrefix+l.ID, nil)
 	}
-	fake.trackBlocks(blocks...)
-	fake.reply("ls", `{"sessions":[{"session_id":"session:S"}]}`, 0)
-	fake.reply("block-call", `{"last_exit":null}`, 0)
-	fake.reply("wait", "", 1)
-	body, err := os.ReadFile(fake.bin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := "while [ -e \"$D/$k.hold\" ]"
-	sleeper := "if [ \"$k\" = wait ] && [ -e \"$D/wait.sleep\" ]; then exec sleep 86400; fi\n" + old
-	if strings.Count(string(body), old) != 1 {
-		t.Fatal("fake mutation did not match")
-	}
-	if err := os.WriteFile(fake.bin, []byte(strings.Replace(string(body), old, sleeper, 1)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(fake.dir+"/wait.sleep", nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	fake.hold("wait")
+	t.Cleanup(func() { fake.release("wait") })
 	return fake
 }
 
@@ -225,7 +206,7 @@ func TestConversationJobsMeasureIdleCPU(t *testing.T) {
 	if got := gittest.HeadSHA(t, root); got != head {
 		t.Errorf("idle monitor wrote the journal: %s -> %s", head, got)
 	}
-	if fake.called("run ") || fake.called("block rename ") || fake.called("block close ") {
+	if fake.did("launch") || fake.did("rename") || fake.did("close") {
 		t.Errorf("idle monitor launched or acknowledged: %q", fake.calls())
 	}
 }

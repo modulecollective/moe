@@ -203,17 +203,31 @@ func TestConversationLocalKnownSpawnFailureDoesNotBecomeUnknownOrRetry(t *testin
 	}
 }
 
+// rexDispatch records a Rex dispatch bound to the fake's first server
+// instance and session, as serve commits it before launching.
+func rexDispatch(t *testing.T, store *conversation.Store, l conversation.Launch) conversation.Launch {
+	t.Helper()
+	return jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex", Instance: "I1", Session: "session:S"})
+}
+
+// conversationRex installs a ready Rex host on the fake's session:S.
+func conversationRex(t *testing.T, s *server, fake *fakeRex) *rexHost {
+	t.Helper()
+	h := newRexHost(fake.bin, s.opts.Root, io.Discard)
+	h.session = "session:S"
+	installTestRex(s.children, h)
+	t.Cleanup(func() { h.cancel(); waitRexWorkers(t, h) })
+	return h
+}
+
 func TestConversationRexUnknownAdoptsSameLabelWithoutDispatchingAgain(t *testing.T) {
 	store, l := conversationJobFixture(t)
-	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+	l = rexDispatch(t, store, l)
 	bin, argv := argvRecorder(t, 0)
 	s, jobs := conversationJobServer(t, store, bin)
 	fake := newFakeRex(t)
-	fake.reply("block-ls", "", 1)
-	fake.reply("ls", "", 1)
-	h := newRexHost(fake.bin, store.Root, io.Discard)
-	h.session = "session:S"
-	installTestRex(s.children, h)
+	fake.fail("do-list", 1)
+	h := conversationRex(t, s, fake)
 	h.ready = false
 	started, exited := s.children.onStart, s.children.onExit
 	registrations, callbacks := 0, 0
@@ -226,14 +240,13 @@ func TestConversationRexUnknownAdoptsSameLabelWithoutDispatchingAgain(t *testing
 		t.Fatal(err)
 	}
 	jobResult(t, store, l.ID, "launch status unknown")
-	if argv() != "" || fake.called("run ") {
+	if argv() != "" || fake.did("launch") {
 		t.Fatal("unreachable recorded Rex host fell back or relaunched")
 	}
-	fake.reply("block-ls", `{"blocks":[{"block_id":"block:original","label":"`+conversationChildPrefix+l.ID+`"}]}`, 0)
-	fake.reply("block-call", `{"last_exit":null}`, 0)
-	fake.reply("wait", `{"exit_code":7}`, 1)
+	fake.fail("do-list", 0)
+	fake.addBlock("session:S", "block:original", conversationChildPrefix+l.ID, nil)
 	fake.hold("wait")
-	t.Cleanup(func() { fake.release("wait"); h.cancel(); waitRexWorkers(t, h) })
+	t.Cleanup(func() { fake.release("wait") })
 	owner, err := runsock.Listen(runsock.RuntimeDir(), runsock.Identity{Root: store.Root, Project: "alpha", Run: "target"}, runsock.Status{Origin: runsock.Origin{Host: "rex", ConversationLaunch: l.ID}})
 	if err != nil {
 		t.Fatal(err)
@@ -253,7 +266,7 @@ func TestConversationRexUnknownAdoptsSameLabelWithoutDispatchingAgain(t *testing
 	if !ok || receipt.Job != "block:original" {
 		t.Fatalf("did not adopt recorded job: %+v", got)
 	}
-	if argv() != "" || fake.called("run ") {
+	if argv() != "" || fake.did("launch") {
 		t.Fatal("adoption repeated execution")
 	}
 	// A different current owner cannot be mistaken for this launch.
@@ -262,32 +275,22 @@ func TestConversationRexUnknownAdoptsSameLabelWithoutDispatchingAgain(t *testing
 		t.Fatal(err)
 	}
 	jobResult(t, store, l.ID, "launch status unknown")
-	fake.reply("block-call", `{"last_exit":{"exit_code":7}}`, 0)
+	fake.exit("block:original", 7)
 	fake.release("wait")
 	waitRexWorkers(t, h)
 	jobResult(t, store, l.ID, "failed")
-	acknowledgments := 0
-	for _, call := range fake.calls() {
-		if strings.HasPrefix(call, "block rename ") {
-			acknowledgments++
-		}
-	}
-	if callbacks != 1 || acknowledgments != 1 {
-		t.Fatalf("recovered exit callbacks=%d acknowledgments=%d, want one each", callbacks, acknowledgments)
+	if n := fake.count("do rename"); callbacks != 1 || n != 1 {
+		t.Fatalf("recovered exit callbacks=%d acknowledgments=%d, want one each", callbacks, n)
 	}
 }
 
 func TestConversationRexExitWaitsForDurableReceiptBeforeAcknowledgment(t *testing.T) {
 	store, l := conversationJobFixture(t)
-	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+	l = rexDispatch(t, store, l)
 	s, _ := conversationJobServer(t, store, "unused-moe")
 	fake := newFakeRex(t)
-	fake.reply("block-ls", `{"blocks":[{"block_id":"block:original","label":"`+conversationChildPrefix+l.ID+`"}]}`, 0)
-	fake.reply("wait", `{"exit_code":7}`, 1)
-	fake.reply("block-call", `{"last_exit":{"exit_code":7}}`, 0)
-	h := newRexHost(fake.bin, store.Root, io.Discard)
-	h.session = "session:S"
-	installTestRex(s.children, h)
+	fake.addBlock("session:S", "block:original", conversationChildPrefix+l.ID, intp(7))
+	h := conversationRex(t, s, fake)
 	hooks := t.TempDir()
 	hook := filepath.Join(hooks, "commit-msg")
 	rejected := filepath.Join(hooks, "rejected")
@@ -305,7 +308,7 @@ func TestConversationRexExitWaitsForDurableReceiptBeforeAcknowledgment(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Settled() || fake.called("block rename") || fake.called("block close") {
+	if got.Settled() || fake.did("rename") || fake.did("close") {
 		t.Fatal("Rex evidence retired before durable exit")
 	}
 	if err := os.Remove(hook); err != nil {
@@ -315,17 +318,17 @@ func TestConversationRexExitWaitsForDurableReceiptBeforeAcknowledgment(t *testin
 	waitRexWorkers(t, h)
 	got = jobResult(t, store, l.ID, "failed")
 	exit, _ := launchEvidence(got, conversation.LaunchExited)
-	if exit.ExitCode == nil || *exit.ExitCode != 7 || !fake.called("block rename") {
+	if exit.ExitCode == nil || *exit.ExitCode != 7 || !fake.did("rename") {
 		t.Fatalf("failure not acknowledged after recovery: %+v %q", got, fake.calls())
 	}
-	if fake.called("block close") {
+	if fake.did("close") {
 		t.Fatal("failed Rex screen was not retained")
 	}
 }
 
 func TestConversationPreparedStartupReconcilesHostBeforeQueuedModel(t *testing.T) {
 	store, l := conversationJobFixture(t)
-	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+	l = rexDispatch(t, store, l)
 	queued, err := store.Accept("queued", "What happened to that launch?", time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
@@ -352,12 +355,8 @@ func TestConversationPreparedStartupReconcilesHostBeforeQueuedModel(t *testing.T
 	}
 	t.Cleanup(s.stopConversation)
 	fake := newFakeRex(t)
-	fake.reply("block-ls", `{"blocks":[{"block_id":"block:original","label":"`+conversationChildPrefix+l.ID+`"}]}`, 0)
-	fake.reply("block-call", `{"last_exit":{"exit_code":9}}`, 0)
-	fake.reply("wait", `{"exit_code":9}`, 1)
-	h := newRexHost(fake.bin, store.Root, io.Discard)
-	h.session = "session:S"
-	installTestRex(s.children, h)
+	fake.addBlock("session:S", "block:original", conversationChildPrefix+l.ID, intp(9))
+	conversationRex(t, s, fake)
 	if err := s.startPreparedConversation(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +383,7 @@ func TestConversationRexLabelsRequireCommittedMatchingHostBeforeAdoption(t *test
 			}
 		}
 	}
-	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+	l = rexDispatch(t, store, l)
 	valid := []rexBlock{{ID: "block:a", Label: conversationChildPrefix + l.ID}}
 	if err := validateOwnedBlocks(valid); err != nil {
 		t.Fatal(err)
@@ -401,55 +400,43 @@ func TestConversationRexLabelsRequireCommittedMatchingHostBeforeAdoption(t *test
 	}
 }
 
+// lostLaunch makes the next launch create its block but lose its reply,
+// and makes listings fail from just before that launch, so the immediate
+// label readback is lost too.
+func lostLaunch(s *server, fake *fakeRex, block string) {
+	fake.nextBlocks(block)
+	fake.lost("do-launch")
+	fake.fail("do-launch", 1)
+	before := s.children.beforeLaunch
+	s.children.beforeLaunch = func(id string) {
+		fake.fail("do-list", 1)
+		if before != nil {
+			before(id)
+		}
+	}
+}
+
 func TestConversationRexLostLaunchAcknowledgmentIsAdoptedUnderSameID(t *testing.T) {
 	store, l := conversationJobFixture(t)
 	bin, argv := argvRecorder(t, 0)
 	s, jobs := conversationJobServer(t, store, bin)
 	fake := newFakeRex(t)
-	fake.trackBlocks()
-	fake.reply("run", `{"block_ids":["block:original"]}`, 1)
-	fake.reply("ls", `{"sessions":[{"session_id":"session:S"}]}`, 0)
-	fake.reply("block-ls", `{"blocks":[]}`, 0)
-	fake.reply("block-call", `{"last_exit":null}`, 0)
-	fake.reply("wait", "", 1)
-	fake.hold("wait")
-	if err := os.WriteFile(filepath.Join(fake.dir, "run-lost"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	// Rex creates its block but both the run reply and immediate label readback
-	// are lost. The fake's persistent block state is what the later serve reads.
-	body, err := os.ReadFile(fake.bin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := "    block-ls)\n"
-	replacement := "    block-ls)\n      if [ -e \"$D/blocks/block:original\" ] && [ ! -e \"$D/observations-restored\" ]; then exit 1; fi\n"
-	if strings.Count(string(body), old) != 1 {
-		t.Fatal("fake mutation did not match")
-	}
-	if err := os.WriteFile(fake.bin, []byte(strings.Replace(string(body), old, replacement, 1)), 0755); err != nil {
-		t.Fatal(err)
-	}
-	h := newRexHost(fake.bin, store.Root, io.Discard)
-	h.session = "session:S"
-	installTestRex(s.children, h)
-	t.Cleanup(func() { fake.release("wait"); h.cancel(); waitRexWorkers(t, h) })
+	conversationRex(t, s, fake)
+	lostLaunch(s, fake, "block:original")
 	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
 	jobResult(t, store, l.ID, "launch status unknown")
-	if fake.count("run ") != 1 || fake.blockLabel("block:original") != conversationChildPrefix+l.ID || argv() != "" {
+	if fake.count("do launch") != 1 || fake.blockLabel("block:original") != conversationChildPrefix+l.ID || argv() != "" {
 		t.Fatalf("lost RPC did not preserve exactly one job: %q", fake.calls())
 	}
 	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
-	if fake.count("run ") != 1 {
+	if fake.count("do launch") != 1 {
 		t.Fatal("unknown dispatch was retried")
 	}
-	if err := os.WriteFile(filepath.Join(fake.dir, "observations-restored"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	fake.fail("do-list", 0)
 	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +451,7 @@ func TestConversationRexLostLaunchAcknowledgmentIsAdoptedUnderSameID(t *testing.
 	if receipt, ok := launchEvidence(got, conversation.LaunchHostReceipt); !ok || receipt.Job != "block:original" {
 		t.Fatal("adopted host receipt missing")
 	}
-	if fake.count("run ") != 1 || argv() != "" {
+	if fake.count("do launch") != 1 || argv() != "" {
 		t.Fatal("adoption repeated coding launch")
 	}
 }
@@ -474,55 +461,21 @@ func TestConversationRexSessionLostAfterDispatchKeepsLaunchUnknown(t *testing.T)
 	bin, argv := argvRecorder(t, 0)
 	s, jobs := conversationJobServer(t, store, bin)
 	fake := newFakeRex(t)
-	fake.trackBlocks()
-	fake.reply("run", `{"block_ids":["block:original"]}`, 1)
-	fake.reply("new", `{"session_id":"session:NEW","initial_windows":[{"block_ids":["block:bootstrap"]}]}`, 0)
-	fake.reply("run@session:NEW", `{"block_ids":["block:replacement"]}`, 0)
-	fake.reply("wait", `{"exit_code":0}`, 0)
-	if err := os.WriteFile(filepath.Join(fake.dir, "run-lost"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	// The first command creates its block but loses the reply. The session
-	// disappears before the first observation can recover the block or exit.
-	body, err := os.ReadFile(fake.bin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := "if [ -d \"$D/blocks\" ]; then\n"
-	disappear := `case "$k" in
-  ls|block-ls)
-    if [ -f "$D/blocks/block:original" ]; then
-      mv "$D/blocks/block:original" "$D/removed-block-label"
-    fi
-    if [ -f "$D/removed-block-label" ]; then
-      case "$k:$*" in
-        ls:*) printf '{"sessions":[]}\n'; exit 0;;
-        block-ls:*session:S*) exit 1;;
-      esac
-    fi;;
-esac
-`
-	if strings.Count(string(body), old) != 1 {
-		t.Fatal("fake mutation did not match")
-	}
-	if err := os.WriteFile(fake.bin, []byte(strings.Replace(string(body), old, disappear+old, 1)), 0755); err != nil {
-		t.Fatal(err)
-	}
-
-	h := newRexHost(fake.bin, store.Root, io.Discard)
-	h.session = "session:S"
-	installTestRex(s.children, h)
-	t.Cleanup(func() { h.cancel(); waitRexWorkers(t, h) })
+	h := conversationRex(t, s, fake)
+	lostLaunch(s, fake, "block:original")
 	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
 	label := conversationChildPrefix + l.ID
-	removed, err := os.ReadFile(filepath.Join(fake.dir, "removed-block-label"))
-	if err != nil || string(removed) != label {
-		t.Fatalf("original Rex block did not carry %s before it disappeared: %q %v", label, removed, err)
+	if fake.blockLabel("block:original") != label || fake.count("do launch") != 1 {
+		t.Fatalf("original Rex block did not carry %s before it disappeared: %q", label, fake.calls())
 	}
-	if fake.count("run ") != 1 {
-		t.Fatalf("lost original launched more than once: %q", fake.calls())
+	// The session disappears before any observation recovers the block
+	// or its exit; its own instance now proves it absent.
+	fake.dropSession("session:S")
+	fake.fail("do-list", 0)
+	if err := dueTick(jobs); err != nil {
+		t.Fatal(err)
 	}
 	got := jobResult(t, store, l.ID, "launch status unknown")
 	if _, hasReceipt := launchEvidence(got, conversation.LaunchHostReceipt); got.Settled() || hasReceipt {
@@ -532,16 +485,14 @@ esac
 	h.cancel()
 	waitRexWorkers(t, h)
 	s.stopConversation()
-	_, restarted := conversationJobServer(t, store, bin)
-	newHost := newRexHost(fake.bin, store.Root, io.Discard)
+	restarted, restartedJobs := conversationJobServer(t, store, bin)
+	newHost := conversationRex(t, restarted, fake)
 	newHost.session = h.sessionID()
-	installTestRex(restarted.server.children, newHost)
-	t.Cleanup(func() { newHost.cancel(); waitRexWorkers(t, newHost) })
-	if err := dueTick(restarted); err != nil {
+	if err := dueTick(restartedJobs); err != nil {
 		t.Fatal(err)
 	}
 	got = jobResult(t, store, l.ID, "launch status unknown")
-	if got.Settled() || fake.count("run ") != 1 || fake.called("new ") || argv() != "" {
+	if got.Settled() || fake.count("do launch") != 1 || fake.did("create") || argv() != "" {
 		t.Fatalf("restart dispatched or settled an unknown launch: %+v, calls=%q, local=%q", got.Events, fake.calls(), argv())
 	}
 }
@@ -551,16 +502,11 @@ func TestConversationRexSessionMissingBeforeDispatchUsesReplacement(t *testing.T
 	bin, _ := argvRecorder(t, 0)
 	s, jobs := conversationJobServer(t, store, bin)
 	fake := newFakeRex(t)
-	fake.reply("block-ls@session:S", "", 1)
-	fake.reply("ls", `{"sessions":[]}`, 0)
-	fake.reply("new", `{"session_id":"session:NEW","initial_windows":[{"block_ids":["block:bootstrap"]}]}`, 0)
-	fake.reply("run", "", 1)
-	fake.reply("run@session:NEW", `{"block_ids":["block:replacement"]}`, 0)
-	fake.reply("wait", `{"exit_code":0}`, 0)
-	h := newRexHost(fake.bin, store.Root, io.Discard)
-	h.session = "session:S"
-	installTestRex(s.children, h)
-	t.Cleanup(func() { h.cancel(); waitRexWorkers(t, h) })
+	fake.dropSession("session:S")
+	fake.nextSessions("session:NEW")
+	fake.nextBlocks("block:replacement")
+	fake.autoExit(0)
+	conversationRex(t, s, fake)
 	if err := dueTick(jobs); err != nil {
 		t.Fatal(err)
 	}
@@ -574,32 +520,44 @@ func TestConversationRexSessionMissingBeforeDispatchUsesReplacement(t *testing.T
 	}
 	got := jobResult(t, store, l.ID, "not started")
 	receipt, known := launchEvidence(got, conversation.LaunchHostReceipt)
-	if !known || receipt.Job != "block:replacement" || fake.count("run ") != 1 || !fake.called("run --json --focus=false --keep-open -s session:NEW ") {
+	dispatch, _ := launchEvidence(got, conversation.LaunchDispatching)
+	if !known || receipt.Job != "block:replacement" || fake.count("do launch") != 1 || !fake.called("do launch session:NEW "+conversationChildPrefix+l.ID) {
 		t.Fatalf("replacement was not established before dispatch: %+v, calls=%q", got.Events, fake.calls())
+	}
+	if dispatch.Instance != "I1" || dispatch.Session != "session:NEW" {
+		t.Fatalf("dispatch not bound to the replacement: %+v", dispatch)
 	}
 }
 
 func TestConversationRecordedRexLaunchPreventsLocalFallbackWithoutSessionFile(t *testing.T) {
-	store, l := conversationJobFixture(t)
-	jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
-	bin, argv := argvRecorder(t, 0)
-	s, jobs := conversationJobServer(t, store, bin)
-	s.selectHost()
-	if testRex(s.children) == nil {
-		t.Fatal("missing session file erased recorded Rex host ownership")
-	}
-	if err := dueTick(jobs); err != nil {
-		t.Fatal(err)
-	}
-	jobResult(t, store, l.ID, "launch status unknown")
-	if argv() != "" {
-		t.Fatal("recorded Rex launch fell back locally")
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy=%t", legacy), func(t *testing.T) {
+			store, l := conversationJobFixture(t)
+			if legacy {
+				jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+			} else {
+				rexDispatch(t, store, l)
+			}
+			bin, argv := argvRecorder(t, 0)
+			s, jobs := conversationJobServer(t, store, bin)
+			s.selectHost()
+			if testRex(s.children) == nil {
+				t.Fatal("missing session file erased recorded Rex host ownership")
+			}
+			if err := dueTick(jobs); err != nil {
+				t.Fatal(err)
+			}
+			jobResult(t, store, l.ID, "launch status unknown")
+			if argv() != "" {
+				t.Fatal("recorded Rex launch fell back locally")
+			}
+		})
 	}
 }
 
 func TestConversationShutdownCancelsHostRPCBeforeJoiningDispatcher(t *testing.T) {
 	store, l := conversationJobFixture(t)
-	l = jobEvent(t, store, l, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+	l = rexDispatch(t, store, l)
 	network := runsocktest.New()
 	t.Cleanup(conversation.SetLocalTransport(network.Listen, network.Dial))
 	s := newTestServer(t, Options{Root: store.Root, ConversationWorker: func(context.Context, conversation.Execution, func(string, any) error) (conversation.WorkerResult, error) {
@@ -611,19 +569,19 @@ func TestConversationShutdownCancelsHostRPCBeforeJoiningDispatcher(t *testing.T)
 	}
 	t.Cleanup(s.stopConversation)
 	fake := newFakeRex(t)
-	fake.trackBlocks(rexBlock{ID: "block:original", Label: conversationChildPrefix + l.ID})
-	fake.reply("block-call", `{"last_exit":null}`, 0)
-	fake.reply("wait", "", 1)
+	fake.addBlock("session:S", "block:original", conversationChildPrefix+l.ID, nil)
 	fake.hold("wait")
-	h := newRexHost(fake.bin, store.Root, io.Discard)
-	h.session = "session:S"
-	installTestRex(s.children, h)
+	t.Cleanup(func() { fake.release("wait") })
+	h := conversationRex(t, s, fake)
 	if err := s.startPreparedConversation(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	baseline := fake.count("block call")
-	fake.hold("block-call")
-	waitFor(t, "dispatcher awaiting host RPC", func() bool { return fake.count("block call") > baseline })
+	// The pre-start pass adopted the block; hold the monitor's next read.
+	waitFor(t, "watcher in wait", func() bool { return fake.called("wait ") })
+	baseline := fake.count("do inspect")
+	fake.hold("do-inspect")
+	t.Cleanup(func() { fake.release("do-inspect") })
+	waitFor(t, "dispatcher awaiting host RPC", func() bool { return fake.count("do inspect") > baseline })
 	done := make(chan struct{})
 	go func() { s.stopConversation(); close(done) }()
 	select {
@@ -631,8 +589,9 @@ func TestConversationShutdownCancelsHostRPCBeforeJoiningDispatcher(t *testing.T)
 	case <-time.After(8 * time.Second):
 		t.Fatal("shutdown joined dispatcher before cancelling its host RPC")
 	}
+	h.cancel()
 	waitRexWorkers(t, h)
-	if fake.called("block close") || fake.blockLabel("block:original") != conversationChildPrefix+l.ID {
+	if fake.did("close") || fake.blockLabel("block:original") != conversationChildPrefix+l.ID {
 		t.Fatal("stopping observation cancelled the independent Rex job")
 	}
 }
@@ -719,22 +678,16 @@ func TestConversationRexRetiresSuccessfulUniqueJobs(t *testing.T) {
 	bin, _ := argvRecorder(t, 0)
 	s, jobs := conversationJobServer(t, store, bin)
 	fake := newFakeRex(t)
-	fake.trackBlocks()
-	fake.reply("ls", `{"sessions":[{"session_id":"session:S"}]}`, 0)
-	fake.reply("capture", "original terminal screen", 0)
-	h := newRexHost(fake.bin, store.Root, io.Discard)
-	h.session = "session:S"
-	installTestRex(s.children, h)
-	t.Cleanup(func() { h.cancel(); waitRexWorkers(t, h) })
+	fake.setScreen("original terminal screen")
+	h := conversationRex(t, s, fake)
 
 	for i, code := range []int{7, 0, 0, 0} {
 		if i != 0 {
 			launch = prepareConversationJob(t, store, fmt.Sprintf("start-%d", i))
 		}
 		block := fmt.Sprintf("block:job-%d", i)
-		fake.reply("run", fmt.Sprintf(`{"block_ids":[%q]}`, block), 0)
-		fake.reply("wait", fmt.Sprintf(`{"exit_code":%d}`, code), code)
-		fake.reply("block-call", fmt.Sprintf(`{"last_exit":{"exit_code":%d}}`, code), 0)
+		fake.nextBlocks(block)
+		fake.autoExit(code)
 		if err := dueTick(jobs); err != nil {
 			t.Fatal(err)
 		}
@@ -744,7 +697,7 @@ func TestConversationRexRetiresSuccessfulUniqueJobs(t *testing.T) {
 		if err != nil || !ok || exit.ExitCode == nil || *exit.ExitCode != code {
 			t.Fatalf("job %d lost its exit: %+v %v", i, got, err)
 		}
-		if code == 0 && fake.blockLabel(block) != "" {
+		if _, open := fake.block(block); code == 0 && open {
 			t.Fatalf("successful block %s remained open", block)
 		}
 		if label := fake.blockLabel("block:job-0"); !strings.HasPrefix(label, "done:"+conversationChildPrefix) {
@@ -762,47 +715,35 @@ func TestConversationRexRetiresSuccessfulUniqueJobs(t *testing.T) {
 }
 
 func TestConversationRexPreflightFailureSettlesWithoutDispatch(t *testing.T) {
-	for _, failure := range []string{"listing", "executable", "session bootstrap"} {
+	for _, failure := range []string{"listing", "executable"} {
 		t.Run(failure, func(t *testing.T) {
 			store, launch := conversationJobFixture(t)
 			bin, argv := argvRecorder(t, 0)
 			s, jobs := conversationJobServer(t, store, bin)
 			fake := newFakeRex(t)
-			fake.trackBlocks()
-			fake.reply("ls", `{"sessions":[{"session_id":"session:S"}]}`, 0)
-			h := newRexHost(fake.bin, store.Root, io.Discard)
-			h.ready = true // The listing under test is spawn preflight, after dispatch intent.
-			if failure != "session bootstrap" {
-				h.session = "session:S"
-			}
-			installTestRex(s.children, h)
-			t.Cleanup(func() { h.cancel(); waitRexWorkers(t, h) })
-
+			h := conversationRex(t, s, fake)
 			switch failure {
 			case "listing":
-				fake.reply("block-ls", "", 1)
+				fake.fail("do-list", 1)
 			case "executable":
 				s.opts.MoeBin = filepath.Join(t.TempDir(), "missing-moe")
-			case "session bootstrap":
-				fake.reply("new", "", 1)
 			}
 			if err := dueTick(jobs); err != nil {
 				t.Fatal(err)
 			}
 			got := jobResult(t, store, launch.ID, "launch failed")
-			if !got.Settled() || fake.count("run ") != 0 || argv() != "" {
+			if !got.Settled() || fake.did("launch") || argv() != "" {
 				t.Fatalf("known preflight failure dispatched or stayed unresolved: %+v, calls %q", got, fake.calls())
 			}
 
-			fake.reply("block-ls", "", 0)
+			fake.fail("do-list", 0)
 			s.opts.MoeBin = bin
-			fake.reply("new", `{"session_id":"session:S","initial_windows":[{"block_ids":["block:boot"]}]}`, 0)
-			fake.reply("run", `{"block_ids":["block:retry"]}`, 0)
-			fake.reply("wait", `{"exit_code":7}`, 7)
+			fake.nextBlocks("block:retry")
+			fake.autoExit(7)
 			if err := dueTick(jobs); err != nil {
 				t.Fatal(err)
 			}
-			if fake.count("run ") != 0 {
+			if fake.did("launch") {
 				t.Fatal("reconciliation retried a spent launch")
 			}
 			retry := prepareConversationJob(t, store, "fresh-request")
@@ -811,10 +752,44 @@ func TestConversationRexPreflightFailureSettlesWithoutDispatch(t *testing.T) {
 			}
 			waitRexWorkers(t, h)
 			jobResult(t, store, retry.ID, "failed")
-			if fake.count("run ") != 1 || !fake.called("run --json --focus=false --keep-open -s session:S --label conversation:"+retry.ID) {
+			if fake.count("do launch") != 1 || !fake.called("do launch session:S conversation:"+retry.ID) {
 				t.Fatalf("fresh explicit request did not dispatch under its own ID: %q", fake.calls())
 			}
 		})
+	}
+}
+
+// A session that cannot be established is a failure before dispatch: no
+// dispatch is recorded, nothing runs, and the same launch dispatches
+// once the session can be created.
+func TestConversationRexSessionCreateFailureHoldsDispatch(t *testing.T) {
+	store, launch := conversationJobFixture(t)
+	bin, argv := argvRecorder(t, 0)
+	s, jobs := conversationJobServer(t, store, bin)
+	fake := newFakeRex(t)
+	fake.dropSession("session:S")
+	h := conversationRex(t, s, fake)
+	h.session = ""
+	fake.fail("do-create", 1)
+	if err := dueTick(jobs); err != nil {
+		t.Fatal(err)
+	}
+	got := jobResult(t, store, launch.ID, "launch status unknown")
+	if _, dispatched := launchEvidence(got, conversation.LaunchDispatching); dispatched || fake.did("launch") || argv() != "" {
+		t.Fatalf("failed session preflight dispatched: %+v, calls %q", got.Events, fake.calls())
+	}
+	fake.fail("do-create", 0)
+	fake.nextSessions("session:NEW")
+	fake.nextBlocks("block:first")
+	fake.autoExit(7)
+	if err := dueTick(jobs); err != nil {
+		t.Fatal(err)
+	}
+	waitRexWorkers(t, h)
+	got = jobResult(t, store, launch.ID, "failed")
+	dispatch, _ := launchEvidence(got, conversation.LaunchDispatching)
+	if dispatch.Instance != "I1" || dispatch.Session != "session:NEW" || fake.count("do launch") != 1 {
+		t.Fatalf("held launch did not dispatch once on the new session: %+v %q", dispatch, fake.calls())
 	}
 }
 
@@ -825,9 +800,7 @@ func TestConversationRexRetriesAcknowledgedCleanup(t *testing.T) {
 			bin, _ := argvRecorder(t, 0)
 			s, jobs := conversationJobServer(t, store, bin)
 			fake := newFakeRex(t)
-			fake.trackBlocks()
-			fake.reply("ls", `{"sessions":[{"session_id":"session:S"}]}`, 0)
-			fake.reply("capture", "operator screen", 0)
+			fake.setScreen("operator screen")
 			var log syncBuf
 			h := newRexHost(fake.bin, store.Root, &log)
 			h.session = "session:S"
@@ -840,8 +813,8 @@ func TestConversationRexRetriesAcknowledgedCleanup(t *testing.T) {
 				rexRetryDelay = delay
 			})
 
-			fake.reply("run", `{"block_ids":["block:failed"]}`, 0)
-			fake.reply("wait", `{"exit_code":7}`, 7)
+			fake.nextBlocks("block:failed")
+			fake.autoExit(7)
 			if err := dueTick(jobs); err != nil {
 				t.Fatal(err)
 			}
@@ -849,9 +822,9 @@ func TestConversationRexRetriesAcknowledgedCleanup(t *testing.T) {
 			jobResult(t, store, failed.ID, "failed")
 
 			success := prepareConversationJob(t, store, "fresh-success")
-			fake.reply("run", `{"block_ids":["block:successful"]}`, 0)
-			fake.reply("wait", `{"exit_code":0}`, 0)
-			fake.reply("block-close@block:successful", "", 1)
+			fake.nextBlocks("block:successful")
+			fake.autoExit(0)
+			fake.fail("do-close@block:successful", 1)
 			if err := dueTick(jobs); err != nil {
 				t.Fatal(err)
 			}
@@ -882,25 +855,23 @@ func TestConversationRexRetriesAcknowledgedCleanup(t *testing.T) {
 				}
 				s, jobs, h = replacement, nextJobs, nextHost
 			}
-			if err := os.Remove(filepath.Join(fake.dir, "block-close@block:successful.status")); err != nil {
-				t.Fatal(err)
-			}
+			fake.fail("do-close@block:successful", 0)
 			for range 2 {
 				if err := dueTick(jobs); err != nil {
 					t.Fatal(err)
 				}
 			}
 			waitRexWorkers(t, h)
-			if fake.blockLabel("block:successful") != "" || fake.count("block close block:successful") < 2 {
+			if _, open := fake.block("block:successful"); open || fake.count("do close block:successful") < 2 {
 				t.Fatalf("successful block was not retired after the close failure: %q", fake.calls())
 			}
-			if fake.blockLabel("block:failed") != "done:conversation:"+failed.ID || fake.called("block close block:failed") {
+			if fake.blockLabel("block:failed") != "done:conversation:"+failed.ID || fake.called("do close block:failed") {
 				t.Fatalf("failed screen did not survive successful cleanup: %q", fake.calls())
 			}
 			if _, ok := s.children.get("conversation:" + success.ID); ok || len(h.jobs) > 1 {
 				t.Fatal("successful job still occupies one of the host registries")
 			}
-			if fake.count("run ") != 2 || fake.count("block rename ") != 2 {
+			if fake.count("do launch") != 2 || fake.count("do rename") != 2 {
 				t.Fatalf("cleanup replayed launch or acknowledgment: %q", fake.calls())
 			}
 		})

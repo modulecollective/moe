@@ -12,54 +12,14 @@ import (
 	"time"
 )
 
-// These files are the fake server's state, shared by successive serve
-// instances. The CLI fake mutates them on successful rename and close;
-// a restart cannot see a done label unless production wrote it.
-func (f *fakeRex) trackBlocks(blocks ...rexBlock) {
-	f.t.Helper()
-	dir := filepath.Join(f.dir, "blocks")
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		f.t.Fatal(err)
-	}
-	for _, b := range blocks {
-		if err := os.WriteFile(filepath.Join(dir, b.ID), []byte(b.Label), 0o644); err != nil {
-			f.t.Fatal(err)
-		}
-	}
-}
-
-func (f *fakeRex) blockLabel(id string) string {
-	f.t.Helper()
-	b, err := os.ReadFile(filepath.Join(f.dir, "blocks", id))
-	if os.IsNotExist(err) {
-		return ""
-	}
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	return string(b)
-}
-
-func (f *fakeRex) count(prefix string) int {
-	n := 0
-	for _, c := range f.calls() {
-		if strings.HasPrefix(c, prefix) {
-			n++
-		}
-	}
-	return n
-}
-
 func TestRexAcknowledgedFailureSurvivesRestarts(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.trackBlocks(
-		rexBlock{ID: "block:B", Label: "done:heartbeat:beta"},
-		rexBlock{ID: "block:X", Label: "shell"},
-		rexBlock{ID: "block:D", Label: "done:other"},
-	)
-	fake.reply("run", `{"block_ids":["block:A"]}`, 0)
-	fake.reply("wait", `{"exit_code":1}`, 1)
-	fake.reply("capture", "failure screen", 0)
+	fake.addBlock("session:S", "block:B", "done:heartbeat:beta@I1", intp(1))
+	fake.addBlock("session:S", "block:X", "shell", nil)
+	fake.addBlock("session:S", "block:D", "done:other", intp(0))
+	fake.nextBlocks("block:A")
+	fake.autoExit(1)
+	fake.setScreen("failure screen")
 	root := t.TempDir()
 	gate := &fakeHeartbeat{due: []string{DocketSubject}}
 	var log syncBuf
@@ -71,10 +31,10 @@ func TestRexAcknowledgedFailureSurvivesRestarts(t *testing.T) {
 	s.heartbeatTick()
 	waitRexWorkers(t, testRex(s.children))
 	c, ok := s.children.get("heartbeat:docket")
-	if !ok || c.tail() != "failure screen\n" || s.heartbeat.fails[DocketSubject] != 1 || s.heartbeat.skip[DocketSubject] != 1 || !slices.Equal(gate.cleanList(), []bool{false}) {
+	if !ok || c.tail() != "failure screen" || s.heartbeat.fails[DocketSubject] != 1 || s.heartbeat.skip[DocketSubject] != 1 || !slices.Equal(gate.cleanList(), []bool{false}) {
 		t.Fatalf("failure was not reported once: child %v, fails %v, skips %v, clean %v", c, s.heartbeat.fails, s.heartbeat.skip, gate.cleanList())
 	}
-	if fake.blockLabel("block:A") != "done:heartbeat:docket" || fake.called("block close") {
+	if fake.blockLabel("block:A") != "done:heartbeat:docket@I1" || fake.did("close") {
 		t.Fatal("failed screen was not acknowledged and retained")
 	}
 	testRex(s.children).cancel()
@@ -90,12 +50,12 @@ func TestRexAcknowledgedFailureSurvivesRestarts(t *testing.T) {
 		restarted.children.notify = func(string, error) { notifications.Add(1) }
 		exit := restarted.children.onExit
 		restarted.children.onExit = func(id string, at time.Time, err error, tail string) { exits.Add(1); exit(id, at, err, tail) }
-		before := fake.count("wait ")
+		before := fake.count("do inspect")
 		if err := testRex(restarted.children).adopt(); err != nil {
 			t.Fatal(err)
 		}
 		waitRexWorkers(t, testRex(restarted.children))
-		if len(restarted.children.all) != 0 || fake.count("wait ") != before || len(freshGate.rideEndedList()) != 0 || len(restarted.heartbeat.fails) != 0 || len(restarted.heartbeat.skip) != 0 {
+		if len(restarted.children.all) != 0 || fake.count("do inspect") != before || len(freshGate.rideEndedList()) != 0 || len(restarted.heartbeat.fails) != 0 || len(restarted.heartbeat.skip) != 0 {
 			t.Fatal("restart adopted or accounted for an acknowledged screen")
 		}
 		if b, err := os.ReadFile(sentinel); err != nil || string(b) != "sentinel\n" {
@@ -104,28 +64,23 @@ func TestRexAcknowledgedFailureSurvivesRestarts(t *testing.T) {
 		if notifications.Load() != 1 || exits.Load() != 1 || strings.Count(log.String(), "child heartbeat:docket exited:") != 1 {
 			t.Fatalf("completion replayed: notify %d, exit %d, log %q", notifications.Load(), exits.Load(), log.String())
 		}
-		if fake.blockLabel("block:A") != "done:heartbeat:docket" {
+		if fake.blockLabel("block:A") != "done:heartbeat:docket@I1" {
 			t.Fatal("restart discarded failed screen")
 		}
 	}
 	// The latest server has no old child registry entry to help cleanup.
-	fake.reply("run", `{"block_ids":["block:NEW"]}`, 0)
-	fake.hold("wait")
+	fake.nextBlocks("block:NEW")
+	fake.noAutoExit()
 	restarted.heartbeatTick()
-	waitFor(t, "replacement watcher", func() bool { return fake.called("wait --json block:NEW") })
-	if fake.blockLabel("block:A") != "" || fake.blockLabel("block:B") != "done:heartbeat:beta" || fake.blockLabel("block:X") != "shell" || fake.blockLabel("block:D") != "done:other" {
+	waitFor(t, "replacement watcher", func() bool { return fake.called("do inspect session:S block:NEW") })
+	if _, ok := fake.block("block:A"); ok || fake.blockLabel("block:B") != "done:heartbeat:beta@I1" || fake.blockLabel("block:X") != "shell" || fake.blockLabel("block:D") != "done:other" {
 		t.Fatal("cleanup did not stay within the project's done namespace")
 	}
-	calls := fake.calls()
-	closed := slices.Index(calls, "block close block:A")
-	run := -1
-	for i, call := range calls {
-		if strings.HasPrefix(call, "run ") {
-			run = i
-		}
-	}
-	if closed < 0 || closed >= run || fake.count("block close ") != 1 {
-		t.Fatalf("retained screen not closed before replacement: %q", calls)
+	effects := fake.effects()
+	closed := slices.Index(effects, "close block:A")
+	run := slices.Index(effects, "launch block:NEW heartbeat:docket@I1")
+	if closed < 0 || closed >= run || strings.Count(strings.Join(effects, "\n"), "close ") != 1 {
+		t.Fatalf("retained screen not closed before replacement: %q", effects)
 	}
 	testRex(restarted.children).cancel()
 	waitRexWorkers(t, testRex(restarted.children))
@@ -138,11 +93,13 @@ func TestRexAcknowledgedSuccessCloseFailure(t *testing.T) {
 			name = "fresh serve"
 		}
 		t.Run(name, func(t *testing.T) {
+			prev := rexRetryDelay
+			rexRetryDelay = 10 * time.Millisecond
+			t.Cleanup(func() { rexRetryDelay = prev })
 			fake := newFakeRex(t)
-			fake.trackBlocks()
-			fake.reply("run", `{"block_ids":["block:A"]}`, 0)
-			fake.reply("wait", `{"exit_code":0}`, 0)
-			fake.reply("block-close", "", 1)
+			fake.nextBlocks("block:A")
+			fake.autoExit(0)
+			fake.fail("do-close", 1)
 			root := t.TempDir()
 			gate := &fakeHeartbeat{due: []string{DocketSubject}}
 			s := rexServer(t, fake, Options{Root: root, MoeBin: "/bin/true", Heartbeat: gate})
@@ -150,7 +107,7 @@ func TestRexAcknowledgedSuccessCloseFailure(t *testing.T) {
 			s.children.notify = func(string, error) { reports.Add(1) }
 			s.heartbeatTick()
 			waitRexWorkers(t, testRex(s.children))
-			if fake.blockLabel("block:A") != "done:heartbeat:docket" || reports.Load() != 1 {
+			if fake.blockLabel("block:A") != "done:heartbeat:docket@I1" || reports.Load() != 1 || !fake.called("do close block:A") {
 				t.Fatal("success close failure left an unacknowledged result")
 			}
 			if restart {
@@ -162,20 +119,20 @@ func TestRexAcknowledgedSuccessCloseFailure(t *testing.T) {
 					t.Fatal(err)
 				}
 				waitRexWorkers(t, testRex(s.children))
-				if fake.count("wait ") != 1 || reports.Load() != 1 {
+				if fake.count("do inspect") != 1 || reports.Load() != 1 {
 					t.Fatal("success notification replayed on restart")
 				}
 			}
-			before := fake.count("block close block:A")
+			before := fake.count("do close block:A")
 			s.heartbeatTick()
-			if fake.count("run ") != 1 || fake.count("block close block:A") != before+1 {
+			if fake.did("launch block:NEW") || fake.count("do close block:A") != before+1 {
 				t.Fatal("failed cleanup did not hold replacement or was not deduplicated")
 			}
-			fake.reply("block-close", "", 0)
-			fake.reply("run", `{"block_ids":["block:NEW"]}`, 0)
-			fake.hold("wait")
+			fake.fail("do-close", 0)
+			fake.nextBlocks("block:NEW")
+			fake.noAutoExit()
 			s.heartbeatTick()
-			if fake.blockLabel("block:A") != "" || fake.count("run ") != 2 {
+			if _, ok := fake.block("block:A"); ok || !fake.did("launch block:NEW") {
 				t.Fatal("next launch did not clean up retained success")
 			}
 			testRex(s.children).cancel()
@@ -186,17 +143,16 @@ func TestRexAcknowledgedSuccessCloseFailure(t *testing.T) {
 
 func TestRexAcknowledgementFollowsHooksAndHoldsReplacement(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.trackBlocks()
-	fake.reply("run", `{"block_ids":["block:A"]}`, 0)
-	fake.reply("wait", `{"exit_code":1}`, 1)
-	fake.hold("block-rename")
+	fake.nextBlocks("block:A")
+	fake.autoExit(1)
+	fake.hold("do-rename")
 	gate := &fakeHeartbeat{due: []string{DocketSubject}}
 	s := rexServer(t, fake, Options{Root: t.TempDir(), MoeBin: "/bin/true", Heartbeat: gate})
 	notifyEntered, exitEntered := make(chan struct{}), make(chan struct{})
 	notifyRelease, exitRelease := make(chan struct{}), make(chan struct{})
 	releaseNotify := sync.OnceFunc(func() { close(notifyRelease) })
 	releaseExit := sync.OnceFunc(func() { close(exitRelease) })
-	t.Cleanup(func() { releaseNotify(); releaseExit(); fake.release("block-rename") })
+	t.Cleanup(func() { releaseNotify(); releaseExit(); fake.release("do-rename") })
 	var notifications, exits atomic.Int32
 	s.children.notify = func(string, error) { notifications.Add(1); close(notifyEntered); <-notifyRelease }
 	onExit := s.children.onExit
@@ -214,7 +170,7 @@ func TestRexAcknowledgementFollowsHooksAndHoldsReplacement(t *testing.T) {
 		if replacement != nil || err == nil || !strings.Contains(err.Error(), "completing") {
 			t.Fatalf("pending retirement allowed replacement: %v, %v", replacement, err)
 		}
-		if current, _ := s.children.get("heartbeat:docket"); current != c || fake.count("run ") != 1 || fake.called("block close") {
+		if current, _ := s.children.get("heartbeat:docket"); current != c || fake.count("do launch") != 1 || fake.did("close") {
 			t.Fatal("replacement overtook retirement")
 		}
 	}
@@ -226,7 +182,7 @@ func TestRexAcknowledgementFollowsHooksAndHoldsReplacement(t *testing.T) {
 			return false
 		}
 	})
-	if fake.called("block rename") {
+	if fake.called("do rename") {
 		t.Fatal("acknowledged before notification returned")
 	}
 	path := rideRunPath(s.opts.Root, DocketSubject)
@@ -248,16 +204,16 @@ func TestRexAcknowledgementFollowsHooksAndHoldsReplacement(t *testing.T) {
 			return false
 		}
 	})
-	if fake.called("block rename") {
+	if fake.called("do rename") {
 		t.Fatal("acknowledged before exit hook returned")
 	}
 	assertHeld()
 	releaseExit()
-	waitFor(t, "held acknowledgement", func() bool { return fake.called("block rename") })
+	waitFor(t, "held acknowledgement", func() bool { return fake.called("do rename") })
 	assertHeld()
-	fake.release("block-rename")
+	fake.release("do-rename")
 	waitRexWorkers(t, testRex(s.children))
-	if notifications.Load() != 1 || exits.Load() != 1 || s.heartbeat.fails[DocketSubject] != 1 || fake.blockLabel("block:A") != "done:heartbeat:docket" {
+	if notifications.Load() != 1 || exits.Load() != 1 || s.heartbeat.fails[DocketSubject] != 1 || fake.blockLabel("block:A") != "done:heartbeat:docket@I1" {
 		t.Fatal("retirement lost or duplicated completion")
 	}
 }
@@ -269,16 +225,13 @@ func TestRexAcknowledgementRecovery(t *testing.T) {
 			rexRetryDelay = 10 * time.Millisecond
 			t.Cleanup(func() { rexRetryDelay = oldDelay })
 			fake := newFakeRex(t)
-			fake.trackBlocks()
-			fake.reply("run", `{"block_ids":["block:A"]}`, 0)
-			fake.reply("wait", `{"exit_code":1}`, 1)
-			if mode != "notify error" {
-				fake.reply("block-rename", "", 1)
+			fake.nextBlocks("block:A")
+			fake.autoExit(1)
+			if mode != "notify error" && mode != "manually closed" {
+				fake.fail("do-rename", 1)
 			}
 			if mode == "lost reply" {
-				if err := os.WriteFile(filepath.Join(fake.dir, "rename-lost"), nil, 0o644); err != nil {
-					t.Fatal(err)
-				}
+				fake.lost("do-rename")
 			}
 			gate := &fakeHeartbeat{due: []string{DocketSubject}}
 			var log syncBuf
@@ -299,30 +252,32 @@ func TestRexAcknowledgementRecovery(t *testing.T) {
 				onExit := s.children.onExit
 				s.children.onExit = func(id string, at time.Time, err error, tail string) {
 					onExit(id, at, err, tail)
-					if err := os.Remove(filepath.Join(fake.dir, "blocks", "block:A")); err != nil {
-						panic(err)
-					}
+					fake.removeBlock("block:A")
 				}
 			}
 			s.heartbeatTick()
 			if mode == "retry" || mode == "shutdown" {
-				waitFor(t, "acknowledgement retry", func() bool { return fake.count("block rename") >= 2 })
+				waitFor(t, "acknowledgement retry", func() bool { return fake.count("do rename") >= 2 })
 				if current, err := s.children.spawn("heartbeat:docket", "/bin/true", nil, s.opts.Root, io.Discard); err == nil || current != nil {
 					t.Fatal("unacknowledged exit allowed replacement")
 				}
 				if mode == "retry" {
-					fake.reply("block-rename", "", 0)
+					fake.fail("do-rename", 0)
 				} else {
 					testRex(s.children).cancel()
 				}
+			}
+			if mode == "lost reply" {
+				waitFor(t, "readback", func() bool { return fake.count("do rename") >= 2 })
+				fake.fail("do-rename", 0)
 			}
 			waitRexWorkers(t, testRex(s.children))
 			if reports.Load() != 1 || !slices.Equal(gate.cleanList(), []bool{false}) || s.heartbeat.fails[DocketSubject] != 1 || s.heartbeat.skip[DocketSubject] != 1 {
 				t.Fatalf("acknowledgement replayed completion: reports %d, clean %v, fails %v, skips %v", reports.Load(), gate.cleanList(), s.heartbeat.fails, s.heartbeat.skip)
 			}
-			want := "done:heartbeat:docket"
+			want := "done:heartbeat:docket@I1"
 			if mode == "shutdown" {
-				want = "heartbeat:docket"
+				want = "heartbeat:docket@I1"
 			}
 			if mode == "manually closed" {
 				want = ""
@@ -330,8 +285,8 @@ func TestRexAcknowledgementRecovery(t *testing.T) {
 			if got := fake.blockLabel("block:A"); got != want {
 				t.Fatalf("label %q; want %q", got, want)
 			}
-			if mode == "lost reply" && fake.count("block rename") != 1 {
-				t.Fatal("lost reply was not resolved by readback")
+			if mode == "lost reply" && strings.Count(strings.Join(fake.effects(), "\n"), "rename block:A") != 1 {
+				t.Fatalf("lost reply renamed twice: %q", fake.effects())
 			}
 			if mode == "notify error" && !strings.Contains(log.String(), "notify build request:") {
 				t.Fatalf("notification did not attempt and fail: %q", log.String())
@@ -345,13 +300,17 @@ func TestRexAcknowledgementRecovery(t *testing.T) {
 					t.Fatal("acknowledgement retry continued after join")
 				}
 			}
-			if fake.called("block close") {
+			if fake.did("close") {
 				t.Fatal("failed or absent block was closed during retirement")
 			}
 		})
 	}
 }
 
+// TestRexRetainedCleanupScope: a launch closes this project's reported
+// screens from its own server instance, and nothing else: not another
+// project's, not a live job's, and not a screen from another instance or
+// from before instances were recorded, even with the same project.
 func TestRexRetainedCleanupScope(t *testing.T) {
 	for _, lostReply := range []bool{false, true} {
 		name := "close succeeds"
@@ -359,46 +318,46 @@ func TestRexRetainedCleanupScope(t *testing.T) {
 			name = "closed despite error"
 		}
 		t.Run(name, func(t *testing.T) {
+			prev := rexRetryDelay
+			rexRetryDelay = 10 * time.Millisecond
+			t.Cleanup(func() { rexRetryDelay = prev })
 			fake := newFakeRex(t)
-			fake.trackBlocks(
-				rexBlock{ID: "block:A1", Label: "done:heartbeat:docket"},
-				rexBlock{ID: "block:A2", Label: "done:heartbeat:docket"},
-				rexBlock{ID: "block:OTHER", Label: "done:heartbeat:alpha-other"},
-				rexBlock{ID: "block:LIVE", Label: "heartbeat:beta"},
-				rexBlock{ID: "block:B", Label: "done:heartbeat:beta"},
-			)
-			fake.reply("run", `{"block_ids":["block:NEW"]}`, 0)
-			fake.hold("wait")
+			fake.addBlock("session:S", "block:A1", "done:heartbeat:docket@I1", intp(1))
+			fake.addBlock("session:S", "block:A2", "done:heartbeat:docket@I1", intp(0))
+			fake.addBlock("session:S", "block:OLDGEN", "done:heartbeat:docket@I0", nil)
+			fake.addBlock("session:S", "block:LEGACY", "done:heartbeat:docket", nil)
+			fake.addBlock("session:S", "block:OTHER", "done:heartbeat:alpha-other@I1", intp(0))
+			fake.addBlock("session:S", "block:LIVE", "heartbeat:beta@I1", nil)
+			fake.addBlock("session:S", "block:B", "done:heartbeat:beta@I1", intp(0))
+			fake.nextBlocks("block:NEW")
 			if lostReply {
-				fake.reply("block-close", "", 1)
-				if err := os.WriteFile(filepath.Join(fake.dir, "close-lost"), nil, 0o644); err != nil {
-					t.Fatal(err)
-				}
+				fake.fail("do-close", 1)
+				fake.lost("do-close")
 			}
 			s := rexServer(t, fake, Options{Root: t.TempDir(), MoeBin: "/bin/true"})
+			if lostReply {
+				if _, err := s.children.spawn("heartbeat:docket", "/bin/true", nil, s.opts.Root, io.Discard); err == nil {
+					t.Fatal("a lost close reply was taken as a close")
+				}
+				fake.fail("do-close", 0)
+			}
 			if _, err := s.children.spawn("heartbeat:docket", "/bin/true", nil, s.opts.Root, io.Discard); err != nil {
 				t.Fatal(err)
 			}
-			if fake.blockLabel("block:A1") != "" || fake.blockLabel("block:A2") != "" || fake.count("block close ") != 2 {
+			if _, ok := fake.block("block:A1"); ok {
 				t.Fatal("cleanup did not close all project results")
 			}
-			for _, block := range []string{"block:OTHER", "block:LIVE", "block:B"} {
-				if fake.blockLabel(block) == "" {
+			if _, ok := fake.block("block:A2"); ok {
+				t.Fatal("cleanup did not close all project results")
+			}
+			for _, block := range []string{"block:OLDGEN", "block:LEGACY", "block:OTHER", "block:LIVE", "block:B"} {
+				if _, ok := fake.block(block); !ok {
 					t.Fatalf("cleanup closed %s", block)
 				}
 			}
-			calls := fake.calls()
-			lastClose, run := -1, -1
-			for i, c := range calls {
-				if strings.HasPrefix(c, "block close ") {
-					lastClose = i
-				}
-				if strings.HasPrefix(c, "run ") {
-					run = i
-				}
-			}
-			if lastClose < 0 || run <= lastClose {
-				t.Fatalf("launch overtook cleanup: %q", calls)
+			effects := fake.effects()
+			if n := len(effects); n < 3 || effects[n-1] != "launch block:NEW heartbeat:docket@I1" {
+				t.Fatalf("launch overtook cleanup: %q", effects)
 			}
 			testRex(s.children).cancel()
 			waitRexWorkers(t, testRex(s.children))
@@ -408,54 +367,69 @@ func TestRexRetainedCleanupScope(t *testing.T) {
 
 func TestRexRetainedCleanupRequiresReadableListing(t *testing.T) {
 	for _, tc := range []struct {
-		name, blocks, sessions string
-		status                 int
+		name, out string
+		status    int
 	}{
-		{"present unreadable session", "", `{"sessions":[{"session_id":"session:S"}]}`, 1},
-		{"unreachable session", "", "", 1},
-		{"malformed blocks", "{", `{"sessions":[{"session_id":"session:S"}]}`, 0},
-		{"missing blocks", `{}`, `{"sessions":[{"session_id":"session:S"}]}`, 0},
+		{"unreadable listing", "", 1},
+		{"malformed reply", "{", 0},
+		{"missing count", `{"instance":"I1","blocks":[]}`, 0},
+		{"count disagrees", `{"instance":"I1","count":2,"blocks":[{"block_id":"block:A","label":"x"}]}`, 0},
+		{"object with blocks", `{"instance":"I1","count":1,"blocks":{}}`, 0},
+		{"unknown field", `{"instance":"I1","count":0,"blocks":{},"extra":1}`, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := newFakeRex(t)
-			fake.reply("block-ls", tc.blocks, tc.status)
-			sessionStatus := 0
-			if tc.sessions == "" {
-				sessionStatus = 1
-			}
-			fake.reply("ls", tc.sessions, sessionStatus)
+			fake.reply("do-list", tc.out, tc.status)
 			s := rexServer(t, fake, Options{Root: t.TempDir(), MoeBin: "/bin/true"})
 			if c, err := s.children.spawn("heartbeat:docket", "/bin/true", nil, s.opts.Root, io.Discard); c != nil || err == nil {
 				t.Fatal("uncertain listing allowed launch")
 			}
-			if fake.called("run ") || fake.called("new ") || fake.called("block close ") {
-				t.Fatalf("uncertain listing mutated Rex: %q", fake.calls())
+			if len(fake.effects()) != 0 {
+				t.Fatalf("uncertain listing mutated Rex: %q", fake.effects())
 			}
 		})
 	}
 }
 
-func TestRexLegacyExitAcknowledgement(t *testing.T) {
-	fake := newFakeRex(t)
-	fake.trackBlocks(rexBlock{ID: "block:LEGACY", Label: "heartbeat:docket"})
-	fake.reply("wait", `{"exit_code":1}`, 1)
-	gate := &fakeHeartbeat{}
-	root := t.TempDir()
-	s := rexServer(t, fake, Options{Root: root, Heartbeat: gate})
-	if err := testRex(s.children).adopt(); err != nil {
-		t.Fatal(err)
-	}
-	waitRexWorkers(t, testRex(s.children))
-	if fake.blockLabel("block:LEGACY") != "done:heartbeat:docket" || s.heartbeat.fails[DocketSubject] != 1 || len(gate.rideEndedList()) != 1 {
-		t.Fatal("legacy failure was not acknowledged exactly once")
-	}
-	testRex(s.children).cancel()
-	fresh := rexServer(t, fake, Options{Root: root, Heartbeat: gate})
-	if err := testRex(fresh.children).adopt(); err != nil {
-		t.Fatal(err)
-	}
-	waitRexWorkers(t, testRex(fresh.children))
-	if fake.count("wait ") != 1 || len(fresh.children.all) != 0 || len(fresh.heartbeat.fails) != 0 {
-		t.Fatal("legacy acknowledgement replayed on next startup")
+// TestRexLegacyHeartbeatHoldsTheSlot: an active heartbeat block labelled
+// before instances were recorded, or by another instance, may be a
+// restored shell or the original job; serve cannot tell. It holds the
+// automatic slot visibly and is never observed, acknowledged, closed or
+// replaced, and its exit reaches no hook.
+func TestRexLegacyHeartbeatHoldsTheSlot(t *testing.T) {
+	for _, label := range []string{"heartbeat:docket", "heartbeat:docket@I0"} {
+		t.Run(label, func(t *testing.T) {
+			fake := newFakeRex(t)
+			fake.addBlock("session:S", "block:LEGACY", label, intp(0))
+			gate := &fakeHeartbeat{due: []string{DocketSubject}}
+			var notifications atomic.Int32
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, ".moe"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			s := rexServer(t, fake, Options{Root: root, MoeBin: "/bin/true", Heartbeat: gate})
+			s.children.notify = func(string, error) { notifications.Add(1) }
+			if err := os.WriteFile(rideRunPath(root, DocketSubject), []byte("sentinel\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := testRex(s.children).adopt(); err != nil {
+				t.Fatal(err)
+			}
+			s.heartbeatTick()
+			waitRexWorkers(t, testRex(s.children))
+			if len(fake.effects()) != 0 || fake.called("do inspect") || fake.called("wait") || len(gate.rideEndedList()) != 0 || notifications.Load() != 0 || len(s.heartbeat.fails) != 0 {
+				t.Fatalf("legacy block was observed or touched: calls %q, effects %q", fake.calls(), fake.effects())
+			}
+			if body, err := os.ReadFile(rideRunPath(root, DocketSubject)); err != nil || string(body) != "sentinel\n" {
+				t.Fatalf("hold consumed the emit file: %q, %v", body, err)
+			}
+			if lines := tickLines(s); len(lines) != 1 || !strings.Contains(lines[0], "block:LEGACY") || !strings.Contains(lines[0], "held") {
+				t.Errorf("tick lines = %q, want the hold named", lines)
+			}
+			if c, err := s.children.spawn("heartbeat:docket", "/bin/true", nil, root, io.Discard); c != nil || err == nil {
+				t.Fatal("held slot allowed a replacement")
+			}
+			testRex(s.children).cancel()
+		})
 	}
 }

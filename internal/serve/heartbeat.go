@@ -254,6 +254,14 @@ func (s *server) heartbeatTick() {
 	// Explicit conversation handoffs use a separate dispatcher and can
 	// run alongside the ride.
 	if s.children.rideActive() {
+		// A ride serve cannot bind to its job holds the slot, and every due
+		// row, the root's included, says why.
+		if reason := s.children.rideHold(); reason != "" {
+			s.logf("heartbeat: ride held — %s", reason)
+			holdDue(decisions, reason, true)
+			record()
+			return
+		}
 		// The root project's record backs the live ride's own row, which
 		// renders its reason; that row must not say it waits on itself.
 		// Clearing Ride keeps the ring from announcing a second ride.

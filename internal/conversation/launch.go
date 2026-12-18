@@ -30,6 +30,9 @@ const (
 	LaunchExited      = "exited"
 	LaunchUnknown     = "unknown"
 	LaunchObserved    = "owner_observed"
+	// LaunchStoppedUnconfirmed is written only by StopUnconfirmedLaunch, the
+	// operator's offline recovery of a Rex dispatch whose host exit is lost.
+	LaunchStoppedUnconfirmed = "stopped_unconfirmed_exit"
 )
 
 var ErrLaunchSpent = errors.New("conversation: launch already claimed or dispatched")
@@ -62,6 +65,12 @@ type LaunchEvent struct {
 	Detail   string    `json:"detail,omitempty"`
 	ExitCode *int      `json:"exit_code,omitempty"`
 	Outcome  string    `json:"outcome,omitempty"`
+	// Instance and Session bind a Rex dispatch to the server process and
+	// session it was launched into. Both or neither, and only on a Rex
+	// dispatching event; a dispatch without them confers no authority over
+	// any block.
+	Instance string `json:"instance,omitempty"`
+	Session  string `json:"session,omitempty"`
 }
 
 func LaunchID(origin *actionorigin.Origin) string {
@@ -194,9 +203,16 @@ func (l Launch) validate() error {
 	host, job := "", ""
 	finished, exited, busy := false, false, false
 	waitStage := ""
+	stopped := false
 	for i, e := range l.Events {
 		if e.Sequence != uint64(i+1) || e.At.IsZero() || e.At.Location() != time.UTC {
 			return fmt.Errorf("%w: launch event envelope", errMalformed)
+		}
+		if (e.Instance != "" || e.Session != "") && (e.Kind != LaunchDispatching || e.Host != "rex" || e.Instance == "" || e.Session == "") {
+			return fmt.Errorf("%w: Rex binding needs an instance and session on a Rex dispatch", errMalformed)
+		}
+		if stopped && e.Kind != LaunchStoppedUnconfirmed {
+			return ErrLaunchSpent
 		}
 		switch e.Kind {
 		case launchPrepared:
@@ -268,6 +284,13 @@ func (l Launch) validate() error {
 			if exited || (terminal && !finished) || e.Detail == "" || (e.Kind == LaunchObserved && (!dispatched || e.Owner == "" || e.Owner != claimed)) {
 				return fmt.Errorf("%w: unknown launch evidence", errMalformed)
 			}
+		case LaunchStoppedUnconfirmed:
+			// Terminal without an exit: nothing may follow it, and it never
+			// carries a code, an owner or a result it did not observe.
+			if stopped || host != "rex" || exited || (terminal && !finished) || strings.TrimSpace(e.Detail) == "" || e.ExitCode != nil || e.Owner != "" || e.Outcome != "" || e.Stage != "" || e.Job != "" || e.Host != "" {
+				return fmt.Errorf("%w: unconfirmed stop", errMalformed)
+			}
+			stopped, terminal = true, true
 		default:
 			return fmt.Errorf("%w: launch event kind", errMalformed)
 		}
@@ -275,11 +298,15 @@ func (l Launch) validate() error {
 	return nil
 }
 
+// LaunchStoppedState is the final action state of a launch the operator
+// recovered with StopUnconfirmedLaunch.
+const LaunchStoppedState = "stopped, exit unknown"
+
 // Settled requires a proven host exit or a known failure before spawning.
 // The child's own finished receipt alone cannot prove its process has exited.
 func (l Launch) Settled() bool {
 	for _, e := range l.Events {
-		if e.Kind == LaunchExited || e.Kind == LaunchSpawnFailed {
+		if e.Kind == LaunchExited || e.Kind == LaunchSpawnFailed || e.Kind == LaunchStoppedUnconfirmed {
 			return true
 		}
 	}
@@ -343,6 +370,8 @@ func (l Launch) Report() ActionResult {
 		case LaunchObserved:
 			r = progress
 			r.Detail += "; " + e.Detail
+		case LaunchStoppedUnconfirmed:
+			r.State, r.Detail = LaunchStoppedState, l.ID+": operator confirmed the job stopped; its exit is unknown: "+e.Detail
 		}
 		if e.Kind != LaunchUnknown && e.Kind != LaunchObserved && e.Kind != LaunchHostReceipt {
 			progress = r
@@ -500,6 +529,9 @@ func (s *Store) PrepareLaunch(action Action, origin *actionorigin.Origin, target
 // acknowledgment arrives afterwards. The event grammar prevents re-dispatch or
 // another child claim, including after the first owner has exited.
 func (s *Store) AppendLaunch(id string, event LaunchEvent) (Launch, error) {
+	if event.Kind == LaunchStoppedUnconfirmed {
+		return Launch{}, fmt.Errorf("%w: an unconfirmed stop needs the guarded recovery writer", errMalformed)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var result Launch
@@ -530,6 +562,86 @@ func (s *Store) AppendLaunch(id string, event LaunchEvent) (Launch, error) {
 		return commitFiles(s.Root, launchSubject(result, event.Kind), []fileUpdate{{launchPath(id), append(body, '\n')}})
 	})
 	return result, err
+}
+
+// ErrStaleLaunch refuses a recovery whose operator read an older record.
+var ErrStaleLaunch = errors.New("conversation: launch changed since it was read")
+
+// StopUnconfirmedLaunch is the operator's offline recovery of an unresolved
+// Rex dispatch whose original execution they have confirmed can no longer
+// run. It appends one terminal event with their stated basis and no exit
+// code. Within the locked write it re-reads the committed launch and
+// requires the exact target, the last sequence the operator read, a Rex
+// dispatch and no settlement; check runs there too, for the caller's own
+// fences. Repeating the same recovery is a no-op. It performs no host call.
+func (s *Store) StopUnconfirmedLaunch(id, target string, through uint64, reason string, at time.Time, check func() error) (Launch, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return Launch{}, fmt.Errorf("%w: an unconfirmed stop needs the operator's basis", errMalformed)
+	}
+	event := LaunchEvent{Kind: LaunchStoppedUnconfirmed, Detail: reason}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var result Launch
+	err := repolock.With(s.Root, repolock.Options{Purpose: "conversation-launch-stop", Run: target}, func() error {
+		head, state, err := s.snapshot()
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(state.Launches, id) {
+			return ErrNotFound
+		}
+		result, err = readLaunch(s.Root, head, id)
+		if err != nil {
+			return err
+		}
+		if result.Origin.Conversation != state.ID {
+			return ErrConflict
+		}
+		if result.Target != target {
+			return fmt.Errorf("%w: launch %s targets %s", ErrConflict, id, result.Target)
+		}
+		n := uint64(len(result.Events))
+		last := result.Events[n-1]
+		if last.Kind == LaunchStoppedUnconfirmed && n-1 == through && strings.TrimSpace(last.Detail) == reason {
+			return nil
+		}
+		if n != through {
+			return fmt.Errorf("%w: launch %s is at event %d, not %d", ErrStaleLaunch, id, n, through)
+		}
+		if result.Settled() {
+			return fmt.Errorf("%w: launch %s is already settled", ErrConflict, id)
+		}
+		dispatch, ok := latestLaunchEvent(result, LaunchDispatching)
+		if !ok || dispatch.Host != "rex" {
+			return fmt.Errorf("%w: launch %s has no Rex dispatch", ErrConflict, id)
+		}
+		if check != nil {
+			if err := check(); err != nil {
+				return err
+			}
+		}
+		event.Sequence, event.At = n+1, at.UTC()
+		result.Events = append(result.Events, event)
+		if err := result.validate(); err != nil {
+			return err
+		}
+		body, err := json.MarshalIndent(result, "", "  ")
+		if err != nil {
+			return err
+		}
+		return commitFiles(s.Root, launchSubject(result, event.Kind), []fileUpdate{{launchPath(id), append(body, '\n')}})
+	})
+	return result, err
+}
+
+func latestLaunchEvent(l Launch, kind string) (LaunchEvent, bool) {
+	for i := len(l.Events) - 1; i >= 0; i-- {
+		if l.Events[i].Kind == kind {
+			return l.Events[i], true
+		}
+	}
+	return LaunchEvent{}, false
 }
 
 // Records reports whether appending event would only repeat evidence l

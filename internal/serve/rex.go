@@ -27,10 +27,18 @@ import (
 // id, start, exit, tail — and drives the installed `rex` CLI with --json
 // to fill it in. No wire protocol, no SDK.
 //
-// An active block carries the child id ("heartbeat:<project>"). Once
-// reported, it is renamed "done:heartbeat:<project>" so restart can
-// distinguish a retained screen from an unprocessed exit. The only file
-// is .moe/rex-session, which names the session.
+// Each job is bound to the Rex server process (its instance) that created
+// it: a Rex server restart restores blocks with their IDs and labels but
+// replaces their programs with fresh shells, whose exits say nothing about
+// MoE's work. Every observation and mutation is checked against the job's
+// instance on the connection that performs it (rex_do.go).
+//
+// An active heartbeat block carries its child id and instance
+// ("heartbeat:<project>@<instance>"); a conversation block carries its
+// child id and has its instance on the committed dispatch. Once reported,
+// a block is renamed "done:<label>" so restart can distinguish a retained
+// screen from an unprocessed exit. The only file is .moe/rex-session,
+// which locates the session for new work.
 
 // rexBin is the Rex CLI serve looks for on PATH. A var so the package's
 // tests can point discovery at a name that never resolves — an armed
@@ -43,7 +51,8 @@ var rexBin = "rex"
 const rexTimeout = "10s"
 
 // rexMinAPIRevision is the oldest Rex API whose JSON shapes this file
-// was written against (0.1.0-preview.12 reports 8).
+// was written against (0.1.0-preview.12 reports 8). The guarded program
+// additionally needs server.status instance IDs, probed at discovery.
 const rexMinAPIRevision = 8
 
 // rexSessionLabel is the one Rex session every serve job lives in.
@@ -54,17 +63,21 @@ const rexSessionLabel = "moe"
 // can shorten it.
 var rexRetryDelay = 5 * time.Second
 
+// rexWaitBound caps one `rex wait`. The wait only wakes the watcher, which
+// then rechecks the job's instance; a wait that started against a restored
+// shell must not strand the watcher there. Variable for tests.
+var rexWaitBound = 30 * time.Second
+
 // rexHost owns Rex resources and retryable initialization. The ticker alone
 // mutates readiness and candidates; observers read the published session under mu.
 type rexHost struct {
 	children         *children
-	jobs             map[*child]string // resource handles, guarded by children.mu
+	jobs             map[*child]rexJob // resource handles, guarded by children.mu
 	ready            bool
 	discoveryPending bool
 	identityPending  bool
 	permanentErr     error
 	candidate        string
-	bootstrap        string
 	bin              string
 	root             string
 	logger           io.Writer
@@ -80,12 +93,13 @@ type rexHost struct {
 	workers sync.WaitGroup
 
 	mu      sync.Mutex
-	session string // Rex session id; "" until the first launch creates one
+	session string          // Rex session id; "" until the first launch creates one
+	stale   map[string]bool // instances proven replaced; never answer again
 }
 
 func newRexHost(bin, root string, logger io.Writer) *rexHost {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &rexHost{bin: bin, root: root, logger: logger, ctx: ctx, cancel: cancel, jobs: map[*child]string{}}
+	return &rexHost{bin: bin, root: root, logger: logger, ctx: ctx, cancel: cancel, jobs: map[*child]rexJob{}}
 }
 
 // rexExit is a Rex-hosted program's non-zero exit, spelled the way
@@ -95,18 +109,19 @@ type rexExit int
 func (e rexExit) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 func (e rexExit) ExitCode() int { return int(e) }
 
-// errRexBlockGone is a block that vanished before reporting an exit —
-// closed by hand, or lost with its server.
 var errRexReply = errors.New("invalid Rex reply")
 
+// errRexBlockGone is a block that vanished before reporting an exit —
+// closed by hand, or lost with its session — proven by a listing from the
+// job's own server instance.
 var errRexBlockGone = errors.New("rex block closed before its program reported an exit")
 
 // discoverRex picks the host for this process lifetime. (nil, nil) means
 // no Rex here — not on PATH, or no server answering — and selects the
 // local PTY host. An error means a Rex server answered but this code
-// can't drive it; the caller must not fall back to local, because a
-// previous serve may have left live Rex jobs a local launch would
-// duplicate.
+// can't drive it, including one lacking the guarded program's operations;
+// the caller must not fall back to local, because a previous serve may
+// have left live Rex jobs a local launch would duplicate.
 func discoverRex(root string, logger io.Writer) (*rexHost, error) {
 	bin, err := exec.LookPath(rexBin)
 	if err != nil {
@@ -137,6 +152,9 @@ func discoverRex(root string, logger io.Writer) (*rexHost, error) {
 	}
 	if *ver.APIRevision < rexMinAPIRevision {
 		return nil, fmt.Errorf("rex API revision %d is older than %d", *ver.APIRevision, rexMinAPIRevision)
+	}
+	if _, err := probe.rexStatus(context.Background()); err != nil {
+		return nil, fmt.Errorf("rex lacks the instance-checked operations serve needs: %w", err)
 	}
 	return newRexHost(bin, root, logger), nil
 }
@@ -182,69 +200,86 @@ func (h *rexHost) sessionID() string {
 	return h.session
 }
 
-// sessionPresent requires a valid listing: loss of contact never proves
-// that a session (and the jobs it owns) can safely be replaced.
-func (h *rexHost) sessionPresent(session string) (bool, error) {
-	out, err := h.call(h.ctx, "ls", "--json")
-	if err != nil {
-		return false, err
-	}
-	var ls struct {
-		Sessions []struct {
-			ID string `json:"session_id"`
-		} `json:"sessions"`
-	}
-	if err := json.Unmarshal(out, &ls); err != nil || ls.Sessions == nil {
-		return false, fmt.Errorf("rex ls: unrecognised reply %q", firstLine(string(out)))
-	}
-	present := false
-	for _, row := range ls.Sessions {
-		if row.ID == "" {
-			return false, errors.New("rex ls: session without an ID")
-		}
-		present = present || row.ID == session
-	}
-	return present, nil
-}
-
-// rexBlock is one row of `rex block ls --json`.
+// rexBlock is one block of a session listing.
 type rexBlock struct {
 	ID    string `json:"block_id"`
 	Label string `json:"label"`
 }
 
-// blocks lists the session's blocks.
-func (h *rexHost) blocks(session string) ([]rexBlock, error) {
-	out, err := h.call(h.ctx, "block", "ls", "--json", "-s", session)
+// prepare reads the answering server's instance and confirms or
+// establishes the recorded session on it, so new work can bind to both.
+// Callers hold the spawn lock. A session is replaced only when the
+// instance's own listing proves it absent; loss of contact never does.
+func (h *rexHost) prepare() (instance, session string, err error) {
+	instance, err = h.rexStatus(h.ctx)
 	if err != nil {
-		return nil, err
+		return "", "", err
 	}
-	var ls struct {
-		Blocks []rexBlock `json:"blocks"`
-	}
-	if err := json.Unmarshal(out, &ls); err != nil {
-		return nil, fmt.Errorf("rex block ls: %w", err)
-	}
-	if ls.Blocks == nil {
-		return nil, errors.New("rex block ls: missing or null blocks array")
-	}
-	for _, b := range ls.Blocks {
-		if b.ID == "" {
-			return nil, errors.New("rex block ls: block without an ID")
+	if h.candidate != "" || h.sessionID() == "" {
+		if err := h.establish(instance); err != nil {
+			return "", "", err
 		}
+		return instance, h.sessionID(), nil
 	}
-	return ls.Blocks, nil
+	session = h.sessionID()
+	r, err := h.do(h.ctx, rexRequest{Op: "session", Instance: instance, Session: session})
+	if err != nil {
+		return "", "", err
+	}
+	if r.Absent {
+		h.logf("rex: session %s is gone — creating a replacement", session)
+		if err := h.establish(instance); err != nil {
+			return "", "", err
+		}
+		session = h.sessionID()
+	}
+	return instance, session, nil
 }
 
-// findLabel returns the id of the session's block labelled label, or ""
-// when there is none (or no session to look in).
-func (h *rexHost) findLabel(label string) (string, error) {
-	session := h.sessionID()
-	if session == "" {
-		return "", nil
+// establish creates an empty session on instance, unless a candidate from
+// an earlier failed publication is waiting, and records it before any
+// work can start in it.
+func (h *rexHost) establish(instance string) error {
+	if h.candidate == "" {
+		r, err := h.do(h.ctx, rexRequest{Op: "create", Instance: instance, Label: rexSessionLabel})
+		if err != nil {
+			return err
+		}
+		if !strings.HasPrefix(r.Session, "session:") {
+			return fmt.Errorf("rex create session: %w %q", errRexReply, r.Session)
+		}
+		h.candidate = r.Session
 	}
-	bs, err := h.blocks(session)
+	if err := atomicfile.Write(rexSessionPath(h.root), []byte(h.candidate+"\n"), 0o600); err != nil {
+		return fmt.Errorf("rex record session: %w", err)
+	}
+	h.mu.Lock()
+	h.session = h.candidate
+	h.mu.Unlock()
+	h.candidate = ""
+	return nil
+}
+
+// list returns the session's blocks as instance sees them, or absent when
+// that instance's listing proves the session gone.
+func (h *rexHost) list(instance, session string) (bs []rexBlock, absent bool, err error) {
+	r, err := h.do(h.ctx, rexRequest{Op: "list", Instance: instance, Session: session})
 	if err != nil {
+		return nil, false, err
+	}
+	if r.Absent {
+		return nil, true, nil
+	}
+	bs, err = r.blockList()
+	return bs, false, err
+}
+
+// findLabel returns the one block carrying label in the session on
+// instance, or "" when there is none. The whole listing is validated
+// first.
+func (h *rexHost) findLabel(instance, session, label string) (string, error) {
+	bs, absent, err := h.list(instance, session)
+	if err != nil || absent {
 		return "", err
 	}
 	if err := validateOwnedBlocks(bs); err != nil {
@@ -265,222 +300,144 @@ func (h *rexHost) findLabel(label string) (string, error) {
 	return id, nil
 }
 
-// launch only starts work in a durably recorded session. Session establishment
-// runs a harmless bootstrap, so a lost creation reply can never orphan an agent.
-func (h *rexHost) launch(label string, argv []string) (string, error) {
-	if h.candidate != "" {
-		if err := h.establish(); err != nil {
-			return "", fmt.Errorf("%w: %w", errChildNotSpawned, err)
+// inspect reads the job's block and exit on its own instance. A reply
+// with Gone set proves the block (or its session) absent there.
+func (h *rexHost) inspect(job rexJob) (rexReply, error) {
+	if job.instance == "" {
+		return rexReply{}, &rexIdentityError{}
+	}
+	r, err := h.do(h.ctx, rexRequest{Op: "inspect", Instance: job.instance, Session: job.session, Block: job.block})
+	if err != nil {
+		return rexReply{}, err
+	}
+	if r.Absent {
+		r.Gone = true
+	}
+	if !r.Gone && (r.Label == nil || *r.Label != job.label) {
+		label := ""
+		if r.Label != nil {
+			label = *r.Label
 		}
+		return rexReply{}, &rexIdentityError{want: job.instance, got: job.instance, detail: fmt.Sprintf("rex block %s is labelled %q, not %q", job.block, label, job.label)}
 	}
-	session := h.sessionID()
-	if session == "" {
-		if err := h.establish(); err != nil {
-			return "", fmt.Errorf("%w: %w", errChildNotSpawned, err)
-		}
-		session = h.sessionID()
-	}
-	run := func() (string, error) {
-		args := append([]string{"run", "--json", "--focus=false", "--keep-open", "-s", session, "--label", label, "--cwd", h.root, "--"}, argv...)
-		out, err := h.call(context.Background(), args...)
-		if err != nil {
-			return "", err
-		}
-		var ran struct {
-			BlockIDs []string `json:"block_ids"`
-		}
-		if err := json.Unmarshal(out, &ran); err != nil || len(ran.BlockIDs) != 1 || ran.BlockIDs[0] == "" {
-			return "", fmt.Errorf("rex run: %w %q", errRexReply, firstLine(string(out)))
-		}
-		return ran.BlockIDs[0], nil
-	}
-	block, err := run()
-	if err == nil {
-		return block, nil
-	}
-	// A conversation launch may already have run even if the session is gone.
-	// Its caller can adopt the original label after any ambiguous reply.
-	if conversationJob(label) != "" || errors.Is(err, errRexReply) {
-		return "", err
-	}
-	// A recurring heartbeat can recover a missing session.
-	present, probeErr := h.sessionPresent(session)
-	if probeErr != nil {
-		return "", fmt.Errorf("%w (check session: %v)", err, probeErr)
-	}
-	if present {
-		return "", err
-	}
-	h.logf("rex: session %s is gone — creating a replacement", session)
-	if err := h.establish(); err != nil {
-		return "", err
-	}
-	session = h.sessionID()
-	return run()
+	return r, nil
 }
 
-func (h *rexHost) establish() error {
-	if h.candidate == "" {
-		out, err := h.call(context.Background(), "new", rexSessionLabel, "--json", "--keep-open", "--cwd", h.root, "--window", "bootstrap", "--", "/usr/bin/env", "true")
-		if err != nil {
-			return err
-		}
-		var created struct {
-			SessionID string `json:"session_id"`
-			Windows   []struct {
-				BlockIDs []string `json:"block_ids"`
-			} `json:"initial_windows"`
-		}
-		if err := json.Unmarshal(out, &created); err != nil || created.SessionID == "" || len(created.Windows) != 1 || len(created.Windows[0].BlockIDs) != 1 || created.Windows[0].BlockIDs[0] == "" {
-			return fmt.Errorf("rex new: unrecognised reply %q", firstLine(string(out)))
-		}
-		h.candidate = created.SessionID
-		h.bootstrap = created.Windows[0].BlockIDs[0]
-	}
-	if err := atomicfile.Write(rexSessionPath(h.root), []byte(h.candidate+"\n"), 0o600); err != nil {
-		return fmt.Errorf("rex record session: %w", err)
-	}
-	h.mu.Lock()
-	h.session = h.candidate
-	h.mu.Unlock()
-	h.candidate = ""
-	if err := h.closeBlock(h.bootstrap); err != nil {
-		h.logf("rex: close bootstrap %s: %v", h.bootstrap, err)
-	}
-	h.bootstrap = ""
-	return nil
-}
-
-// waitExit blocks until the block's program exits and returns its exit
-// code, or returns ctx's error once shutdown cancels the watch.
+// waitExit returns the job's exit code once its own server instance
+// reports an explicit one, errRexBlockGone once that instance proves the
+// block absent, an identity error once another instance answers, or ctx's
+// error once shutdown cancels the watch.
 //
-// `rex wait --json` writes an exit payload and mirrors its code in its
-// own status, so the payload is what's read. No payload is a transport
-// failure, not an exit: the block's process record is read instead
-// (last_exit is null while the program runs), and a block that has gone
-// from the session entirely is errRexBlockGone.
-func (h *rexHost) waitExit(block string) (int, error) {
+// Only the guarded process read is evidence. `rex wait` is a bounded wake-up
+// between reads: its payload, its status and its disconnects prove nothing.
+func (h *rexHost) waitExit(job rexJob) (int, error) {
+	failedFast := false
 	for {
-		out, _ := h.call(h.ctx, "wait", "--json", block)
+		r, err := h.inspect(job)
+		switch {
+		case errors.Is(err, errRexIdentity):
+			return 0, err
+		case err != nil:
+			h.logf("rex: can't read block %s: %v — retrying", job.block, err)
+		case r.Gone:
+			return 0, errRexBlockGone
+		default:
+			if code, ok := r.exit(); ok {
+				return code, nil
+			}
+		}
 		if h.ctx.Err() != nil {
 			return 0, h.ctx.Err()
 		}
-		var payload struct {
-			ExitCode *int `json:"exit_code"`
+		pace := err != nil
+		if !pace {
+			start := time.Now()
+			ctx, cancel := context.WithTimeout(h.ctx, rexWaitBound+5*time.Second)
+			out, werr := h.call(ctx, "wait", "--json", "--for", rexWaitBound.String(), "-s", job.session, job.block)
+			cancel()
+			// A wait that fails at once with nothing to say is followed by
+			// one read at once (a restart ends a wait this way), but must
+			// not spin the loop. Its status mirrors a reported exit's code.
+			fast := werr != nil && len(bytes.TrimSpace(out)) == 0 && time.Since(start) < rexRetryDelay
+			pace, failedFast = fast && failedFast, fast
 		}
-		if json.Unmarshal(firstJSONLine(out), &payload) == nil && payload.ExitCode != nil && *payload.ExitCode >= 0 && *payload.ExitCode <= 255 {
-			return *payload.ExitCode, nil
-		}
-		code, exited, err := h.lastExit(block)
-		switch {
-		case err == nil && exited:
-			return code, nil
-		case err == nil:
-			// Still running; the wait itself dropped. Wait again.
-		default:
-			if id, lerr := h.findBlock(block); lerr == nil && id == "" {
-				return 0, errRexBlockGone
-			}
-			h.logf("rex: can't read block %s: %v — retrying", block, err)
-		}
-		select {
-		case <-h.ctx.Done():
+		if h.ctx.Err() != nil {
 			return 0, h.ctx.Err()
-		case <-time.After(rexRetryDelay):
+		}
+		if pace {
+			select {
+			case <-h.ctx.Done():
+				return 0, h.ctx.Err()
+			case <-time.After(rexRetryDelay):
+			}
 		}
 	}
 }
 
-type rexProcess struct {
-	LastExit json.RawMessage `json:"last_exit"`
-	code     int
-	exited   bool
+// mutate runs a guarded capture, rename or close of job's block, which
+// must carry label and have exited (with code, when given). gone reports
+// that the job's instance proves the block absent.
+func (h *rexHost) mutate(ctx context.Context, op string, job rexJob, label string, code *int) (r rexReply, gone bool, err error) {
+	if job.instance == "" {
+		return rexReply{}, false, &rexIdentityError{}
+	}
+	req := rexRequest{Op: op, Instance: job.instance, Session: job.session, Block: job.block, Label: label, Code: code}
+	if op == "rename" {
+		req.To = job.doneLabel()
+	}
+	r, err = h.do(ctx, req)
+	switch {
+	case err != nil:
+		return r, false, err
+	case r.Absent || r.Gone:
+		return r, true, nil
+	case r.WrongLabel:
+		got := ""
+		if r.Label != nil {
+			got = *r.Label
+		}
+		return r, false, fmt.Errorf("rex block %s is labelled %q, not %q", job.block, got, label)
+	case r.Running:
+		return r, false, fmt.Errorf("rex block %s has no exit to act on", job.block)
+	case r.Disagree:
+		return r, false, fmt.Errorf("rex block %s exit disagrees with the recorded %d", job.block, *code)
+	case !r.Done && op != "capture":
+		return r, false, fmt.Errorf("rex %s block %s: %w", op, job.block, errRexReply)
+	}
+	return r, false, nil
 }
 
-// readProcess validates exit state without interpreting optional identity:
-// the job waiter does not need that metadata.
-func (h *rexHost) readProcess(block string) (rexProcess, error) {
-	out, err := h.call(h.ctx, "block", "call", "-b", block, "process")
+// capture reads the exited job's screen.
+func (h *rexHost) capture(job rexJob, code int) (string, error) {
+	r, _, err := h.mutate(h.ctx, "capture", job, job.label, &code)
 	if err != nil {
-		return rexProcess{}, err
+		return "", err
 	}
-	var proc rexProcess
-	if err := json.Unmarshal(out, &proc); err != nil || len(proc.LastExit) == 0 {
-		return rexProcess{}, fmt.Errorf("rex block call process: invalid reply %q", firstLine(string(out)))
+	if r.Content == nil {
+		return "", fmt.Errorf("rex capture block %s: %w", job.block, errRexReply)
 	}
-	if bytes.Equal(bytes.TrimSpace(proc.LastExit), []byte("null")) {
-		return proc, nil
-	}
-	var exit struct {
-		Code *int `json:"exit_code"`
-	}
-	if err := json.Unmarshal(proc.LastExit, &exit); err != nil || exit.Code == nil || *exit.Code < 0 || *exit.Code > 255 {
-		return rexProcess{}, fmt.Errorf("rex block call process: invalid exit %q", firstLine(string(out)))
-	}
-	proc.code, proc.exited = *exit.Code, true
-	return proc, nil
-}
-
-// lastExit reads the block's process record for the job waiter.
-func (h *rexHost) lastExit(block string) (code int, exited bool, err error) {
-	proc, err := h.readProcess(block)
-	return proc.code, proc.exited, err
-}
-
-// lookupBlock returns the block's current metadata, or a zero value once
-// a valid listing proves the block (or its session) absent.
-func (h *rexHost) lookupBlock(block string) (rexBlock, error) {
-	session := h.sessionID()
-	if session == "" {
-		return rexBlock{}, errors.New("no rex session")
-	}
-	bs, err := h.blocks(session)
-	if err != nil {
-		if present, probeErr := h.sessionPresent(session); probeErr == nil && !present {
-			return rexBlock{}, nil
-		}
-		return rexBlock{}, err
-	}
-	for _, b := range bs {
-		if b.ID == block {
-			return b, nil
-		}
-	}
-	return rexBlock{}, nil
-}
-
-// findBlock reports whether block is still in the session: its id, or
-// "" when it is gone.
-func (h *rexHost) findBlock(block string) (string, error) {
-	b, err := h.lookupBlock(block)
-	return b.ID, err
+	return *r.Content, nil
 }
 
 // acknowledge marks an already reported exit without discarding its
-// screen. Readback resolves a lost rename reply; uncertainty retries
-// without replaying the completion hooks. False means confirmed absence.
-func (h *rexHost) acknowledge(block, id string) (bool, error) {
-	label := "done:" + id
+// screen. A lost rename reply is resolved by the readback in the guarded
+// program; uncertainty retries without replaying the completion hooks.
+// False means the job's instance proves the block absent. An identity
+// error ends the retries: the job's instance is gone, and nothing on its
+// replacement may be touched.
+func (h *rexHost) acknowledge(job rexJob, code int) (bool, error) {
 	for {
 		if h.ctx.Err() != nil {
 			return false, h.ctx.Err()
 		}
-		_, err := h.call(h.ctx, "block", "rename", "-s", h.sessionID(), block, label)
+		_, gone, err := h.mutate(h.ctx, "rename", job, job.label, &code)
 		if err == nil {
-			return true, nil
+			return !gone, nil
 		}
-		if h.ctx.Err() != nil {
-			return false, h.ctx.Err()
+		if errors.Is(err, errRexIdentity) || h.ctx.Err() != nil {
+			return false, err
 		}
-		h.logf("rex: acknowledge block %s: %v — checking label", block, err)
-		if b, readErr := h.lookupBlock(block); readErr == nil {
-			if b.ID == "" {
-				return false, nil
-			}
-			if b.Label == label {
-				return true, nil
-			}
-		}
+		h.logf("rex: acknowledge block %s: %v — retrying", job.block, err)
 		select {
 		case <-h.ctx.Done():
 			return false, h.ctx.Err()
@@ -489,21 +446,49 @@ func (h *rexHost) acknowledge(block, id string) (bool, error) {
 	}
 }
 
-func (h *rexHost) capture(block string) (string, error) {
-	out, err := h.call(h.ctx, "capture", "-b", block, "--trim")
-	return string(out), err
+// retire closes a reported job's retained block, labelled label, after its
+// own instance confirms the exit (and code, when given). A lost close reply
+// is settled by the next attempt's proven absence. Retries until shutdown or
+// an identity error.
+func (h *rexHost) retire(job rexJob, label string, code *int) bool {
+	for h.ctx.Err() == nil {
+		_, _, err := h.mutate(h.ctx, "close", job, label, code)
+		if err == nil {
+			return true
+		}
+		if errors.Is(err, errRexIdentity) {
+			h.logf("rex: leave block %s: %v", job.block, err)
+			return false
+		}
+		h.logf("rex: close block %s: %v — retrying", job.block, err)
+		select {
+		case <-h.ctx.Done():
+			return false
+		case <-time.After(rexRetryDelay):
+		}
+	}
+	return false
 }
 
-func (h *rexHost) closeBlock(block string) error {
-	_, err := h.call(context.Background(), "block", "close", block)
-	return err
-}
-
-// firstJSONLine returns the first line of out: `rex wait --json` writes
-// its payload as one line, and an error message may follow it.
-func firstJSONLine(out []byte) []byte {
-	line, _, _ := bytes.Cut(out, []byte("\n"))
-	return line
+// launch starts argv in a new block labelled label in session, only if
+// instance still answers. An identity error or proven session absence is
+// a known failure before anything ran.
+func (h *rexHost) launch(instance, session, label string, argv []string) (string, error) {
+	r, err := h.do(context.Background(), rexRequest{Op: "launch", Instance: instance, Session: session, Label: label, Cwd: h.root, Argv: argv})
+	if errors.Is(err, errRexIdentity) {
+		return "", fmt.Errorf("%w: %w", errChildNotSpawned, err)
+	}
+	if err != nil {
+		return "", err
+	}
+	if r.Absent {
+		return "", fmt.Errorf("%w: rex session %s is gone on instance %s", errChildNotSpawned, session, instance)
+	}
+	var ids []string
+	if err := json.Unmarshal(r.BlockIDs, &ids); err != nil || len(ids) != 1 || !strings.HasPrefix(ids[0], "block:") {
+		return "", fmt.Errorf("rex launch: %w %q", errRexReply, firstLine(string(r.BlockIDs)))
+	}
+	return ids[0], nil
 }
 
 // rexJobArgv is the argv a Rex block runs for moe: absolute binaries, no

@@ -72,6 +72,11 @@ type passCost struct {
 func newQuietHarness(t *testing.T, n int) *quietHarness {
 	t.Helper()
 	q := &quietHarness{t: t}
+	// Parked watchers must stay in their held wait however slowly the
+	// passes run (the race detector), so no wait times out into a read.
+	bound := rexWaitBound
+	rexWaitBound = time.Hour
+	t.Cleanup(func() { rexWaitBound = bound })
 	// Installed before any goroutine can run Git, and restored after the
 	// cleanups registered below have stopped them.
 	prior := git.Hook
@@ -124,9 +129,10 @@ func (q *quietHarness) tryPass(d time.Duration) (passCost, error) {
 	cost.calls = calls[q.rexSeen:]
 	q.rexSeen = len(calls)
 	for _, call := range cost.calls {
-		if block, ok := strings.CutPrefix(call, "block call -b "); ok {
-			block, _, _ = strings.Cut(block, " ")
-			cost.probes[block]++
+		if rest, ok := strings.CutPrefix(call, "do inspect "); ok {
+			if fields := strings.Fields(rest); len(fields) > 1 {
+				cost.probes[fields[1]]++
+			}
 		}
 	}
 	return cost, err
@@ -143,6 +149,15 @@ func (q *quietHarness) until(what string, limit int, done func() bool) int {
 	}
 	q.t.Fatalf("%s not noticed within %d one-second passes", what, limit)
 	return 0
+}
+
+// parked waits until n watchers sit in their held wait, after the one
+// process read each makes first, and drops those reads from the next
+// pass's cost.
+func (q *quietHarness) parked(n int) {
+	q.t.Helper()
+	waitFor(q.t, "watchers parked in wait", func() bool { return countCalls(q.fake.calls(), "wait ", "") >= n })
+	q.rexSeen = len(q.fake.calls())
 }
 
 func (q *quietHarness) launch(id string) conversation.Launch {
@@ -210,6 +225,7 @@ func TestConversationJobsIdleBound(t *testing.T) {
 			if len(first.probes) != n || first.resolved != n {
 				t.Fatalf("startup pass probed %d jobs and resolved %d actions, want %d each", len(first.probes), first.resolved, n)
 			}
+			q.parked(n)
 			checks := map[string][]int{}
 			var refreshes []int
 			for second := 1; second <= 200; second++ {
@@ -275,7 +291,7 @@ func TestConversationJobsIdleBound(t *testing.T) {
 				t.Fatalf("idle monitor wrote the journal: %q", commits)
 			}
 			all := q.fake.calls()
-			if countCalls(all, "run ", "") != 0 || countCalls(all, "block rename", "") != 0 || countCalls(all, "block close", "") != 0 {
+			if q.fake.did("launch") || q.fake.did("rename") || q.fake.did("close") {
 				t.Fatalf("idle monitor launched or acknowledged: %q", all)
 			}
 		})
@@ -287,29 +303,35 @@ func TestConversationJobsNoticeProgressWhileQuiet(t *testing.T) {
 	bin, argv := argvRecorder(t, 0)
 	q.s.opts.MoeBin = bin
 	// Job 7's watcher will see its exit; job 8's watcher is stuck in a
-	// dropped wait, so its exit is visible only through last_exit.
-	q.fake.reply("wait@"+quietBlock(7), `{"exit_code":7}`, 7)
+	// wait that never returns, so its exit is visible only through the
+	// monitor's process read.
+	q.fake.reply("wait@"+quietBlock(7), "", 0)
+	q.fake.reply("wait@"+quietBlock(8), "", 0)
 	q.fake.hold("wait@" + quietBlock(7))
-	q.fake.reply("wait@"+quietBlock(8), "", 1)
 	q.fake.hold("wait@" + quietBlock(8))
 	t.Cleanup(func() { q.fake.release("wait@" + quietBlock(7)); q.fake.release("wait@" + quietBlock(8)) })
 	q.pass(0)
+	q.parked(10)
 	for range 70 { // every job now waits 30 seconds between checks
 		q.pass(time.Second)
 	}
 
 	t.Run("prepared launch", func(t *testing.T) {
 		fresh := prepareQuietLaunch(t, q.store, "fresh")
-		q.fake.reply("run", `{"block_ids":["block:fresh"]}`, 0)
+		q.fake.nextBlocks("block:fresh")
 		cost := q.pass(time.Second)
-		if countCalls(cost.calls, "run ", "conversation:"+fresh.ID) != 1 || len(cost.probes) != 0 {
+		quiet := 0
+		for i := range q.launches {
+			quiet += cost.probes[quietBlock(i)]
+		}
+		if countCalls(cost.calls, "do launch ", "conversation:"+fresh.ID) != 1 || quiet != 0 {
 			t.Fatalf("new launch not dispatched on the next pass, or quiet jobs probed: %q", cost.calls)
 		}
 		if receipt, ok := launchEvidence(q.launch(fresh.ID), conversation.LaunchHostReceipt); !ok || receipt.Job != "block:fresh" {
 			t.Fatalf("dispatch receipt missing: %v", q.kinds(fresh.ID))
 		}
 		q.pass(time.Second)
-		if n := countCalls(q.fake.calls(), "run ", ""); n != 1 {
+		if n := countCalls(q.fake.calls(), "do launch ", ""); n != 1 {
 			t.Fatalf("launch dispatched %d times", n)
 		}
 	})
@@ -347,13 +369,11 @@ func TestConversationJobsNoticeProgressWhileQuiet(t *testing.T) {
 		}
 		defer owner.Close()
 		generation := owner.Snapshot().Generation
-		quietEvent(t, q.store, owned.ID, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+		quietEvent(t, q.store, owned.ID, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex", Instance: "I1", Session: "session:S"})
 		quietEvent(t, q.store, owned.ID, conversation.LaunchEvent{Kind: conversation.LaunchHostReceipt, Host: "rex", Job: "block:owned"})
 		quietEvent(t, q.store, owned.ID, conversation.LaunchEvent{Kind: conversation.LaunchClaimed, Owner: generation})
 		quietEvent(t, q.store, owned.ID, conversation.LaunchEvent{Kind: conversation.LaunchAdmitted, Owner: generation, Stage: "build"})
-		if err := os.WriteFile(filepath.Join(q.fake.dir, "blocks", "block:owned"), []byte(conversationChildPrefix+owned.ID), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		q.fake.addBlock("session:S", "block:owned", conversationChildPrefix+owned.ID, nil)
 		q.until("matching owner", 1, func() bool { return slices.Contains(q.kinds(owned.ID), conversation.LaunchObserved) })
 		for range 70 {
 			q.pass(time.Second)
@@ -382,7 +402,7 @@ func TestConversationJobsNoticeProgressWhileQuiet(t *testing.T) {
 
 	t.Run("missing host restored", func(t *testing.T) {
 		lost := prepareQuietLaunch(t, q.store, "lost")
-		quietEvent(t, q.store, lost.ID, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+		quietEvent(t, q.store, lost.ID, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex", Instance: "I1", Session: "session:S"})
 		q.pass(time.Second)
 		if kinds := q.kinds(lost.ID); kinds[len(kinds)-1] != conversation.LaunchUnknown {
 			t.Fatalf("missing host not recorded unknown: %v", kinds)
@@ -390,9 +410,7 @@ func TestConversationJobsNoticeProgressWhileQuiet(t *testing.T) {
 		for range 70 {
 			q.pass(time.Second)
 		}
-		if err := os.WriteFile(filepath.Join(q.fake.dir, "blocks", "block:lost"), []byte(conversationChildPrefix+lost.ID), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		q.fake.addBlock("session:S", "block:lost", conversationChildPrefix+lost.ID, nil)
 		q.until("restored host", 30, func() bool {
 			receipt, ok := launchEvidence(q.launch(lost.ID), conversation.LaunchHostReceipt)
 			return ok && receipt.Job == "block:lost"
@@ -404,29 +422,31 @@ func TestConversationJobsNoticeProgressWhileQuiet(t *testing.T) {
 
 	t.Run("exit during backoff", func(t *testing.T) {
 		id := q.launches[7].ID
+		q.fake.exit(quietBlock(7), 7)
 		q.fake.release("wait@" + quietBlock(7))
 		// The watcher records the exit with no monitor pass at all.
 		waitFor(t, "watcher exit receipt", func() bool { return q.launch(id).Settled() })
-		waitFor(t, "acknowledgment", func() bool { return countCalls(q.fake.calls(), "block rename", quietBlock(7)) == 1 })
+		waitFor(t, "acknowledgment", func() bool { return countCalls(q.fake.calls(), "do rename "+quietBlock(7), "") == 1 })
+		q.rexSeen = len(q.fake.calls()) // the watcher's own reads are not monitor probes
 		for range 40 {
 			if cost := q.pass(time.Second); cost.probes[quietBlock(7)] != 0 {
-				t.Fatal("settled job still probed")
+				t.Fatalf("settled job still probed: %q", cost.calls)
 			}
 		}
-		if exits := strings.Count(strings.Join(q.kinds(id), " "), conversation.LaunchExited); exits != 1 || countCalls(q.fake.calls(), "block rename", quietBlock(7)) != 1 {
-			t.Fatalf("exit settled %d times, acknowledged %d", exits, countCalls(q.fake.calls(), "block rename", quietBlock(7)))
+		if exits := strings.Count(strings.Join(q.kinds(id), " "), conversation.LaunchExited); exits != 1 || countCalls(q.fake.calls(), "do rename "+quietBlock(7), "") != 1 {
+			t.Fatalf("exit settled %d times, acknowledged %d", exits, countCalls(q.fake.calls(), "do rename "+quietBlock(7), ""))
 		}
 	})
 
 	t.Run("exit visible only through last_exit", func(t *testing.T) {
 		id := q.launches[8].ID
-		q.fake.reply("block-call@"+quietBlock(8), `{"last_exit":{"exit_code":3}}`, 0)
+		q.fake.exit(quietBlock(8), 3)
 		q.until("last_exit", 30, func() bool { return q.launch(id).Settled() })
-		if countCalls(q.fake.calls(), "block rename", quietBlock(8)) != 0 {
+		if countCalls(q.fake.calls(), "do rename "+quietBlock(8), "") != 0 {
 			t.Fatal("monitor acknowledged the block itself")
 		}
 		q.fake.release("wait@" + quietBlock(8))
-		waitFor(t, "acknowledgment after the durable exit", func() bool { return countCalls(q.fake.calls(), "block rename", quietBlock(8)) == 1 })
+		waitFor(t, "acknowledgment after the durable exit", func() bool { return countCalls(q.fake.calls(), "do rename "+quietBlock(8), "") == 1 })
 		exit, _ := launchEvidence(q.launch(id), conversation.LaunchExited)
 		if exits := strings.Count(strings.Join(q.kinds(id), " "), conversation.LaunchExited); exits != 1 || *exit.ExitCode != 3 {
 			t.Fatalf("dropped wait settled %d times: %v", exits, q.kinds(id))
@@ -434,7 +454,7 @@ func TestConversationJobsNoticeProgressWhileQuiet(t *testing.T) {
 	})
 
 	all := q.fake.calls()
-	if countCalls(all, "run ", "") != 1 || argv() != "" {
+	if countCalls(all, "do launch ", "") != 1 || argv() != "" {
 		t.Fatalf("quiet jobs were relaunched: %q, local %q", all, argv())
 	}
 	for i, l := range q.launches {
@@ -559,6 +579,7 @@ func TestConversationJobsSafetyRefreshResolvesNonLaunchAction(t *testing.T) {
 func TestConversationJobsRetryFailedReadFromFreshEvidence(t *testing.T) {
 	q := newQuietHarness(t, 2)
 	q.pass(0)
+	q.parked(2)
 	for range 40 {
 		q.pass(time.Second)
 	}
@@ -586,14 +607,12 @@ func TestConversationJobsRetryOwedReceipt(t *testing.T) {
 	root := newGitServeRoot(t)
 	store := &conversation.Store{Root: root}
 	l := prepareQuietLaunch(t, store, "unreceipted")
-	quietEvent(t, store, l.ID, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+	quietEvent(t, store, l.ID, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex", Instance: "I1", Session: "session:S"})
 	// No coordinator: a refused write cannot start its checkpoint recovery,
 	// so every attempt counted below is the monitor's own.
 	s := newTestServer(t, Options{Root: root})
 	fake := quietRex(t, nil)
-	if err := os.WriteFile(filepath.Join(fake.dir, "blocks", "block:unreceipted"), []byte(conversationChildPrefix+l.ID), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	fake.addBlock("session:S", "block:unreceipted", conversationChildPrefix+l.ID, nil)
 	h := newRexHost(fake.bin, root, io.Discard)
 	h.session = "session:S"
 	installTestRex(s.children, h)
@@ -641,7 +660,7 @@ func TestConversationJobsRetryOwedReceipt(t *testing.T) {
 	if receipt, ok := launchEvidence(got, conversation.LaunchHostReceipt); !ok || receipt.Job != "block:unreceipted" {
 		t.Fatalf("owed receipt not retried: %+v", got.Events)
 	}
-	if fake.called("run ") {
+	if fake.did("launch") {
 		t.Fatal("adoption relaunched")
 	}
 }
@@ -725,11 +744,12 @@ func TestConversationJobsRestartChecksOnlyUnsettled(t *testing.T) {
 	q := newQuietHarness(t, 2)
 	settled := prepareQuietLaunch(t, q.store, "settled")
 	zero := 0
-	quietEvent(t, q.store, settled.ID, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex"})
+	quietEvent(t, q.store, settled.ID, conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "rex", Instance: "I1", Session: "session:S"})
 	quietEvent(t, q.store, settled.ID, conversation.LaunchEvent{Kind: conversation.LaunchHostReceipt, Host: "rex", Job: "block:settled"})
 	quietEvent(t, q.store, settled.ID, conversation.LaunchEvent{Kind: conversation.LaunchExited, ExitCode: &zero, Detail: "job host observed process exit"})
 	q.start = gittest.HeadSHA(t, q.store.Root)
 	q.pass(0)
+	q.parked(2)
 	for range 40 {
 		q.pass(time.Second)
 	}

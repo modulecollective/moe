@@ -7,68 +7,78 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
+// TestRexExitEvidenceRequiresPresence: an inspect reply is an exit only
+// with an explicit integer code; an unusable reply is no evidence at all.
 func TestRexExitEvidenceRequiresPresence(t *testing.T) {
 	for _, tc := range []struct {
 		reply         string
 		valid, exited bool
 		code          int
 	}{
-		{`{}`, false, false, 0}, {`null`, false, false, 0}, {`{"last_exit":{}}`, false, false, 0},
-		{`{"last_exit":{"exit_code":null}}`, false, false, 0}, {`{"last_exit":{"exit_code":"0"}}`, false, false, 0},
-		{`{"last_exit":{"exit_code":-1}}`, false, false, 0}, {`{"last_exit":{"exit_code":256}}`, false, false, 0},
-		{`{"last_exit":false}`, false, false, 0}, {`{"last_exit":null}`, true, false, 0},
-		{`{"last_exit":{"exit_code":0,"extra":true}}`, true, true, 0}, {`{"last_exit":{"exit_code":7}}`, true, true, 7},
+		{`{}`, false, false, 0}, {`null`, false, false, 0},
+		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":null}`, true, false, 0},
+		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":"0"}`, true, false, 0},
+		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":-1}`, true, false, 0},
+		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":256}`, true, false, 0},
+		{`{"instance":"I1","label":"heartbeat:docket@I1"}`, true, false, 0},
+		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":0,"extra":true}`, false, false, 0},
+		{`{"instance":"I1","exit_code":0}`, false, false, 0},
+		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":0}`, true, true, 0},
+		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":7}`, true, true, 7},
 	} {
 		t.Run(tc.reply, func(t *testing.T) {
 			fake := newFakeRex(t)
-			fake.reply("block-call", tc.reply, 0)
+			fake.reply("do-inspect", tc.reply, 0)
 			h := newRexHost(fake.bin, t.TempDir(), io.Discard)
 			defer h.cancel()
-			code, exited, err := h.lastExit("block:A")
+			r, err := h.inspect(rexJob{instance: "I1", session: "session:S", block: "block:A", id: "heartbeat:docket", label: "heartbeat:docket@I1"})
+			code, exited := r.exit()
 			if (err == nil) != tc.valid || exited != tc.exited || code != tc.code {
-				t.Fatalf("lastExit = %d, %t, %v", code, exited, err)
+				t.Fatalf("inspect = %d, %t, %v", code, exited, err)
 			}
 		})
 	}
 }
 
 func TestRexInvalidEvidenceCannotAcknowledge(t *testing.T) {
+	prev := rexRetryDelay
+	rexRetryDelay = 10 * time.Millisecond
+	t.Cleanup(func() { rexRetryDelay = prev })
 	fake := newFakeRex(t)
-	fake.reply("run", `{"block_ids":["block:A"]}`, 0)
-	fake.reply("wait", `{}`, 0)
-	fake.reply("block-call", `{"last_exit":{}}`, 0)
-	fake.reply("block-ls", `{"blocks":[{"block_id":"block:A","label":"heartbeat:docket"}]}`, 0)
+	fake.nextBlocks("block:A")
+	fake.reply("wait", `{"exit_code":0}`, 0)
+	fake.reply("do-inspect", `{"instance":"I1","label":"heartbeat:docket@I1","exit_code":-1}`, 0)
 	gate := &fakeHeartbeat{due: []string{DocketSubject}}
 	s := rexServer(t, fake, Options{Root: t.TempDir(), MoeBin: "/bin/true", Heartbeat: gate})
 	s.heartbeatTick()
-	waitFor(t, "invalid exit readback", func() bool { return fake.called("block call") })
+	waitFor(t, "invalid exit readback", func() bool { return fake.count("do inspect") >= 2 })
 	testRex(s.children).cancel()
 	waitRexWorkers(t, testRex(s.children))
 	c, _ := s.children.get("heartbeat:docket")
-	if exited, _ := c.snapshot(); exited || len(gate.rideEndedList()) != 0 || fake.called("block rename") || fake.called("block close") {
+	if exited, _ := c.snapshot(); exited || len(gate.rideEndedList()) != 0 || fake.called("do rename") || fake.called("do close") {
 		t.Fatal("incomplete exit became a result")
 	}
 }
 
 func TestRexOwnedLabelsValidateBeforeAdoption(t *testing.T) {
-	for _, label := range []string{"heartbeat:docket", "heartbeat:", "heartbeat:../outside", "heartbeat:UPPER", "done:heartbeat:../outside"} {
+	for _, label := range []string{"heartbeat:docket", "heartbeat:docket@I2", "heartbeat:", "heartbeat:../outside", "heartbeat:UPPER", "heartbeat:docket@", "heartbeat:docket@a b", "done:heartbeat:../outside", "done:heartbeat:docket@"} {
 		t.Run(label, func(t *testing.T) {
 			fake := newFakeRex(t)
-			fake.reply("block-ls", `{"blocks":[{"block_id":"block:A","label":"heartbeat:docket"},{"block_id":"block:B","label":"`+label+`"}]}`, 0)
+			fake.addBlock("session:S", "block:A", "heartbeat:docket@I1", nil)
+			fake.addBlock("session:S", "block:B", label, nil)
 			s := rexServer(t, fake, Options{Root: t.TempDir(), MoeBin: "/bin/true"})
 			if err := testRex(s.children).adopt(); err == nil {
 				t.Fatal("invalid or duplicate owned label accepted")
 			}
-			if len(s.children.all) != 0 || fake.called("wait ") {
+			if len(s.children.all) != 0 || fake.called("wait") || fake.called("do inspect") {
 				t.Fatal("listing partially adopted")
 			}
-			if _, err := testRex(s.children).findLabel("heartbeat:docket"); err == nil {
+			if _, err := testRex(s.children).findLabel("I1", "session:S", "heartbeat:docket@I1"); err == nil {
 				t.Fatal("launch readback accepted ambiguous listing")
 			}
 		})
@@ -76,74 +86,79 @@ func TestRexOwnedLabelsValidateBeforeAdoption(t *testing.T) {
 }
 
 func TestRexCommandIDsRequired(t *testing.T) {
-	for _, reply := range []string{`{}`, `null`, `{"block_ids":[]}`, `{"block_ids":[""]}`, `{"block_ids":[null]}`, `{"block_ids":["block:A",""]}`} {
-		t.Run("run "+reply, func(t *testing.T) {
+	for _, reply := range []string{`{}`, `null`, `{"instance":"I1"}`, `{"instance":"I1","block_ids":{}}`, `{"instance":"I1","block_ids":[]}`, `{"instance":"I1","block_ids":[""]}`, `{"instance":"I1","block_ids":[null]}`, `{"instance":"I1","block_ids":["block:A",""]}`, `{"instance":"I1","block_ids":["shell"]}`} {
+		t.Run("launch "+reply, func(t *testing.T) {
 			fake := newFakeRex(t)
-			fake.reply("run", reply, 0)
+			fake.reply("do-launch", reply, 0)
 			h := newRexHost(fake.bin, t.TempDir(), io.Discard)
 			defer h.cancel()
 			h.session = "session:S"
-			if block, err := h.launch("heartbeat:docket", []string{"/bin/true"}); block != "" || err == nil {
+			if block, err := h.launch("I1", "session:S", "heartbeat:docket@I1", []string{"/bin/true"}); block != "" || err == nil {
 				t.Fatalf("invalid reply accepted: %q, %v", block, err)
 			}
-			if fake.called("new ") || fake.called("ls ") {
+			if fake.called("do create") {
 				t.Fatal("invalid reply became absence evidence")
 			}
 		})
 	}
-	for _, reply := range []string{`{}`, `{"session_id":null}`, `{"session_id":"session:S","initial_windows":[{"block_ids":[null]}]}`, `{"session_id":"session:S","initial_windows":[{"block_ids":[""]}]}`} {
-		t.Run("new "+reply, func(t *testing.T) {
+	for _, reply := range []string{`{}`, `{"instance":"I1"}`, `{"instance":"I1","session":""}`, `{"instance":"I1","session":"block:S"}`} {
+		t.Run("create "+reply, func(t *testing.T) {
 			fake := newFakeRex(t)
-			fake.reply("new", reply, 0)
+			fake.reply("do-create", reply, 0)
 			h := newRexHost(fake.bin, t.TempDir(), io.Discard)
 			defer h.cancel()
-			if _, err := h.launch("heartbeat:docket", []string{"/bin/echo", "agent-work"}); err == nil {
+			if _, _, err := h.prepare(); err == nil {
 				t.Fatal("invalid creation accepted")
 			}
-			if fake.called("run ") || h.sessionID() != "" {
+			if fake.called("do launch") || h.sessionID() != "" {
 				t.Fatal("invalid creation launched work or published identity")
 			}
-			calls := fake.calls()
-			if len(calls) != 1 || !strings.HasSuffix(calls[0], "--window bootstrap -- /usr/bin/env true") {
+			if calls := fake.calls(); len(calls) != 2 || calls[1] != "do create moe @I1" {
 				t.Fatalf("unsafe creation: %q", calls)
 			}
 		})
 	}
 }
 
-func TestRexBootstrapPersistencePrecedesWork(t *testing.T) {
+// TestRexSessionPersistencePrecedesWork: a session created for new work
+// is recorded before anything runs in it, and a candidate whose record
+// failed is published, not recreated, on the next attempt.
+func TestRexSessionPersistencePrecedesWork(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.reply("new", `{"session_id":"session:NEW","initial_windows":[{"block_ids":["block:BOOT"]}]}`, 0)
-	fake.reply("run", `{"block_ids":["block:JOB"]}`, 0)
+	fake.dropSession("session:S")
+	fake.nextSessions("session:NEW")
 	root := t.TempDir()
 	// A directory makes rename fail even as root; the candidate must survive.
 	if err := os.MkdirAll(rexSessionPath(root), 0755); err != nil {
 		t.Fatal(err)
 	}
+	s := newTestServer(t, Options{Root: root, MoeBin: "/bin/true"})
 	h := newRexHost(fake.bin, root, io.Discard)
-	defer h.cancel()
 	h.session = "session:OLD"
-	fake.reply("run@session:OLD", "", 1)
-	fake.reply("ls", `{"sessions":[]}`, 0)
-	if _, err := h.launch("heartbeat:docket", []string{"/bin/echo", "agent-work"}); err == nil {
+	installTestRex(s.children, h)
+	t.Cleanup(func() { h.cancel(); waitRexWorkers(t, h) })
+	if _, err := s.children.spawn("heartbeat:docket", "/bin/true", nil, root, io.Discard); err == nil {
 		t.Fatal("failed persistence accepted")
 	}
-	if h.sessionID() != "session:OLD" || h.candidate != "session:NEW" || fake.called("run --json --focus=false --keep-open -s session:NEW") {
+	if h.sessionID() != "session:OLD" || h.candidate != "session:NEW" || fake.called("do launch") {
 		t.Fatalf("unrecorded session dispatched or replaced identity: %q", fake.calls())
 	}
 	if err := os.Remove(rexSessionPath(root)); err != nil {
 		t.Fatal(err)
 	}
-	fake.hold("run@session:NEW")
+	fake.hold("do-launch")
 	result := make(chan error, 1)
-	go func() { _, err := h.launch("heartbeat:docket", []string{"/bin/echo", "agent-work"}); result <- err }()
-	t.Cleanup(func() { fake.release("run@session:NEW"); <-result })
-	waitFor(t, "labelled run after persistence", func() bool { return fake.called("run --json --focus=false --keep-open -s session:NEW") })
+	go func() {
+		_, err := s.children.spawn("heartbeat:docket", "/bin/true", nil, root, io.Discard)
+		result <- err
+	}()
+	t.Cleanup(func() { fake.release("do-launch"); <-result })
+	waitFor(t, "labelled launch after persistence", func() bool { return fake.called("do launch session:NEW heartbeat:docket@I1") })
 	if body, _ := os.ReadFile(rexSessionPath(root)); string(body) != "session:NEW\n" {
-		t.Fatalf("run before durable identity: %q", body)
+		t.Fatalf("launch before durable identity: %q", body)
 	}
-	if fake.count("new ") != 1 || fake.called("block rename") {
-		t.Fatalf("candidate recreated or first job renamed: %q", fake.calls())
+	if fake.count("do create") != 1 {
+		t.Fatalf("candidate recreated: %q", fake.calls())
 	}
 }
 
@@ -165,16 +180,16 @@ func TestRexIdentityReadFailuresHoldAndRecover(t *testing.T) {
 			gate := &fakeHeartbeat{quiet: []string{DocketSubject}}
 			s := newTestServer(t, Options{Root: root, MoeBin: "/bin/true", Heartbeat: gate})
 			s.selectHost()
+			t.Cleanup(func() { testRex(s.children).cancel(); waitRexWorkers(t, testRex(s.children)) })
 			s.heartbeatTick()
-			if s.activity.snapshot(time.Now()).HostError == "" || fake.called("run ") || fake.called("new ") {
+			if s.activity.snapshot(time.Now()).HostError == "" || len(fake.effects()) != 0 {
 				t.Fatal("unresolved identity did not hold idle host")
 			}
 			if err := os.Remove(rexSessionPath(root)); err != nil {
 				t.Fatal(err)
 			}
 			seedStartupRexSession(t, root)
-			fake.reply("block-ls", `{"blocks":[{"block_id":"block:A","label":"heartbeat:docket"}]}`, 0)
-			fake.hold("wait")
+			fake.addBlock("session:OLD", "block:A", "heartbeat:docket@I1", nil)
 			s.heartbeatTick()
 			if _, ok := s.children.get("heartbeat:docket"); !ok || s.activity.snapshot(time.Now()).HostError != "" {
 				t.Fatal("idle recovery did not adopt and clear hold")
@@ -271,10 +286,10 @@ func TestRexRecordedIdentityRetriesMissingDiscovery(t *testing.T) {
 			if testRex(s.children) == nil || s.activity.snapshot(time.Now()).HostError == "" {
 				t.Fatal("recorded identity selected local or hid discovery hold")
 			}
+			t.Cleanup(func() { testRex(s.children).cancel(); waitRexWorkers(t, testRex(s.children)) })
 			useRexBin(t, fake.bin)
-			fake.reply("whoami", `{"instance_id":"i-1"}`, 0)
-			fake.reply("block-ls", `{"blocks":[{"block_id":"block:A","label":"heartbeat:docket"}]}`, 0)
-			fake.hold("wait")
+			fake.reply("whoami", "", 0)
+			fake.addBlock("session:OLD", "block:A", "heartbeat:docket@I1", nil)
 			s.heartbeatTick()
 			if _, ok := s.children.get("heartbeat:docket"); !ok || s.activity.snapshot(time.Now()).HostError != "" {
 				t.Fatal("idle discovery recovery did not adopt existing work")
@@ -283,33 +298,28 @@ func TestRexRecordedIdentityRetriesMissingDiscovery(t *testing.T) {
 	}
 }
 
-func TestRexLostRunReplyRecovery(t *testing.T) {
+func TestRexLostLaunchReplyRecovery(t *testing.T) {
 	for _, mode := range []string{"readback", "later tick", "duplicate label"} {
 		t.Run(mode, func(t *testing.T) {
 			fake := newFakeRex(t)
-			fake.trackBlocks()
-			fake.reply("ls", `{"sessions":[{"session_id":"session:S"}]}`, 0)
-			fake.reply("run", `{"block_ids":["block:A"]}`, 1)
-			if err := os.WriteFile(filepath.Join(fake.dir, "run-lost"), nil, 0600); err != nil {
-				t.Fatal(err)
-			}
-			fake.hold("run")
-			fake.hold("wait")
+			fake.nextBlocks("block:A")
+			fake.fail("do-launch", 1)
+			fake.lost("do-launch")
+			fake.hold("do-launch")
 			gate := &fakeHeartbeat{due: []string{DocketSubject}}
 			s := rexServer(t, fake, Options{Root: t.TempDir(), MoeBin: "/bin/true", Heartbeat: gate})
+			t.Cleanup(func() { testRex(s.children).cancel(); waitRexWorkers(t, testRex(s.children)) })
 			tickDone := make(chan struct{})
 			go func() { s.heartbeatTick(); close(tickDone) }()
-			t.Cleanup(func() { fake.release("run"); <-tickDone })
-			waitFor(t, "in-flight launch", func() bool { return fake.called("run ") })
+			t.Cleanup(func() { fake.release("do-launch"); <-tickDone })
+			waitFor(t, "in-flight launch", func() bool { return fake.called("do launch") })
 			switch mode {
 			case "later tick":
-				fake.reply("block-ls", "", 1)
+				fake.fail("do-list", 1)
 			case "duplicate label":
-				if err := os.WriteFile(filepath.Join(fake.dir, "blocks", "block:B"), []byte("heartbeat:docket"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				fake.addBlock("session:S", "block:B", "heartbeat:docket@I1", nil)
 			}
-			fake.release("run")
+			fake.release("do-launch")
 			<-tickDone
 			if mode != "readback" {
 				if _, ok := s.children.get("heartbeat:docket"); ok {
@@ -318,13 +328,16 @@ func TestRexLostRunReplyRecovery(t *testing.T) {
 			}
 			if mode == "duplicate label" {
 				s.heartbeatTick()
-				if len(s.children.all) != 0 || fake.count("run ") != 1 {
+				if len(s.children.all) != 0 || fake.count("do launch") != 1 {
 					t.Fatal("ambiguous readback dispatched or partially registered")
 				}
 				return
 			}
-			fake.reply("block-ls", `{"blocks":[]}`, 0)
+			fake.fail("do-list", 0)
 			path := rideRunPath(s.opts.Root, DocketSubject)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.WriteFile(path, []byte("sentinel"), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -333,33 +346,33 @@ func TestRexLostRunReplyRecovery(t *testing.T) {
 				t.Fatal("recovery erased the running job emit file")
 			}
 			c, ok := s.children.get("heartbeat:docket")
-			if !ok || testBlock(s.children, c) != "block:A" || fake.count("run ") != 1 {
+			if !ok || testBlock(s.children, c) != "block:A" || fake.count("do launch") != 1 {
 				t.Fatalf("lost reply duplicated or lost job: %q", fake.calls())
 			}
-			waitFor(t, "recovered observer", func() bool { return fake.called("wait --json block:A") })
+			waitFor(t, "recovered observer", func() bool { return fake.called("do inspect session:S block:A @I1") })
 		})
 	}
 }
 
-func TestRexBootstrapDirectoryFailureRetainsCandidate(t *testing.T) {
+func TestRexSessionDirectoryFailureRetainsCandidate(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.reply("new", `{"session_id":"session:NEW","initial_windows":[{"block_ids":["block:BOOT"]}]}`, 0)
+	fake.nextSessions("session:NEW")
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, ".moe"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	h := newRexHost(fake.bin, root, io.Discard)
 	defer h.cancel()
-	if err := h.establish(); err == nil || h.candidate != "session:NEW" || h.sessionID() != "" {
+	if err := h.establish("I1"); err == nil || h.candidate != "session:NEW" || h.sessionID() != "" {
 		t.Fatalf("persistence failure discarded or published candidate: %v", err)
 	}
 	if err := os.Remove(filepath.Join(root, ".moe")); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.establish(); err != nil {
+	if err := h.establish("I1"); err != nil {
 		t.Fatal(err)
 	}
-	if fake.count("new ") != 1 || fake.called("run ") || h.sessionID() != "session:NEW" {
+	if fake.count("do create") != 1 || fake.did("launch") || h.sessionID() != "session:NEW" {
 		t.Fatalf("retry recreated session or started work: %q", fake.calls())
 	}
 }

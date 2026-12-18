@@ -123,7 +123,7 @@ func completeWords(root string, words []string) []string {
 	partial := words[len(words)-1]
 	if len(words) == 2 && words[0] == "serve" {
 		var matches []string
-		for _, candidate := range []string{"pause", "status", "unpause"} {
+		for _, candidate := range []string{"pause", "resolve-rex", "status", "unpause"} {
 			if strings.HasPrefix(candidate, partial) {
 				matches = append(matches, candidate)
 			}

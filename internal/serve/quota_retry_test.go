@@ -53,11 +53,11 @@ func TestQuotaDeferralCompletionAcrossHosts(t *testing.T) {
 				s = newTestServer(t, Options{Root: root, MoeBin: bin, Heartbeat: gate, Logger: &log})
 			} else {
 				fake = newFakeRex(t)
-				fake.hold("wait")
-				fake.reply("run", `{"block_ids":["block:A"]}`, 0)
-				fake.reply("wait", `{"exit_code":76}`, 1)
-				fake.reply("capture", "quota exhausted", 0)
-				fake.reply("block-ls", `{"blocks":[{"block_id":"block:A","label":"heartbeat:docket"}]}`, 0)
+				fake.nextBlocks("block:A")
+				fake.setScreen("quota exhausted")
+				if host == "adopted rex" {
+					fake.addBlock("session:S", "block:A", "heartbeat:docket@I1", nil)
+				}
 				s = rexServer(t, fake, Options{Root: root, MoeBin: "/bin/true", Heartbeat: gate, Logger: &log})
 			}
 			var notifications atomic.Int32
@@ -80,7 +80,7 @@ func TestQuotaDeferralCompletionAcrossHosts(t *testing.T) {
 			}
 			if fake != nil {
 				emit()
-				fake.release("wait")
+				fake.exit("block:A", 76)
 			}
 			c, ok := s.children.get("heartbeat:docket")
 			if !ok {
@@ -115,8 +115,8 @@ func TestQuotaDeferralCompletionAcrossHosts(t *testing.T) {
 			if !strings.Contains(log.String(), "deferred for quota until") || strings.Contains(log.String(), "ride failed") || strings.Contains(log.String(), "ride clean") {
 				t.Fatal(log.String())
 			}
-			if fake != nil && !fake.called("block close block:A") {
-				t.Fatalf("quota deferral kept a failed screen: %q", fake.calls())
+			if fake != nil && !fake.did("close block:A") {
+				t.Fatalf("quota deferral kept a failed screen: %q", fake.effects())
 			}
 		})
 	}

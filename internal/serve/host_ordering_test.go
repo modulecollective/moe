@@ -19,8 +19,8 @@ func TestHeartbeatReplacementWaitsForRideEnded(t *testing.T) {
 			var s *server
 			if remote {
 				fake := newFakeRex(t)
-				fake.reply("run", `{"block_ids":["block:A"]}`, 0)
-				fake.reply("wait", `{"exit_code":0}`, 0)
+				fake.nextBlocks("block:A")
+				fake.autoExit(0)
 				s = rexServer(t, fake, Options{Root: root, MoeBin: "/bin/true", Heartbeat: gate})
 			} else {
 				s = newTestServer(t, Options{Root: root, MoeBin: "/bin/true", Heartbeat: gate})
@@ -76,7 +76,7 @@ func TestRexRecordedIdentitySurvivesDiscoveryOutage(t *testing.T) {
 	if _, ok := s.children.get("heartbeat:docket"); ok || argv() != "" {
 		t.Fatal("discovery outage dispatched beside recorded Rex work")
 	}
-	if fake.called("new ") || fake.called("run ") {
+	if len(fake.effects()) != 0 {
 		t.Fatal("discovery outage launched Rex work")
 	}
 }
@@ -105,8 +105,8 @@ func TestHeartbeatReplacementWaitsForHooks(t *testing.T) {
 				var s *server
 				if remote {
 					fake := newFakeRex(t)
-					fake.reply("run", `{"block_ids":["block:A"]}`, 0)
-					fake.reply("wait", `{"exit_code":0}`, 0)
+					fake.nextBlocks("block:A")
+					fake.autoExit(0)
 					s = rexServer(t, fake, Options{Root: t.TempDir(), MoeBin: "/bin/true", Heartbeat: gate})
 				} else {
 					s = newTestServer(t, Options{Root: t.TempDir(), MoeBin: "/bin/true", Heartbeat: gate})
@@ -181,8 +181,8 @@ func TestImmediateExitWaitsForStartRegistration(t *testing.T) {
 			var fake *fakeRex
 			if remote {
 				fake = newFakeRex(t)
-				fake.reply("run", `{"block_ids":["block:A"]}`, 0)
-				fake.reply("wait", `{"exit_code":0}`, 0)
+				fake.nextBlocks("block:A")
+				fake.autoExit(0)
 				s = rexServer(t, fake, Options{Root: t.TempDir(), MoeBin: "/bin/true", Heartbeat: gate})
 			} else {
 				s = newTestServer(t, Options{Root: t.TempDir(), MoeBin: "/bin/true", Heartbeat: gate})
@@ -199,7 +199,7 @@ func TestImmediateExitWaitsForStartRegistration(t *testing.T) {
 			if exited, _ := c.snapshot(); exited || len(gate.rideEndedList()) != 0 {
 				t.Fatal("observer overtook start callback")
 			}
-			if remote && fake.called("wait ") {
+			if remote && fake.called("do inspect") {
 				t.Fatal("remote observer started before registration returned")
 			}
 			release()

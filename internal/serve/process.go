@@ -24,6 +24,21 @@ type child struct {
 	exitErr error
 	tailMu  sync.Mutex
 	tailBuf []byte
+	// hold is why a child serve cannot bind keeps its slot without ever
+	// reporting an exit. Guarded by tailMu.
+	hold string
+}
+
+func (c *child) setHold(reason string) {
+	c.tailMu.Lock()
+	defer c.tailMu.Unlock()
+	c.hold = reason
+}
+
+func (c *child) holdReason() string {
+	c.tailMu.Lock()
+	defer c.tailMu.Unlock()
+	return c.hold
 }
 
 // jobHost is private to serve: scheduling never inspects process ownership.
@@ -43,10 +58,13 @@ type children struct {
 	notify       func(string, error)
 	beforeLaunch func(string)
 	beforeExit   func(*child, error) error
-	onStart      func(*child)
-	onComplete   func(*child)
-	onSpawn      func(string, time.Time, string)
-	onExit       func(string, time.Time, error, string)
+	// onUncertain hears that a host can no longer bind a child to its job;
+	// the child stays unsettled and reports no exit.
+	onUncertain func(*child, error)
+	onStart     func(*child)
+	onComplete  func(*child)
+	onSpawn     func(string, time.Time, string)
+	onExit      func(string, time.Time, error, string)
 }
 
 func newChildren() *children {
@@ -118,6 +136,21 @@ func (cs *children) rideActive() bool {
 		}
 	}
 	return false
+}
+
+// rideHold is why an unsettled heartbeat ride is held rather than running,
+// or "" when none is.
+func (cs *children) rideHold() string {
+	cs.mu.RLock()
+	defer cs.mu.RUnlock()
+	for id, c := range cs.all {
+		if heartbeatProject(id) != "" && !c.isSettled() {
+			if reason := c.holdReason(); reason != "" {
+				return reason
+			}
+		}
+	}
+	return ""
 }
 
 // shutdown suppresses notifications before invoking the host's stop policy.

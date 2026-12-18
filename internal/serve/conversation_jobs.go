@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -58,6 +59,60 @@ func validateConversationBlocks(root string, blocks []rexBlock) error {
 		}
 	}
 	return nil
+}
+
+// The stable reasons a Rex launch's outcome cannot be known. Each is
+// recorded once per change of evidence.
+const (
+	rexUnboundDetail   = "recorded Rex dispatch names no server instance; no block can be bound to it and it will not be repeated"
+	rexRestartedDetail = "the Rex server that ran this job has been replaced; its exit cannot be observed and it will not be repeated"
+)
+
+// lateJob finds the dispatched job the monitor checks: the registered
+// child, else the receipted block or the one block carrying the label on
+// the dispatch's own instance and session, registered once that instance
+// lists it. Callers hold the spawn lock.
+func (h *rexHost) lateJob(l conversation.Launch, dispatch conversation.LaunchEvent, label string, logger io.Writer) (*child, bool, error) {
+	// Reconciliation can already have adopted the block.
+	if c, ok := h.children.get(label); ok {
+		if c.holdReason() != "" {
+			return nil, false, &rexIdentityError{detail: c.holdReason()}
+		}
+		return c, true, nil
+	}
+	job := rexJob{instance: dispatch.Instance, session: dispatch.Session, id: label, label: label}
+	block, err := h.findLabel(job.instance, job.session, label)
+	if err != nil || block == "" {
+		return nil, false, err
+	}
+	// A receipt, once present, fixes the block.
+	if receipt, ok := launchEvidence(l, conversation.LaunchHostReceipt); ok && receipt.Job != block {
+		return nil, false, fmt.Errorf("rex label %s is on block %s, not the receipted %s", label, block, receipt.Job)
+	}
+	job.block = block
+	return h.register(job, true, logger), true, nil
+}
+
+// jobOf is the registered handle of a Rex child.
+func (h *rexHost) jobOf(c *child) rexJob {
+	h.children.mu.RLock()
+	defer h.children.mu.RUnlock()
+	if job, ok := h.jobs[c]; ok {
+		return job
+	}
+	return rexJob{id: c.id, block: c.job}
+}
+
+// conversationHostUncertain records that a host can no longer bind a
+// handoff to its job. The launch stays unresolved.
+func (s *server) conversationHostUncertain(c *child, err error) {
+	id := conversationJob(c.id)
+	if id == "" {
+		return
+	}
+	if werr := s.writeLaunch(id, conversation.LaunchEvent{Kind: conversation.LaunchUnknown, Detail: rexRestartedDetail}); werr != nil {
+		s.logf("conversation: record unknown outcome: %v", werr)
+	}
 }
 
 func recordedConversationRex(root string) (bool, error) {
@@ -383,13 +438,22 @@ func (j *conversationJobs) check(ctx context.Context, l conversation.Launch, sch
 		if err := s.reconcileHost(); err != nil {
 			return wrote, record(conversation.LaunchEvent{Kind: conversation.LaunchUnknown, Detail: "job host is unavailable before dispatch"})
 		}
-		host := "local-pty"
+		// A Rex dispatch binds to the server instance and session its
+		// preflight confirms, committed before anything can execute.
+		dispatch := conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: "local-pty"}
 		s.children.spawnMu.Lock()
-		if _, ok := s.children.host.(*rexHost); ok {
-			host = "rex"
+		var prepErr error
+		if h, ok := s.children.host.(*rexHost); ok {
+			dispatch.Host = "rex"
+			dispatch.Instance, dispatch.Session, prepErr = h.prepare()
 		}
 		s.children.spawnMu.Unlock()
-		if err := record(conversation.LaunchEvent{Kind: conversation.LaunchDispatching, Host: host}); err != nil {
+		if prepErr != nil {
+			s.logf("conversation: rex preflight: %v", prepErr)
+			return wrote, record(conversation.LaunchEvent{Kind: conversation.LaunchUnknown, Detail: "job host is unavailable before dispatch"})
+		}
+		host := dispatch.Host
+		if err := record(dispatch); err != nil {
 			j.preSpawnFailures[id] = "dispatch receipt failed before the host was called"
 			return wrote, err
 		}
@@ -415,27 +479,23 @@ func (j *conversationJobs) check(ctx context.Context, l conversation.Launch, sch
 	var child *child
 	var known bool
 	if dispatch.Host == "rex" {
+		if dispatch.Instance == "" {
+			// Recorded before dispatches carried their server instance: no
+			// block can be shown to be this job. Never touch Rex for it.
+			return wrote, record(conversation.LaunchEvent{Kind: conversation.LaunchUnknown, Detail: rexUnboundDetail})
+		}
 		s.children.spawnMu.Lock()
 		h, ok := s.children.host.(*rexHost)
 		var hostErr error
 		if !ok {
 			hostErr = errors.New("recorded Rex host unavailable")
 		} else if hostErr = h.reconcile(); hostErr == nil {
-			// Reconciliation can already have adopted the block.
-			child, known = s.children.get(label)
-			if !known {
-				var block string
-				block, hostErr = h.findLabel(label)
-				if hostErr == nil && block != "" {
-					child = h.register(label, block, true, s.opts.Logger)
-					known = true
-				}
-			}
+			child, known, hostErr = h.lateJob(l, dispatch, label, s.opts.Logger)
 		}
 		if hostErr == nil && known {
-			code, exited, err := h.lastExit(child.job)
-			hostErr = err
-			if err == nil && exited {
+			var r rexReply
+			r, hostErr = h.inspect(h.jobOf(child))
+			if code, exited := r.exit(); hostErr == nil && !r.Gone && exited {
 				// The watcher performs eventual host acknowledgment; this read can
 				// durably settle a dropped wait without interpreting terminal text.
 				hostErr = record(conversation.LaunchEvent{Kind: conversation.LaunchHostReceipt, Host: child.host, Job: child.job})
@@ -447,6 +507,9 @@ func (j *conversationJobs) check(ctx context.Context, l conversation.Launch, sch
 			}
 		}
 		s.children.spawnMu.Unlock()
+		if errors.Is(hostErr, errRexIdentity) {
+			return wrote, record(conversation.LaunchEvent{Kind: conversation.LaunchUnknown, Detail: rexRestartedDetail})
+		}
 		if hostErr != nil || !known {
 			return wrote, record(conversation.LaunchEvent{Kind: conversation.LaunchUnknown, Detail: "recorded Rex job cannot be observed; no replacement dispatched"})
 		}

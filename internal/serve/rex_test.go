@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,137 +16,6 @@ import (
 // server that would launch real blocks, so discovery looks for a name
 // that never resolves; the Rex tests point it at a fake (useRexBin).
 func init() { rexBin = "moe-test-no-rex" }
-
-// fakeRex is a stand-in `rex` on disk, scripted per subcommand. A call
-// appends its argv to calls; then, keyed by the subcommand ("run",
-// "wait", "block-close", …), it waits while <key>.hold exists, prints
-// <key>.out if present and exits with <key>.status (default 0). That is
-// enough to shape every reply the Rex host reads, and every argv it
-// sends is on the record.
-// A <key>@<arg>.status overrides the key for a call containing arg.
-// The last matching argument wins, allowing a label to override its session.
-type fakeRex struct {
-	t   *testing.T
-	dir string
-	bin string
-}
-
-func newFakeRex(t *testing.T) *fakeRex {
-	t.Helper()
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "rex")
-	script := `#!/bin/sh
-D=` + dir + `
-printf '%s\n' "$*" >> "$D/calls"
-shift 3
-k=$1
-[ "$1" = block ] && k="block-$2"
-basek=$k
-for arg do
-  if [ -e "$D/$basek@$arg.status" ]; then k="$basek@$arg"; fi
-done
-while [ -e "$D/$k.hold" ]; do sleep 0.02; done
-s=0
-[ -e "$D/$k.status" ] && s=$(cat "$D/$k.status")
-if [ -d "$D/blocks" ]; then
-  case "$k" in
-    run)
-      if [ "$s" = 0 ] || [ -e "$D/run-lost" ]; then
-        block=$(sed -n 's/.*"block_ids":\["\([^"]*\)".*/\1/p' "$D/$k.out")
-        previous=''
-        for arg do
-          if [ "$previous" = --label ] && [ -n "$block" ]; then printf '%s' "$arg" > "$D/blocks/$block"; break; fi
-          previous=$arg
-        done
-      fi;;
-    block-ls)
-      [ "$s" = 0 ] || exit "$s"
-      printf '{"blocks":['
-      sep=''
-      for file in "$D/blocks/"*; do
-        [ -f "$file" ] || continue
-        printf '%s{"block_id":"%s","label":"%s"}' "$sep" "${file##*/}" "$(cat "$file")"
-        sep=,
-      done
-      printf ']}\n'
-      exit 0;;
-    block-rename)
-      if [ "$s" = 0 ] || [ -e "$D/rename-lost" ]; then
-        [ -f "$D/blocks/$5" ] || exit 1
-        printf '%s' "$6" > "$D/blocks/$5"
-      fi;;
-    block-close)
-      if [ "$s" = 0 ] || [ -e "$D/close-lost" ]; then
-        [ -f "$D/blocks/$3" ] || exit 1
-        rm "$D/blocks/$3"
-      fi;;
-  esac
-fi
-[ -e "$D/$k.out" ] && cat "$D/$k.out"
-exit $s
-`
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	f := &fakeRex{t: t, dir: dir, bin: bin}
-	f.reply("block-ls", `{"blocks":[]}`, 0)
-	return f
-}
-
-// reply sets what the subcommand key prints and its exit status.
-func (f *fakeRex) reply(key, out string, status int) {
-	f.t.Helper()
-	path := filepath.Join(f.dir, key+".out")
-	if out == "" {
-		_ = os.Remove(path)
-	} else if err := os.WriteFile(path, []byte(out+"\n"), 0o644); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(f.dir, key+".status"), []byte(strconv.Itoa(status)), 0o644); err != nil {
-		f.t.Fatal(err)
-	}
-}
-
-// hold makes the subcommand key block until release.
-func (f *fakeRex) hold(key string) {
-	f.t.Helper()
-	if err := os.WriteFile(filepath.Join(f.dir, key+".hold"), nil, 0o644); err != nil {
-		f.t.Fatal(err)
-	}
-}
-
-func (f *fakeRex) release(key string) {
-	_ = os.Remove(filepath.Join(f.dir, key+".hold"))
-}
-
-// calls returns every argv the fake has seen, one line each, with the
-// global flags every call carries checked and stripped.
-func (f *fakeRex) calls() []string {
-	f.t.Helper()
-	body, _ := os.ReadFile(filepath.Join(f.dir, "calls"))
-	var out []string
-	for line := range strings.SplitSeq(strings.TrimSpace(string(body)), "\n") {
-		if line == "" {
-			continue
-		}
-		rest, ok := strings.CutPrefix(line, "--autostart=false --timeout 10s ")
-		if !ok {
-			f.t.Errorf("rex call %q lacks --autostart=false --timeout", line)
-		}
-		out = append(out, rest)
-	}
-	return out
-}
-
-// called reports whether some call starts with prefix.
-func (f *fakeRex) called(prefix string) bool {
-	for _, c := range f.calls() {
-		if strings.HasPrefix(c, prefix) {
-			return true
-		}
-	}
-	return false
-}
 
 // rexServer is a test server whose children are hosted by fake, in a
 // session that already exists.
@@ -160,20 +28,21 @@ func rexServer(t *testing.T, fake *fakeRex, opts Options) *server {
 	return s
 }
 
-// TestRexLaunchArgvIsExact pins the one command that puts a ride in Rex:
-// the block is labelled with the child id (which is how a restarted serve
-// finds it), kept open so its status and screen survive the exit, not
-// focused, started in the root, and the ride's own argv reaches moe
-// whole behind an env prefix carrying the variables serve adds: the
-// serve handshake and the launch origin a run endpoint reports.
+// TestRexLaunchArgvIsExact pins the one launch that puts a ride in Rex:
+// the block is labelled with the child id and the server instance it was
+// launched on (which is how a restarted serve finds it and knows it is the
+// same job), kept open so its status and screen survive the exit, not
+// focused, started in the root, and the ride's own argv reaches moe whole
+// behind an env prefix carrying the variables serve adds: the serve
+// handshake and the launch origin a run endpoint reports.
 func TestRexLaunchArgvIsExact(t *testing.T) {
 	prevStamp := serveLaunchStamp
 	serveLaunchStamp = "7@2026-11-12T00:00:00Z"
 	t.Cleanup(func() { serveLaunchStamp = prevStamp })
 	t.Setenv("MOE_HOME", "/wrong/root")
 	fake := newFakeRex(t)
-	fake.reply("run", `{"window_id":"window:W","block_ids":["block:B1"],"revision":2}`, 0)
-	fake.reply("wait", `{"exit_code":0}`, 0)
+	fake.nextBlocks("block:B1")
+	fake.autoExit(0)
 	moe, _ := argvRecorder(t, 0)
 	root := t.TempDir()
 	gate := &fakeHeartbeat{due: []string{DocketSubject}}
@@ -182,26 +51,31 @@ func TestRexLaunchArgvIsExact(t *testing.T) {
 	s.heartbeatTick()
 	waitFor(t, "the ride to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 
-	want := "run --json --focus=false --keep-open -s session:S --label heartbeat:docket --cwd " + root +
+	want := "do launch session:S heartbeat:docket@I1 --cwd " + root +
 		" -- /usr/bin/env MOE_HOME=" + root + " MOE_SERVE_AGENT=1 MOE_LAUNCH_HOST=rex MOE_SERVE_LAUNCH=heartbeat:docket/7@2026-11-12T00:00:00Z " + moe +
-		" docket ride --emit-run " + rideRunPath(root, DocketSubject)
-	if calls := fake.calls(); len(calls) < 2 || calls[0] != "block ls --json -s session:S" || calls[1] != want {
-		t.Errorf("rex calls = %q\nwant cleanup listing then %q", calls, want)
+		" docket ride --emit-run " + rideRunPath(root, DocketSubject) + " @I1"
+	calls := fake.calls()
+	if len(calls) < 4 || calls[0] != "do status" || calls[1] != "do session session:S @I1" || calls[2] != "do list session:S @I1" || calls[3] != want {
+		t.Errorf("rex calls = %q\nwant status, session check, cleanup listing then %q", calls, want)
+	}
+	if b, _ := fake.block("block:B1"); !slices.Equal(b.Argv[len(b.Argv)-3:], []string{"ride", "--emit-run", rideRunPath(root, DocketSubject)}) || b.Cwd != root {
+		t.Errorf("launched block = %+v, want argv and cwd as data", b)
 	}
 }
 
-// TestRexExitReachesTheGate: the wait payload's exit code is the ride's
-// result, so a clean block reads as a clean ride and a failed one as a
-// failure — and only the clean one is consumed by closing its block.
+// TestRexExitReachesTheGate: the exit the job's own instance reports is
+// the ride's result, so a clean block reads as a clean ride and a failed
+// one as a failure — and only the clean one is consumed by closing its
+// block.
 func TestRexExitReachesTheGate(t *testing.T) {
 	for _, tc := range []struct {
 		code      int
 		wantClean bool
 	}{{0, true}, {1, false}} {
 		fake := newFakeRex(t)
-		fake.reply("run", `{"block_ids":["block:B1"]}`, 0)
-		fake.reply("wait", `{"exit_code":`+strconv.Itoa(tc.code)+`}`, tc.code)
-		fake.reply("capture", "the last screen", 0)
+		fake.nextBlocks("block:B1")
+		fake.autoExit(tc.code)
+		fake.setScreen("the last screen")
 		moe, _ := argvRecorder(t, 0)
 		gate := &fakeHeartbeat{due: []string{DocketSubject}}
 		s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate})
@@ -216,58 +90,59 @@ func TestRexExitReachesTheGate(t *testing.T) {
 			t.Errorf("exit %d: tail = %q, want the captured screen", tc.code, got)
 		}
 		if tc.wantClean {
-			waitFor(t, "the clean block to close", func() bool { return fake.called("block close block:B1") })
-		} else if fake.called("block close") {
-			t.Errorf("exit %d: failed block was closed; it should be kept for the operator", tc.code)
+			waitFor(t, "the clean block to close", func() bool { return fake.did("close block:B1") })
+		} else {
+			waitRexWorkers(t, testRex(s.children))
+			if fake.did("close") || fake.blockLabel("block:B1") != "done:heartbeat:docket@I1" {
+				t.Errorf("exit %d: effects %q, want the failed block renamed and kept for the operator", tc.code, fake.effects())
+			}
 		}
 	}
 }
 
-// TestRexWaitWithoutPayloadReadsTheProcess: a wait that ends with no
-// payload is the transport failing, not the program exiting. The block's
-// process record is the fallback, and its last_exit is the answer.
-func TestRexWaitWithoutPayloadReadsTheProcess(t *testing.T) {
+// TestRexWaitIsOnlyAWakeup: neither a wait payload nor a wait failure is
+// an exit. Only the guarded process read reports one, so a wait that
+// claims an exit while the job still runs changes nothing, and a dropped
+// wait is followed by another read.
+func TestRexWaitIsOnlyAWakeup(t *testing.T) {
+	prev := rexRetryDelay
+	rexRetryDelay = 10 * time.Millisecond
+	t.Cleanup(func() { rexRetryDelay = prev })
 	fake := newFakeRex(t)
-	fake.reply("run", `{"block_ids":["block:B1"]}`, 0)
-	fake.reply("wait", "", 1)
-	fake.reply("block-call", `{"last_exit":{"exit_code":0}}`, 0)
+	fake.nextBlocks("block:B1")
+	fake.reply("wait", `{"exit_code":0}`, 0)
 	moe, _ := argvRecorder(t, 0)
 	gate := &fakeHeartbeat{due: []string{DocketSubject}}
 	s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate})
 
 	s.heartbeatTick()
+	waitFor(t, "several reads", func() bool { return fake.count("do inspect session:S block:B1 @I1") >= 3 })
+	if len(gate.rideEndedList()) != 0 {
+		t.Fatal("a wait payload was taken as the exit")
+	}
+	fake.reply("wait", "", 1)
+	fake.exit("block:B1", 0)
 	waitFor(t, "the ride to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 	if !gate.cleanList()[0] {
-		t.Error("RideEnded clean = false, want the process record's exit 0")
-	}
-	if !fake.called("block call -b block:B1 process") {
-		t.Errorf("rex calls = %q, want a process read", fake.calls())
+		t.Error("RideEnded clean = false, want the process read's exit 0")
 	}
 }
 
-// TestRexLastExitIgnoresOptionalIdentity: the process record's child and
-// foreground fields are Rex's to add; the waiter reads last_exit alone.
-func TestRexLastExitIgnoresOptionalIdentity(t *testing.T) {
+// TestRexExitEvidenceIsStrict: only an explicit integer exit in 0–255 is
+// an exit; a missing, null, negative or fractional code is none.
+func TestRexExitEvidenceIsStrict(t *testing.T) {
 	for _, tc := range []struct {
-		process string
-		code    int
-		exited  bool
+		raw    string
+		code   int
+		exited bool
 	}{
-		{`{"last_exit":null}`, 0, false},
-		{`{"last_exit":null,"child":42,"foreground":[]}`, 0, false},
-		{`{"last_exit":{"exit_code":0},"child":{"path":42}}`, 0, true},
-		{`{"last_exit":{"exit_code":17},"child":[],"foreground":false}`, 17, true},
+		{``, 0, false}, {`null`, 0, false}, {`-1`, 0, false}, {`256`, 0, false}, {`1.5`, 0, false}, {`"0"`, 0, false},
+		{`0`, 0, true}, {`17`, 17, true}, {`255`, 255, true},
 	} {
-		t.Run(tc.process, func(t *testing.T) {
-			fake := newFakeRex(t)
-			fake.reply("block-call", tc.process, 0)
-			h := newRexHost(fake.bin, t.TempDir(), nil)
-			defer h.cancel()
-			code, exited, err := h.lastExit("block:JOB")
-			if err != nil || code != tc.code || exited != tc.exited {
-				t.Fatalf("lastExit = %d, %t, %v; want %d, %t, nil", code, exited, err, tc.code, tc.exited)
-			}
-		})
+		code, exited := rexReply{ExitCode: []byte(tc.raw)}.exit()
+		if code != tc.code || exited != tc.exited {
+			t.Errorf("exit(%q) = %d, %t; want %d, %t", tc.raw, code, exited, tc.code, tc.exited)
+		}
 	}
 }
 
@@ -275,9 +150,9 @@ func TestRexLastExitIgnoresOptionalIdentity(t *testing.T) {
 // the result.
 func TestRexCaptureFailureKeepsTheExit(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.reply("run", `{"block_ids":["block:B1"]}`, 0)
-	fake.reply("wait", `{"exit_code":1}`, 1)
-	fake.reply("capture", "", 1)
+	fake.nextBlocks("block:B1")
+	fake.autoExit(1)
+	fake.fail("do-capture", 1)
 	moe, _ := argvRecorder(t, 0)
 	gate := &fakeHeartbeat{due: []string{DocketSubject}}
 	s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate})
@@ -289,36 +164,37 @@ func TestRexCaptureFailureKeepsTheExit(t *testing.T) {
 	}
 }
 
-// TestRexUnresolvedLaunch: a create that errors may still have created
-// the block. A labelled block in the session is this launch; no match
-// means nothing this tick — and above all nothing local.
+// TestRexUnresolvedLaunch: a launch that errors may still have created
+// the block. The one block carrying the label on the same instance and
+// session is this launch; no match means nothing this tick — and above
+// all nothing local.
 func TestRexUnresolvedLaunch(t *testing.T) {
 	t.Run("label found", func(t *testing.T) {
 		fake := newFakeRex(t)
-		fake.reply("run", "", 1)
-		fake.reply("ls", `{"sessions":[{"session_id":"session:S"}]}`, 0)
-		fake.reply("block-ls", `{"blocks":[{"block_id":"block:B9","label":"heartbeat:docket"}]}`, 0)
-		fake.reply("wait", `{"exit_code":0}`, 0)
+		fake.nextBlocks("block:B9")
+		fake.autoExit(0)
+		fake.fail("do-launch", 1)
+		fake.lost("do-launch")
 		moe, argv := argvRecorder(t, 0)
 		gate := &fakeHeartbeat{due: []string{DocketSubject}}
 		s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate})
 
 		s.heartbeatTick()
 		waitFor(t, "the ride to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
-		if !fake.called("wait --json block:B9") {
+		if !fake.called("do inspect session:S block:B9 @I1") {
 			t.Errorf("rex calls = %q, want the found block watched", fake.calls())
 		}
 		if argv() != "" {
 			t.Errorf("moe ran locally: %q", argv())
 		}
-		if fake.called("new") || testRex(s.children).sessionID() != "session:S" {
-			t.Errorf("unresolved launch replaced its session: %q", fake.calls())
+		if fake.did("create") || testRex(s.children).sessionID() != "session:S" {
+			t.Errorf("unresolved launch replaced its session: %q", fake.effects())
 		}
 	})
 	t.Run("no match", func(t *testing.T) {
 		fake := newFakeRex(t)
-		fake.reply("run", "", 1)
-		fake.reply("block-ls", `{"blocks":[{"block_id":"block:X","label":"shell"}]}`, 0)
+		fake.fail("do-launch", 1)
+		fake.addBlock("session:S", "block:X", "shell", nil)
 		moe, argv := argvRecorder(t, 0)
 		gate := &fakeHeartbeat{due: []string{DocketSubject}}
 		s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate})
@@ -327,7 +203,7 @@ func TestRexUnresolvedLaunch(t *testing.T) {
 		if _, ok := s.children.get(heartbeatChildPrefix + DocketSubject); ok {
 			t.Error("a child was registered for a launch nobody can find")
 		}
-		if fake.called("wait") {
+		if fake.called("do inspect") || fake.called("wait") {
 			t.Errorf("rex calls = %q, want nothing watched", fake.calls())
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -342,8 +218,8 @@ func TestRexUnresolvedLaunch(t *testing.T) {
 // so the label is never on two blocks at once.
 func TestRexRetention(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.reply("run", `{"block_ids":["block:B1"]}`, 0)
-	fake.reply("wait", `{"exit_code":1}`, 1)
+	fake.nextBlocks("block:B1", "block:B2")
+	fake.autoExit(1)
 	moe, _ := argvRecorder(t, 0)
 	gate := &fakeHeartbeat{due: []string{DocketSubject}}
 	s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate})
@@ -351,38 +227,33 @@ func TestRexRetention(t *testing.T) {
 	s.heartbeatTick()
 	waitFor(t, "the first ride", func() bool { return len(gate.rideEndedList()) == 1 })
 	waitRexWorkers(t, testRex(s.children))
-	if fake.called("block close") {
+	if fake.did("close") {
 		t.Fatal("failed block closed on exit")
 	}
 
-	fake.reply("run", `{"block_ids":["block:B2"]}`, 0)
-	fake.reply("wait", `{"exit_code":0}`, 0)
+	fake.autoExit(0)
 	s.heartbeat.record(DocketSubject, false) // spend the cool-off the failure earned
 	s.heartbeatTick()
 	waitFor(t, "the second ride", func() bool { return len(gate.rideEndedList()) == 2 })
+	waitFor(t, "the clean block to close", func() bool { return fake.did("close block:B2") })
 
-	var order []string
-	for _, c := range fake.calls() {
-		if strings.HasPrefix(c, "block close") || strings.HasPrefix(c, "run ") {
-			order = append(order, strings.Fields(c)[0]+" "+strings.Fields(c)[len(strings.Fields(c))-1])
-		}
-	}
-	waitFor(t, "the clean block to close", func() bool { return fake.called("block close block:B2") })
-	if len(order) < 3 || !strings.HasPrefix(order[0], "run ") || order[1] != "block block:B1" || !strings.HasPrefix(order[2], "run ") {
-		t.Errorf("launch/close order = %q, want run, close B1, run", order)
+	want := []string{"launch block:B1 heartbeat:docket@I1", "rename block:B1 done:heartbeat:docket@I1", "close block:B1", "launch block:B2 heartbeat:docket@I1", "rename block:B2 done:heartbeat:docket@I1", "close block:B2"}
+	if got := fake.effects(); !slices.Equal(got, want) {
+		t.Errorf("effects = %q\nwant %q", got, want)
 	}
 }
 
 // TestRexKeptBlockGoneDoesNotWedge covers a kept failed block that is no
 // longer there when the next launch comes to close it: the operator read
-// the screen and closed it, or it went with its server. The close fails
-// because there is nothing to close, and that must not hold the project
-// back, or every later tick retries the same close and the project is
-// never ridden again until serve restarts.
+// the screen and closed it, or it went with its session. Its instance
+// proves it absent, and that must not hold the project back, or every
+// later tick retries the same close and the project is never ridden again
+// until serve restarts. A close that fails with the block still listed
+// does hold the launch.
 func TestRexKeptBlockGoneDoesNotWedge(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.reply("run", `{"block_ids":["block:B1"]}`, 0)
-	fake.reply("wait", `{"exit_code":1}`, 1)
+	fake.nextBlocks("block:B1", "block:B2")
+	fake.autoExit(1)
 	moe, _ := argvRecorder(t, 0)
 	gate := &fakeHeartbeat{due: []string{DocketSubject}}
 	s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate})
@@ -391,28 +262,29 @@ func TestRexKeptBlockGoneDoesNotWedge(t *testing.T) {
 	waitFor(t, "the first ride", func() bool { return len(gate.rideEndedList()) == 1 })
 	waitRexWorkers(t, testRex(s.children))
 
-	// A close that fails with B1 still in the session holds the launch.
-	fake.reply("block-close", "", 1)
-	fake.reply("block-ls", `{"blocks":[{"block_id":"block:B1","label":"done:heartbeat:docket"}]}`, 0)
-	fake.reply("run", `{"block_ids":["block:B2"]}`, 0)
-	fake.reply("wait", `{"exit_code":0}`, 0)
+	fake.fail("do-close", 1)
+	fake.autoExit(0)
 	s.heartbeat.record(DocketSubject, false) // spend the cool-off the failure earned
 	s.heartbeatTick()
-	if n := fake.count("run "); n != 1 {
-		t.Fatalf("launched beside a kept block that would not close (%d runs after the first)", n-1)
+	if fake.did("launch block:B2") {
+		t.Fatal("launched beside a kept block that would not close")
 	}
 
-	// The operator closes B1 by hand.
-	fake.reply("block-ls", `{"blocks":[]}`, 0)
+	// The operator closes B1 by hand; the instance now proves it absent.
+	fake.removeBlock("block:B1")
+	fake.fail("do-close", 0)
 	s.heartbeatTick()
 	waitFor(t, "the second ride", func() bool { return len(gate.rideEndedList()) == 2 })
 }
 
+// TestRexFirstLaunchCreatesTheSession: the first ride creates an empty
+// session on the instance it binds to, records it, and is the only block
+// in it.
 func TestRexFirstLaunchCreatesTheSession(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.reply("new", `{"session_id":"session:NEW","initial_windows":[{"window_id":"window:W","block_ids":["block:BOOT"]}]}`, 0)
-	fake.reply("run@heartbeat:docket", `{"block_ids":["block:B1"]}`, 0)
-	fake.reply("wait", `{"exit_code":0}`, 0)
+	fake.nextSessions("session:NEW")
+	fake.nextBlocks("block:B1")
+	fake.autoExit(0)
 	moe, _ := argvRecorder(t, 0)
 	root := t.TempDir()
 	gate := &fakeHeartbeat{due: []string{DocketSubject}}
@@ -422,11 +294,11 @@ func TestRexFirstLaunchCreatesTheSession(t *testing.T) {
 	s.heartbeatTick()
 	waitFor(t, "the ride to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
 
-	if !slices.Contains(fake.calls(), "new moe --json --keep-open --cwd "+root+" --window bootstrap -- /usr/bin/env true") {
-		t.Errorf("rex calls = %q, want harmless session establishment", fake.calls())
+	if !slices.Contains(fake.calls(), "do create moe @I1") {
+		t.Errorf("rex calls = %q, want an empty session created on the bound instance", fake.calls())
 	}
-	if !fake.called("run --json --focus=false --keep-open -s session:NEW --label heartbeat:docket ") {
-		t.Errorf("rex calls = %q, want the first block labelled", fake.calls())
+	if got := fake.effects(); len(got) < 2 || got[0] != "create session:NEW" || got[1] != "launch block:B1 heartbeat:docket@I1" {
+		t.Errorf("effects = %q, want the session and then the first block", got)
 	}
 	body, err := os.ReadFile(rexSessionPath(root))
 	if err != nil || strings.TrimSpace(string(body)) != "session:NEW" {
@@ -442,9 +314,10 @@ func useRexBin(t *testing.T, bin string) {
 }
 
 // TestRexDiscovery: a Rex that is absent or not answering selects the
-// local host; one that answers but can't be driven is an error that
-// withholds every dispatch rather than launching locally beside jobs it
-// may still be running.
+// local host; one that answers but can't be driven — too old, or without
+// the instance-checked operations — is an error that withholds every
+// dispatch rather than launching locally beside jobs it may still be
+// running.
 func TestRexDiscovery(t *testing.T) {
 	t.Run("not on PATH", func(t *testing.T) {
 		s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: "/bin/true"})
@@ -468,8 +341,6 @@ func TestRexDiscovery(t *testing.T) {
 	})
 	t.Run("answers", func(t *testing.T) {
 		fake := newFakeRex(t)
-		fake.reply("whoami", `{"instance_id":"i-1","pid":785}`, 0)
-		fake.reply("version", `{"rex_version":"0.1.0-preview.12","api_revision":8}`, 0)
 		useRexBin(t, fake.bin)
 		s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: "/bin/true"})
 		s.selectHost()
@@ -481,47 +352,51 @@ func TestRexDiscovery(t *testing.T) {
 			t.Errorf("host = %q, want rex", got)
 		}
 	})
-	t.Run("too old", func(t *testing.T) {
-		fake := newFakeRex(t)
-		fake.reply("whoami", `{"instance_id":"i-1","pid":785}`, 0)
-		fake.reply("version", `{"api_revision":7}`, 0)
-		useRexBin(t, fake.bin)
-		moe, argv := argvRecorder(t, 0)
-		var log syncBuf
-		gate := &fakeHeartbeat{due: []string{DocketSubject}}
-		s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate, Logger: &log})
-		s.selectHost()
-		if testPermanentError(s) == nil {
-			t.Fatal("hostErr = nil, want revision 7 refused")
-		}
-		s.heartbeatTick()
-		time.Sleep(50 * time.Millisecond)
-		if argv() != "" || fake.called("run") || fake.called("new") {
-			t.Errorf("a ride was dispatched: moe %q, rex %q", argv(), fake.calls())
-		}
-		if !strings.Contains(log.String(), "rex host unusable") {
-			t.Errorf("log = %q, want the withheld dispatch named", log.String())
-		}
-		if lines := tickLines(s); len(lines) != 1 || !strings.HasPrefix(lines[0], DocketSubject+" held — ") || !strings.Contains(lines[0], "rex host unusable") {
-			t.Errorf("tick lines = %q, want the hold, not a ride", lines)
-		}
-	})
+	for _, tc := range []struct {
+		name  string
+		setup func(*fakeRex)
+		want  string
+	}{
+		{"too old", func(f *fakeRex) { f.reply("version", `{"api_revision":7}`, 0) }, "revision 7"},
+		{"no guarded program", func(f *fakeRex) { f.reply("do-status", "", 1) }, "instance-checked"},
+		{"no instance", func(f *fakeRex) { f.reply("do-status", `{"instance":""}`, 0) }, "instance-checked"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := newFakeRex(t)
+			tc.setup(fake)
+			useRexBin(t, fake.bin)
+			moe, argv := argvRecorder(t, 0)
+			var log syncBuf
+			gate := &fakeHeartbeat{due: []string{DocketSubject}}
+			s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate, Logger: &log})
+			s.selectHost()
+			if err := testPermanentError(s); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("hostErr = %v, want %q refused", err, tc.want)
+			}
+			s.heartbeatTick()
+			time.Sleep(50 * time.Millisecond)
+			if argv() != "" || len(fake.effects()) != 0 {
+				t.Errorf("a ride was dispatched: moe %q, rex %q", argv(), fake.effects())
+			}
+			if !strings.Contains(log.String(), "rex host unusable") {
+				t.Errorf("log = %q, want the withheld dispatch named", log.String())
+			}
+			if lines := tickLines(s); len(lines) != 1 || !strings.HasPrefix(lines[0], DocketSubject+" held — ") || !strings.Contains(lines[0], "rex host unusable") {
+				t.Errorf("tick lines = %q, want the hold, not a ride", lines)
+			}
+		})
+	}
 }
 
-// TestRexAdoptsAtStartup: what a previous serve left in the session is
-// picked up before the first tick. A live block holds its project; an
-// exited one is consumed; neither tells the gate it rode, and the
-// emit file a live job may still write is left alone.
+// TestRexAdoptsAtStartup: what a previous serve left in the session on
+// the same server instance is picked up before the first tick. A live
+// block holds its project; an exited one is consumed; neither tells the
+// gate it rode, and the emit file a live job may still write is left
+// alone.
 func TestRexAdoptsAtStartup(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.reply("whoami", `{"instance_id":"i-1"}`, 0)
-	fake.reply("version", `{"api_revision":8}`, 0)
-	fake.reply("block-ls", `{"blocks":[`+
-		`{"block_id":"block:A","label":"heartbeat:docket"},`+
-		`{"block_id":"block:X","label":"shell"}]}`, 0)
-	fake.reply("wait", `{"exit_code":0}`, 0)
-	fake.hold("wait")
-	t.Cleanup(func() { fake.release("wait") })
+	fake.addBlock("session:OLD", "block:A", "heartbeat:docket@I1", nil)
+	fake.addBlock("session:OLD", "block:X", "shell", nil)
 	useRexBin(t, fake.bin)
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".moe"), 0o755); err != nil {
@@ -537,41 +412,37 @@ func TestRexAdoptsAtStartup(t *testing.T) {
 	gate := &fakeHeartbeat{due: []string{DocketSubject}}
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, MoeBin: moe, Heartbeat: gate})
 	s.selectHost()
+	t.Cleanup(func() { testRex(s.children).cancel(); waitRexWorkers(t, testRex(s.children)) })
 
 	if _, ok := s.children.get("shell"); ok {
 		t.Error("a foreign block was adopted")
 	}
 	s.heartbeatTick()
-	if fake.called("run --json --focus=false --keep-open -s session:OLD --label heartbeat:") || fake.called("new") || argv() != "" {
-		t.Errorf("tick launched beside an adopted live job: rex %q, moe %q", fake.calls(), argv())
+	if len(fake.effects()) != 0 || argv() != "" {
+		t.Errorf("tick launched beside an adopted live job: rex %q, moe %q", fake.effects(), argv())
 	}
 	if _, err := os.Stat(rideRunPath(root, DocketSubject)); err != nil {
 		t.Errorf("emit file of the live job: %v, want it left for the exit to read", err)
 	}
 
-	fake.release("wait")
+	fake.exit("block:A", 0)
 	c, _ := s.children.get(heartbeatChildPrefix + DocketSubject)
 	waitFor(t, "the adopted job to finish", func() bool { exited, _ := c.snapshot(); return exited })
-	waitRexWorkers(t, testRex(s.children))
+	waitFor(t, "the adopted block to close", func() bool { return fake.did("close block:A") })
 	if got := gate.rideEndedList(); !slices.Equal(got, []string{DocketSubject}) {
 		t.Errorf("RideEnded = %v, want the adopted job's completion recorded once", got)
 	}
 }
 
-// TestRexStaleSessionStartsFresh: a session file naming a session Rex no
-// longer has is not an error; the first ride creates a new one,
-// rewrites the file, and runs in it.
+// TestRexStaleSessionStartsFresh: a session file naming a session the
+// answering instance proves absent is not an error; the first ride
+// creates a new one, rewrites the file, and runs in it.
 func TestRexStaleSessionStartsFresh(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.reply("whoami", `{"instance_id":"i-1"}`, 0)
-	fake.reply("version", `{"api_revision":8}`, 0)
-	fake.reply("block-ls", "", 1)
-	fake.reply("ls", `{"sessions":[]}`, 0)
-	fake.reply("run@session:GONE", "", 1)
-	fake.reply("block-ls@session:NEW", `{"blocks":[]}`, 0)
-	fake.reply("new", `{"session_id":"session:NEW","initial_windows":[{"block_ids":["block:BOOT"]}]}`, 0)
-	fake.reply("run@session:NEW", `{"block_ids":["block:B1"]}`, 0)
-	fake.reply("wait", `{"exit_code":0}`, 0)
+	fake.dropSession("session:S")
+	fake.nextSessions("session:NEW")
+	fake.nextBlocks("block:B1")
+	fake.autoExit(0)
 	useRexBin(t, fake.bin)
 	root := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(root, ".moe"), 0o755)
@@ -583,8 +454,11 @@ func TestRexStaleSessionStartsFresh(t *testing.T) {
 
 	s.heartbeatTick()
 	waitFor(t, "the ride to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
-	if !fake.called("new moe ") || !fake.called("run --json --focus=false --keep-open -s session:NEW --label heartbeat:docket ") {
-		t.Errorf("rex calls = %q, want a new session and the ride in it", fake.calls())
+	if got := fake.effects(); len(got) < 2 || got[0] != "create session:NEW" || got[1] != "launch block:B1 heartbeat:docket@I1" {
+		t.Errorf("effects = %q, want a new session and the ride in it", got)
+	}
+	if b, _ := fake.block("block:B1"); b.ID != "" && b.Session != "session:NEW" {
+		t.Errorf("ride launched in %s, want session:NEW", b.Session)
 	}
 	if body, _ := os.ReadFile(rexSessionPath(root)); strings.TrimSpace(string(body)) != "session:NEW" {
 		t.Errorf(".moe/rex-session = %q, want session:NEW", body)
@@ -594,21 +468,18 @@ func TestRexStaleSessionStartsFresh(t *testing.T) {
 // rexStartupFake is a fake Rex that answers discovery.
 func rexStartupFake(t *testing.T) *fakeRex {
 	fake := newFakeRex(t)
-	fake.reply("whoami", `{"instance_id":"i-1"}`, 0)
-	fake.reply("version", `{"api_revision":8}`, 0)
 	useRexBin(t, fake.bin)
 	return fake
 }
 
 // TestRexStartupCreatesNoSession: serve places no UI in Rex, so a host
-// with no recorded session makes none at startup — no `new`, no `run`.
-// The first ride creates the session and is the only thing launched
-// into it.
+// with no recorded session makes none at startup. The first ride creates
+// the session and is the only thing launched into it.
 func TestRexStartupCreatesNoSession(t *testing.T) {
 	fake := rexStartupFake(t)
-	fake.reply("new", `{"session_id":"session:NEW","initial_windows":[{"block_ids":["block:BOOT"]}]}`, 0)
-	fake.reply("run@heartbeat:docket", `{"block_ids":["block:B1"]}`, 0)
-	fake.reply("wait", `{"exit_code":0}`, 0)
+	fake.nextSessions("session:NEW")
+	fake.nextBlocks("block:B1")
+	fake.autoExit(0)
 	moe, _ := argvRecorder(t, 0)
 	root := t.TempDir()
 	gate := &fakeHeartbeat{due: []string{DocketSubject}}
@@ -619,8 +490,8 @@ func TestRexStartupCreatesNoSession(t *testing.T) {
 	if h == nil || !h.ready || testPermanentError(s) != nil || testAdoptionError(s) != nil {
 		t.Fatalf("rex = %v, hostErr = %v, adoption = %v; want a ready rex host", h, testPermanentError(s), testAdoptionError(s))
 	}
-	if fake.called("new") || fake.called("run") || h.sessionID() != "" {
-		t.Fatalf("startup created a session or launched a block: %q", fake.calls())
+	if len(fake.effects()) != 0 || h.sessionID() != "" {
+		t.Fatalf("startup created a session or launched a block: %q", fake.effects())
 	}
 	if _, err := os.Stat(rexSessionPath(root)); !os.IsNotExist(err) {
 		t.Fatalf(".moe/rex-session: %v, want none before the first ride", err)
@@ -628,13 +499,10 @@ func TestRexStartupCreatesNoSession(t *testing.T) {
 
 	s.heartbeatTick()
 	waitFor(t, "the ride to be recorded", func() bool { return len(gate.rideEndedList()) == 1 })
-	if !fake.called("new moe ") || !fake.called("run --json --focus=false --keep-open -s session:NEW --label heartbeat:docket ") {
-		t.Errorf("rex calls = %q, want the ride to create the session and run in it", fake.calls())
-	}
-	for _, call := range fake.calls() {
-		if strings.HasPrefix(call, "run ") && !strings.Contains(call, " --label heartbeat:docket ") {
-			t.Errorf("rex launched %q beside the ride", call)
-		}
+	waitRexWorkers(t, h)
+	want := []string{"create session:NEW", "launch block:B1 heartbeat:docket@I1", "rename block:B1 done:heartbeat:docket@I1", "close block:B1"}
+	if got := fake.effects(); !slices.Equal(got, want) {
+		t.Errorf("effects = %q, want %q", got, want)
 	}
 }
 
@@ -643,16 +511,14 @@ func TestRexStartupCreatesNoSession(t *testing.T) {
 // neither closes, adopts nor relaunches it — it is an operator block now.
 func TestRexStartupLeavesLeftoverUIBlock(t *testing.T) {
 	fake := rexStartupFake(t)
-	fake.reply("block-ls", `{"blocks":[`+
-		`{"block_id":"block:UI","label":"ui"},`+
-		`{"block_id":"block:A","label":"heartbeat:docket"}]}`, 0)
-	fake.hold("wait")
-	t.Cleanup(func() { fake.release("wait") })
+	fake.addBlock("session:S", "block:UI", "ui", nil)
+	fake.addBlock("session:S", "block:A", "heartbeat:docket@I1", nil)
 	root := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(root, ".moe"), 0o755)
 	_ = os.WriteFile(rexSessionPath(root), []byte("session:S\n"), 0o644)
 	s := newTestServer(t, Options{Addr: "127.0.0.1:0", Root: root, MoeBin: "/bin/true"})
 	s.selectHost()
+	t.Cleanup(func() { testRex(s.children).cancel(); waitRexWorkers(t, testRex(s.children)) })
 
 	if _, ok := s.children.get(heartbeatChildPrefix + DocketSubject); !ok {
 		t.Error("the heartbeat block was not adopted")
@@ -660,8 +526,8 @@ func TestRexStartupLeavesLeftoverUIBlock(t *testing.T) {
 	if _, ok := s.children.get("ui"); ok {
 		t.Error("the leftover ui block was adopted as a child")
 	}
-	if fake.called("block close") || fake.called("run") || fake.called("new") {
-		t.Errorf("rex calls = %q, want the ui block left alone and nothing launched", fake.calls())
+	if len(fake.effects()) != 0 {
+		t.Errorf("effects = %q, want the ui block left alone and nothing launched", fake.effects())
 	}
 }
 
@@ -670,8 +536,7 @@ func TestRexStartupLeavesLeftoverUIBlock(t *testing.T) {
 // nothing.
 func TestShutdownLeavesRexChildrenAlone(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.hold("wait")
-	t.Cleanup(func() { fake.release("wait") })
+	fake.addBlock("session:S", "block:A", "heartbeat:docket@I1", nil)
 	localCS := newChildren()
 	if _, err := localCS.spawn("p/local", "/bin/sh", []string{"-c", "sleep 30"}, t.TempDir(), io.Discard); err != nil {
 		t.Fatal(err)
@@ -680,7 +545,7 @@ func TestShutdownLeavesRexChildrenAlone(t *testing.T) {
 	installTestRex(cs, newRexHost(fake.bin, t.TempDir(), io.Discard))
 	t.Cleanup(func() { testRex(cs).cancel(); waitRexWorkers(t, testRex(cs)) })
 	testRex(cs).session = "session:S"
-	testRex(cs).register("heartbeat:docket", "block:A", true, io.Discard)
+	testRex(cs).register(rexJob{instance: "I1", session: "session:S", block: "block:A", id: "heartbeat:docket", label: "heartbeat:docket@I1"}, true, io.Discard)
 	waitFor(t, "the rex watcher to start", func() bool { return fake.called("wait") })
 	before := len(fake.calls())
 
@@ -710,7 +575,7 @@ func installTestRex(cs *children, h *rexHost) {
 func testBlock(cs *children, c *child) string {
 	cs.mu.RLock()
 	defer cs.mu.RUnlock()
-	return testRex(cs).jobs[c]
+	return testRex(cs).jobs[c].block
 }
 func testAdoptionError(s *server) error {
 	if message := s.activity.snapshot(time.Now()).HostError; message != "" {

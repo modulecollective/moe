@@ -259,12 +259,7 @@ func TestPauseAndBackoffRemainIndependent(t *testing.T) {
 
 func TestPausePreservesAdoptedRexRide(t *testing.T) {
 	fake := newFakeRex(t)
-	fake.reply("whoami", `{"instance_id":"i-1"}`, 0)
-	fake.reply("version", `{"api_revision":8}`, 0)
-	fake.reply("block-ls", `{"blocks":[{"block_id":"block:A","label":"heartbeat:docket"}]}`, 0)
-	fake.reply("wait", `{"exit_code":0}`, 0)
-	fake.hold("wait")
-	t.Cleanup(func() { fake.release("wait") })
+	fake.addBlock("session:OLD", "block:A", "heartbeat:docket@I1", nil)
 	useRexBin(t, fake.bin)
 	root := gittest.InitSeeded(t)
 	if err := os.MkdirAll(filepath.Join(root, ".moe"), 0o755); err != nil {
@@ -287,20 +282,20 @@ func TestPausePreservesAdoptedRexRide(t *testing.T) {
 	for range 3 {
 		s.heartbeatTick()
 	}
-	if gate.dispatchingCount() != 0 || fake.called("run ") || fake.called("new") || argv() != "" {
-		t.Fatalf("paused adopted ride replaced: %v", fake.calls())
+	if gate.dispatchingCount() != 0 || len(fake.effects()) != 0 || argv() != "" {
+		t.Fatalf("paused adopted ride replaced: %v", fake.effects())
 	}
 	if child, ok := s.children.get("heartbeat:docket"); !ok || child != c {
 		t.Fatal("adopted identity lost")
 	}
-	fake.release("wait")
+	fake.exit("block:A", 0)
 	waitFor(t, "adopted completion during pause", c.isSettled)
 	waitRexWorkers(t, testRex(s.children))
 	if got := gate.rideEndedList(); len(got) != 1 {
 		t.Fatalf("adopted completion recorded %d times, want once", len(got))
 	}
 	s.heartbeatTick()
-	if gate.dispatchingCount() != 0 || fake.called("run ") || argv() != "" {
+	if gate.dispatchingCount() != 0 || fake.did("launch") || argv() != "" {
 		t.Fatal("next child launched through pause")
 	}
 }

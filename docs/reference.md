@@ -356,24 +356,40 @@ does and when it rides.
 When automatic rides or the conversation are enabled, serve looks for a local
 Rex server. With a usable server, serve hosts rides and explicit handoffs in a
 Rex session named `moe`. The first ride or handoff that needs the session
-creates it. The Rex client can open that session. Session creation runs a
-bootstrap, and serve records the session identity before launching a job. A
-ride runs in that session as a block labelled `heartbeat:docket`. It finishes
-even if serve stops or crashes; an armed restart with a usable Rex host picks it
-up rather than starting another, and Ctrl-C in its block is how to stop it.
-After reporting an exit, serve renames the block to `done:heartbeat:docket`;
-`done` acknowledges reporting, including a failed notification attempt.
-Successful blocks and quota deferrals close; failed screens stay readable until
-the next ride. Restart skips done blocks; the next ride cleans them up before
-launching. A crash between reporting and renaming can still duplicate a report,
-and failure cooldown remains process-local. With no recorded Rex identity and
-no reachable Rex server, rides run on serve's own terminals and stop with it. A
-recorded or unreadable identity holds new rides through discovery failures,
-even if the CLI is missing. Serve retries discovery and adoption on each
-heartbeat tick, including idle ticks, preserving known identity until
-replacement is recorded. Only a valid session listing proving absence permits
+creates it, empty, and serve records the session identity before launching a
+job. The Rex client can open that session.
+
+Each job belongs to the Rex server process that started it, named by that
+server's instance ID. A ride runs as a block labelled
+`heartbeat:docket@<instance>`. A handoff's block is labelled
+`conversation:<launch-id>`, and its dispatch records the instance and session.
+Every read and change of a job's block goes through one fixed `rex do` script
+that first checks, on the same connection, that the answering server is still
+that instance. A Rex server restart keeps block IDs and labels but gives each
+block a fresh shell, so serve never takes a restored block's exit, screen or
+label as the job's, and never closes or relabels it. A ride whose server was
+replaced holds its slot, and `/serve` and the heartbeat log name the block. A
+handoff becomes `launch status unknown` and is never repeated; [Cleanup And
+Recovery](#cleanup-and-recovery) says how to settle it. Only new work binds to
+the new instance.
+
+A ride finishes even if serve stops or crashes. Restarting serve alone, with the
+same Rex server running, picks it up rather than starting another, and Ctrl-C in
+its block is how to stop it. After reporting an exit, serve adds a `done:`
+prefix to the block's label; `done` acknowledges reporting, including a failed
+notification attempt. Successful blocks and quota deferrals close; failed
+screens stay readable until the next ride. Restart skips done blocks; the next
+ride cleans up those its own server instance made before launching. A crash
+between reporting and renaming can still duplicate a report, and failure
+cooldown remains process-local. With no recorded Rex identity and no reachable
+Rex server, rides run on serve's own terminals and stop with it. A recorded or
+unreadable identity holds new rides through discovery failures, even if the CLI
+is missing. Serve retries discovery and adoption on each heartbeat tick,
+including idle ticks, preserving known identity until replacement is recorded.
+Only the server's own guarded listing proving the session absent permits
 replacement. Session establishment and reconciliation must succeed before
-rides. An incompatible Rex discovery reply instead requires fixing the host and
+rides. An incompatible Rex discovery reply, including a server without the
+instance ID the guarded script checks, instead requires fixing the host and
 restarting serve. The startup log and `/serve` name which host is in use.
 
 The serve status at the foot of every page's side nav opens `/serve`, which
@@ -945,6 +961,13 @@ from the session worktree (or use the corresponding diagnostic path).
 - `moe clone recover <project>/<run>` is interactive host recovery for one
   stopped run's legacy enrollment, shell lifetime or resource cleanup debt.
 - `moe workspace release` clears a stale named-workspace claim.
+- `moe serve resolve-rex <project>/<run> <launch-id> --through <sequence>
+  --confirm-stopped "<basis>"` settles a chat handoff that a replaced Rex
+  server left `launch status unknown`, as `stopped, exit unknown`. Stop serve,
+  take the launch's last event `sequence` from `moe run diagnose`, and confirm
+  the original job can no longer run; exiting the shell its restored block
+  shows proves nothing. It needs the run idle and unreserved, never calls Rex,
+  and an exact retry changes nothing. A new request can then target the run.
 - `MOE_GIT_TRACE=1` (strict `=1`) prints one line per git invocation —
   dir, argv, duration, error — to stderr. First tool to reach for when a
   stage open or sync stalls inside git.
@@ -1122,6 +1145,15 @@ when recovery needs that mirror.
 ### After An Upgrade
 
 These notes apply only to state or processes left by an older MoE binary.
+
+Serve binds each Rex job to the server instance that started it. Before
+replacing serve, let its Rex rides and chat handoffs finish: a job an older
+serve started carries no instance, so the new serve holds a ride's slot until
+you confirm that job stopped and remove its label in Rex, and leaves a handoff
+`launch status unknown` for `moe serve resolve-rex`. Keep older MoE binaries
+off a journal the new one has written: launch records now carry the instance
+and session, and a stop the operator confirmed, which a strict older reader
+refuses.
 
 Docket membership changes made before the journal started recording docket
 trailers have unknown history. An eligible legacy run may be admitted by a
