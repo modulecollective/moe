@@ -601,11 +601,16 @@ type backlogDocketRequest struct {
 	Before   string `json:"before,omitempty"`
 }
 
-var backlogDocketOperation = runOperation(runArgument{optional: true, also: []string{"before"}}, sharedMutation("", "Add the visible runs under one Backlog group (or one subgroup) to the docket in reading order, as one write, on an explicit request: before places them ahead of that docket entry, else at the end. Only runs the Backlog shows now are added; starts nothing.",
-	properties{"group": textProperty, "subgroup": textProperty, "before": textProperty}, []string{"group"},
+var backlogDocketOperation = sharedMutation("", "Add the visible runs under one Backlog group (or one subgroup) to the docket in reading order, as one write, on an explicit request: before places them ahead of that docket entry, else at the end. Only runs the Backlog shows now are added; starts nothing.",
+	properties{"group": textProperty, "subgroup": textProperty, "before": {Type: "string", Description: runAddressDescription}}, []string{"group"},
 	func(q backlogDocketRequest) (string, error) {
 		if strings.TrimSpace(q.Group) == "" {
 			return "", errors.New("group is required")
+		}
+		if q.Before != "" {
+			if _, _, err := parseRunAddress("before", q.Before); err != nil {
+				return "", err
+			}
 		}
 		return "backlog-group/" + backlog.Place{Group: q.Group, Subgroup: q.Subgroup}.String(), nil
 	},
@@ -628,7 +633,7 @@ var backlogDocketOperation = runOperation(runArgument{optional: true, also: []st
 			return conversation.ActionResult{}, err
 		}
 		return conversation.ActionResult{State: "recorded", Reference: a.Target, Detail: fmt.Sprintf("Docketed %s; nothing was started.", strings.Join(added, ", "))}, nil
-	}))
+	})
 
 // docketBacklogGroup is the CLI's and conversation's admission: the
 // snapshot at invocation is what the operator saw.
