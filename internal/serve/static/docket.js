@@ -62,17 +62,36 @@
     return true;
   }
 
+  // pointerKey is the sessionStorage flag a pointer gesture's post leaves
+  // for the page it returns to: land without focus.
+  const pointerKey = 'moe-backlog-pointer';
+
   // submitBacklog posts one Backlog gesture through #backlog-op; fields
-  // not named are sent empty.
-  function submitBacklog(doc, fields) {
+  // not named are sent empty. Only pointer gestures (drags) post here, so
+  // it marks the post as one: the page it returns to scrolls to the change
+  // but leaves focus out of #backlog, which live.js would otherwise hold
+  // unrefreshed until the operator clicked elsewhere. store is the tab's
+  // sessionStorage, when there is one.
+  function submitBacklog(doc, fields, store) {
     const form = doc.getElementById('backlog-op');
     if (!form) return false;
     for (const name of ['action', 'ref', 'group', 'subgroup', 'to_group', 'to_subgroup', 'before', 'members']) {
       form.querySelector('input[name="' + name + '"]').value = fields[name] || '';
     }
     if (fields.docket) form.querySelector('input[name="docket"]').value = fields.docket;
+    try { if (store) store.setItem(pointerKey, '1'); } catch (_) {}
     form.submit();
     return true;
+  }
+
+  // pointerPost reports, and clears, whether the post this page returned
+  // from was a pointer gesture's.
+  function pointerPost(store) {
+    try {
+      if (!store || store.getItem(pointerKey) === null) return false;
+      store.removeItem(pointerKey);
+      return true;
+    } catch (_) { return false; }
   }
 
   const boxes = (els, key) => els.map(el => { const b = el.getBoundingClientRect(); return { ref: key(el), top: b.top, height: b.height }; });
@@ -97,6 +116,8 @@
   // committed post landed on and the history a cancelled draft leaves.
   function install(doc, win) {
     let drag = null;
+    let store = null;
+    try { store = win ? win.sessionStorage || null : null; } catch (_) {}
     const section = () => doc.getElementById('docket');
     const rows = () => Array.from(doc.querySelectorAll('.docket-row'));
     const clear = () => {
@@ -134,7 +155,7 @@
       if (drag.kind === 'heading') {
         const docket = docketHash();
         if (!docket) return null;
-        return { mark, post: () => submitBacklog(doc, { action: 'docket-group', group: drag.group, subgroup: drag.sub, members: drag.members, before, docket }) };
+        return { mark, post: () => submitBacklog(doc, { action: 'docket-group', group: drag.group, subgroup: drag.sub, members: drag.members, before, docket }, store) };
       }
       return { mark, post: () => submitDrop(doc, add ? 'add' : 'move', drag.ref, before) };
     };
@@ -167,7 +188,7 @@
         : before === '' ? { el: items[items.length - 1], cls: 'drop-after' } : { el: items.find(r => r.dataset.blRef === before), cls: 'drop-before' };
       const fields = { action: drag.kind === 'entry' ? 'return' : 'move-run', ref: drag.ref, to_group: list.dataset.blToGroup, to_subgroup: list.dataset.blToSub, before };
       if (drag.kind === 'entry') fields.docket = docketHash();
-      return { mark, post: () => submitBacklog(doc, fields) };
+      return { mark, post: () => submitBacklog(doc, fields, store) };
     };
 
     // headingDrop places a dragged heading among its possible siblings: a
@@ -189,7 +210,7 @@
       if (before === null) return { mark: null };
       const mark = sibs.length === 0 ? { el: near(el, '.bl-group'), cls: 'drop-target' }
         : before === '' ? { el: sibs[sibs.length - 1], cls: 'drop-after' } : { el: sibs.find(h => name(h) === before), cls: 'drop-before' };
-      return { mark, post: () => submitBacklog(doc, { action: 'move-heading', group: drag.group, subgroup: drag.sub, to_group: parent, before }) };
+      return { mark, post: () => submitBacklog(doc, { action: 'move-heading', group: drag.group, subgroup: drag.sub, to_group: parent, before }, store) };
     };
 
     const resolve = ev => docketDrop(ev.target, ev.clientY) || backlogDrop(ev.target, ev.clientY);
@@ -310,14 +331,17 @@
       if (!d || d.open || !near(d, '#backlog')) return;
       d.querySelectorAll('form').forEach(f => f.reset());
     }, true);
-    // A committed post lands on the run or heading it changed: focus the
-    // control a keyboard user would take next.
+    // A committed post lands on the run or heading it changed. After a
+    // picker or menu post, whose focus was in the section, focus the
+    // control a keyboard user would take next; after a drag, leave focus
+    // where the page puts it so the section keeps refreshing.
     if (win && win.location) {
+      const pointer = pointerPost(store);
       const target = landing(doc, win.location.hash);
-      if (target) target.focus({ preventScroll: true });
+      if (target && !pointer) target.focus({ preventScroll: true });
     }
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { dropBefore, moveTarget, dropTarget, submitDrop, submitBacklog, landing, install };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { dropBefore, moveTarget, dropTarget, submitDrop, submitBacklog, pointerPost, landing, install };
   if (root.document) install(root.document, root);
 })(globalThis);

@@ -133,6 +133,13 @@ function detach(n) {
 
 let doc, submitted;
 
+// same asserts identity with a boolean. Never hand a stub element to
+// assert as actual or expected: a failing assertion renders it to depth
+// 1000 through its parent and children cycle and its getters, which takes
+// the whole heap (the process, and an uncapped host, run out of memory).
+const same = (a, b, msg) => assert.ok(a === b, msg || 'not the same element');
+const none = (list, msg) => assert.ok(list.length === 0, msg || list.length + ' marked, want none');
+
 const hidden = (name, value = '') => el('input', { name, type: 'hidden', value });
 // #backlog-op as rendered: the gesture fields, then the revisions #backlog
 // was rendered with.
@@ -212,11 +219,11 @@ test('a run dropped between two rows of another list moves there; one commit-wor
   b.fire('dragstart', row(b, 'moe/u'), {});
   const over = b.fire('dragover', row(b, 'moe/r1'), { clientY: 250 });
   assert.ok(over.prevented);
-  assert.deepEqual(marked(b), [row(b, 'moe/r2')]);
+  assert.ok(marked(b).length === 1 && marked(b)[0] === row(b, 'moe/r2'), 'only moe/r2 is marked');
   assert.ok(row(b, 'moe/r2').classList.contains('drop-before'));
   b.fire('drop', row(b, 'moe/r1'), { clientY: 250 });
   assert.deepEqual(submitted, [{ action: 'move-run', ref: 'moe/u', group: '', subgroup: '', to_group: 'Release', to_subgroup: '', before: 'moe/r2', members: '', ...revs }]);
-  assert.deepEqual(marked(b), []);
+  none(marked(b));
 });
 
 test('a run released in its own place posts nothing and marks nothing', () => {
@@ -224,7 +231,7 @@ test('a run released in its own place posts nothing and marks nothing', () => {
   b.fire('dragstart', row(b, 'moe/r1'), {});
   const over = b.fire('dragover', row(b, 'moe/r1'), { clientY: 225 });
   assert.ok(over.prevented, 'the Backlog still accepts the pointer');
-  assert.deepEqual(marked(b), []);
+  none(marked(b));
   b.fire('drop', row(b, 'moe/r1'), { clientY: 255 });
   assert.deepEqual(submitted, []);
 });
@@ -331,11 +338,11 @@ test('Move… opens the picker under the row; Cancel and Escape close it and ret
   assert.equal(pick.hidden, false);
   assert.equal(pick.querySelector('input[name="ref"]').value, 'moe/r2');
   assert.equal(pick.querySelector('[data-bl-pick-ref]').textContent, 'moe/r2');
-  assert.equal(pick.parent, row(b, 'moe/r2').parent.parent, 'the picker sits beside the row list');
-  assert.equal(doc.activeElement, pick.querySelector('select'));
+  same(pick.parent, row(b, 'moe/r2').parent.parent, 'the picker sits beside the row list');
+  same(doc.activeElement, pick.querySelector('select'), 'focus on the picker select');
   b.fire('click', pick.querySelector('[data-bl-cancel]'), {});
   assert.equal(pick.hidden, true);
-  assert.equal(doc.activeElement, opener);
+  same(doc.activeElement, opener, 'focus back on the opener');
   b.fire('click', opener, {});
   const esc = b.fire('keydown', pick.querySelector('select'), { key: 'Escape' });
   assert.ok(esc.prevented);
@@ -353,14 +360,14 @@ test('Edit heading opens its form; Cancel restores the saved name and note', () 
   assert.equal(form.hidden, false);
   assert.equal(menu.open, false);
   const name = form.querySelector('input[name="name"]');
-  assert.equal(doc.activeElement, name);
+  same(doc.activeElement, name, 'focus on the name field');
   name.value = 'Release prep';
   form.querySelector('input[name="note"]').value = 'changed';
   b.fire('click', form.querySelector('[data-bl-cancel]'), {});
   assert.equal(form.hidden, true);
   assert.equal(name.value, 'Release');
   assert.equal(form.querySelector('input[name="note"]').value, 'Ship it.');
-  assert.equal(doc.activeElement, menu.querySelector('summary'));
+  same(doc.activeElement, menu.querySelector('summary'), 'focus back on the menu');
   assert.deepEqual(submitted, []);
 });
 
@@ -430,8 +437,44 @@ test('a committed post lands focus on the heading menu or the row it changed', (
   const mover = at('#blr-moe/r2');
   assert.ok(mover && 'data-bl-move' in mover.attrs);
   assert.equal(mover.parent.attrs['data-bl-ref'], 'moe/r2');
-  assert.equal(at('#backlog'), null);
-  assert.equal(at('#blh-gone'), null);
+  same(at('#backlog'), null, '#backlog focuses nothing');
+  same(at('#blh-gone'), null, 'an unknown heading focuses nothing');
+});
+
+// A tab's sessionStorage: the flag a drag's post leaves for the page it
+// returns to.
+function session() {
+  const m = new Map();
+  return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), size: () => m.size };
+}
+
+test('a committed drag lands without focus, so the Backlog keeps refreshing; a picker or menu post still takes focus', () => {
+  const store = session();
+  const win = hash => ({ sessionStorage: store, location: { pathname: '/', search: '', hash } });
+  const held = () => busy(doc.getElementById('backlog'), doc, null);
+  // Each drag action, then the page the server returns to (backlogLanding).
+  const drags = [
+    ['#blr-moe/u', b => { b.fire('dragstart', row(b, 'moe/u'), {}); b.fire('drop', row(b, 'moe/r1'), { clientY: 250 }); }],
+    ['#blr-moe/x', b => { const [x] = b.html.querySelectorAll('.docket-row'); b.fire('dragstart', x, {}); b.fire('drop', row(b, 'moe/r2'), { clientY: 265 }); }],
+    ['#blh-web', b => { b.fire('dragstart', b.q('.bl-sub > .bl-head > .bl-drag'), {}); b.fire('drop', b.q('.bl-group[data-bl-group="Later"] > .bl-head'), { clientY: 430 }); }],
+  ];
+  for (const [hash, gesture] of drags) {
+    gesture(board({ win: win('#backlog') }));
+    assert.equal(submitted.length, 1, hash);
+    assert.equal(store.size(), 1, 'the drag marked its post: ' + hash);
+    board({ win: win(hash) });
+    same(doc.activeElement, null, 'a drag landing on ' + hash + ' takes no focus');
+    assert.equal(held(), false, 'live.js swaps #backlog after the drag landed on ' + hash);
+    assert.equal(store.size(), 0, 'the landing spent the mark');
+  }
+  // The picker and the heading menus post their own forms, unmarked: the
+  // landing returns focus to the control, and the section is held while
+  // the operator is in it.
+  board({ win: win('#blr-moe/u') });
+  assert.ok(doc.activeElement && 'data-bl-move' in doc.activeElement.attrs);
+  assert.equal(held(), true);
+  board({ win: win('#blh-web') });
+  assert.equal(doc.activeElement.tag, 'summary');
 });
 
 test('a running row dragged over the Backlog is refused there and still lands on the Docket', () => {
@@ -440,7 +483,7 @@ test('a running row dragged over the Backlog is refused there and still lands on
   b.fire('dragstart', running, {});
   const over = b.fire('dragover', row(b, 'moe/r1'), { clientY: 250 });
   assert.ok(!over.prevented);
-  assert.deepEqual(marked(b), []);
+  none(marked(b));
   b.fire('drop', row(b, 'moe/r1'), { clientY: 250 });
   assert.deepEqual(submitted, []);
   b.fire('dragstart', running, {});
