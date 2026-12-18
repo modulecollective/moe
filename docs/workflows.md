@@ -1054,13 +1054,15 @@ A saved base comment adds its path to the list.
 
 Each row in **Files** ends in an eye, your own checklist for keeping your
 place: a slashed eye while the file is unread, an open eye once you mark it
-read. Only clicking the eye, or pressing Space on it, changes the mark:
-opening, commenting, sending and refreshing never do. The mark approves nothing
-and reaches no agent, gate or journal. It lives in this browser's site data for
-the server, so another browser starts empty and clearing site data loses it. A
-mark belongs to one version of its row: a changed file, or a new merge base for
-a file listed only by nomination or comment, starts unread, and returning to
-the same version restores it.
+read. The same eye sits at the right end of the file's header, on its patch or
+in the base reader, so you can mark a file where you read it. Either one
+changes both. Only clicking an eye, or pressing Space on it, changes the mark:
+opening, scrolling, commenting, sending and refreshing never do. The mark
+approves nothing and reaches no agent, gate or journal. It lives in this
+browser's site data for the server, so another browser starts empty and
+clearing site data loses it. A mark belongs to one version of its file: a
+changed file, or a new merge base for a file the diff leaves alone, starts
+unread, and returning to the same version restores it.
 
 Use this to review a package before making changes. In Design's first gate, add
 a `review_files` array of entries such as

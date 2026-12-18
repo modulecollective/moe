@@ -54,7 +54,7 @@ test('neutral reader rows address the original file', () => {
 
 // Drive the shipped script with independently controlled body, live status
 // and search responses. Fetch can complete even after cancellation.
-function diffPage({ storage = memoryStorage(), boxes = [] } = {}) {
+function diffPage({ storage = memoryStorage(), boxes = [], bodyBoxes = () => [] } = {}) {
   const vm = require('node:vm');
   const address = new URL('https://moe.test/run/p/r/canvas/build/diff?full=one&full=two&view=split');
   const pair = base => base + '..head';
@@ -97,7 +97,12 @@ function diffPage({ storage = memoryStorage(), boxes = [] } = {}) {
   const layout = element({ dataset: { comments: 'open' } });
   const views = element();
   const toggle = element(), scroll = element(), opener = element();
-  const index = element({ dataset: { readRun: 'p/r' } });
+  const mainStyle = new Map();
+  const main = { style: { setProperty(name, value) { mainStyle.set(name, value); } } };
+  const index = element({ dataset: { readRun: 'p/r' }, parentElement: main });
+  const addButton = { getBoundingClientRect: () => ({ width: 30 }) };
+  const observers = [];
+  let railPage, placed = 0;
   const note = element({ hidden: true });
   const win = listeners();
   form.querySelector = () => field;
@@ -110,17 +115,23 @@ function diffPage({ storage = memoryStorage(), boxes = [] } = {}) {
     '.diff-find': form, '.diff-find-results': results, '.diff-find-message': message,
     '.diff-files-toggle': toggle, '.diff-index-scroll': scroll,
   })[selector];
-  const makeBody = identity => element({ dataset: { identity, view: 'split' }, parentElement: layout });
+  const makeBody = identity => {
+    const cards = bodyBoxes(identity);
+    const made = element({ dataset: { identity, view: 'split' }, parentElement: layout, cards, files: [] });
+    made.querySelectorAll = selector => selector === 'input[data-read]' ? cards : selector === '.diff-file' ? made.files : [];
+    made.getBoundingClientRect = () => ({ right: 800 });
+    return made;
+  };
   body = makeBody(pair('A'));
   status = element({ dataset: { identity: pair('A') } });
   const doc = {
     ...listeners(),
     getElementById: id => ({
       'diff-layout': layout, 'diff-body': body, 'diff-status': status, 'diff-moved': moved, 'diff-views': views,
-      'diff-read-note': note,
+      'diff-read-note': note, 'diff-index-scroll': scroll, 'comment-add': addButton,
     })[id],
     querySelector: () => index,
-    querySelectorAll: selector => selector === 'input[data-read]' ? boxes : [],
+    querySelectorAll: selector => selector === 'input[data-read]' ? boxes.concat(body.cards) : [],
     createElement: () => element(),
     importNode: node => node,
   };
@@ -129,12 +140,16 @@ function diffPage({ storage = memoryStorage(), boxes = [] } = {}) {
     addEventListener: win.addEventListener,
     get localStorage() { if (storage instanceof Error) throw storage; return storage; },
     DOMParser: class { parseFromString(identity) { return { getElementById: () => makeBody(identity) }; } },
-    ResizeObserver: class { observe() {} },
+    ResizeObserver: class {
+      constructor(fn) { this.fn = fn; }
+      observe(el) { observers.push([el, this.fn]); }
+    },
     matchMedia: () => ({ matches: true, addEventListener() {} }),
     getSelection: () => null,
-    moeRail: { createRail: () => ({
-      isOpen: () => held, start() {}, swapBody: (_, next) => { body = next; }, refresh() {},
-    }) },
+    moeRail: { createRail: made => {
+      railPage = made;
+      return { isOpen: () => held, start() {}, place() { placed++; }, swapBody: (_, next) => { body = next; }, refresh() {} };
+    } },
     setTimeout(fn) { timers.set(++timerID, fn); return timerID; },
     clearTimeout(id) { timers.delete(id); },
     fetch(url, { signal } = {}) {
@@ -151,7 +166,12 @@ function diffPage({ storage = memoryStorage(), boxes = [] } = {}) {
     preventDefault() {},
   });
   return {
-    field, form, results, message, moved, requests, note, doc, win,
+    field, form, results, message, moved, requests, note, doc, win, scroll, mainStyle,
+    get rail() { return railPage; },
+    get placed() { return placed; },
+    get body() { return body; },
+    get cards() { return body.cards; },
+    resize: el => { for (const [seen, fn] of observers) if (seen === el) fn(); },
     get focus() { return active; },
     opener,
     open: () => click('[data-find-file]', opener),
@@ -305,7 +325,7 @@ function memoryStorage({ refuse = false } = {}) {
   };
 }
 
-// readBox is a Files row's Read box inside its hidden label, as the
+// readBox is a row's or card's Read box inside its hidden label, as the
 // server renders it.
 function readBox(id) {
   const label = { hidden: true };
@@ -371,3 +391,121 @@ for (const [name, storage] of [['denied', new Error('SecurityError')], ['refusin
     assert.equal(page.searches().length, 1, 'the finder still works');
   });
 }
+
+// states is what a box shows: [checked, defaultChecked, hidden].
+const states = box => [box.checked, box.defaultChecked, box.parentElement.hidden];
+const READ = [true, true, false], UNREAD = [false, false, false], HIDDEN = [false, false, true];
+
+test('A row and its card share one mark, in both directions, at one write each', async () => {
+  const storage = memoryStorage();
+  const row = readBox('one'), other = readBox('two');
+  const page = diffPage({ storage, boxes: [row, other], bodyBoxes: () => [readBox('one'), readBox('two')] });
+  const [card, otherCard] = page.cards;
+  assert.deepEqual([row, card].map(states), [UNREAD, UNREAD]);
+  const fetches = page.requests.length;
+
+  card.checked = true;
+  await page.doc.emit('change', { target: card });
+  assert.deepEqual([row, card].map(states), [READ, READ], 'the card marks the row');
+  assert.deepEqual([other, otherCard].map(states), [UNREAD, UNREAD], 'and no other file');
+  row.checked = false;
+  await page.doc.emit('change', { target: row });
+  assert.deepEqual([row, card].map(states), [UNREAD, UNREAD], 'the row clears the card');
+  assert.deepEqual(storage.writes, [['set', 'moe-read:1:p/r:one'], ['remove', 'moe-read:1:p/r:one']]);
+  assert.equal(page.requests.length, fetches, 'no toggle reaches the server');
+});
+
+test('A replaced body repaints from storage with no live event, and a held card keeps its own revision', async () => {
+  const storage = memoryStorage();
+  storage.items.set('moe-read:1:p/r:A-file', '1');
+  const boxes = [readBox('A-file')];
+  const page = diffPage({ storage, boxes, bodyBoxes: identity => [readBox(identity[0] + '-file')] });
+  assert.deepEqual([boxes[0], page.cards[0]].map(states), [READ, READ], 'both restore on load');
+
+  const same = page.cards[0];
+  const again = page.refreshBody();
+  page.requests.at(-1).body('A');
+  await again;
+  assert.notEqual(page.cards[0], same);
+  assert.deepEqual(states(page.cards[0]), READ, 'the new card restores by itself');
+
+  // An open draft holds the old card while Files moves to a new revision.
+  page.draft(true);
+  boxes[0] = readBox('B-file');
+  await page.status('B');
+  const row = boxes[0], held = page.cards[0];
+  assert.deepEqual([row, held].map(states), [UNREAD, READ]);
+  row.checked = true;
+  await page.doc.emit('change', { target: row });
+  held.checked = false;
+  await page.doc.emit('change', { target: held });
+  assert.deepEqual([row, held].map(states), [READ, UNREAD], 'each revision keeps its own mark');
+
+  const refresh = page.refreshBody();
+  page.requests.at(-1).body('B');
+  await refresh;
+  assert.deepEqual([row, page.cards[0]].map(states), [READ, READ]);
+  assert.deepEqual(storage.writes, [['set', 'moe-read:1:p/r:B-file'], ['remove', 'moe-read:1:p/r:A-file']]);
+
+  // The back-forward cache can restore boxes another page has changed.
+  storage.items.delete('moe-read:1:p/r:B-file');
+  await page.win.emit('pageshow', { persisted: true });
+  assert.deepEqual([row, page.cards[0]].map(states), [UNREAD, UNREAD]);
+});
+
+test('Storage failing on load, on a toggle or under a new body hides every eye', async () => {
+  const boxes = () => [readBox('one'), readBox('two')];
+  const denied = diffPage({ storage: new Error('SecurityError'), boxes: boxes(), bodyBoxes: boxes });
+  assert.deepEqual(denied.cards.map(states), [HIDDEN, HIDDEN]);
+  assert.equal(denied.note.hidden, false);
+
+  const rows = boxes();
+  const refusing = diffPage({ storage: memoryStorage({ refuse: true }), boxes: rows, bodyBoxes: boxes });
+  const [card] = refusing.cards;
+  assert.deepEqual(states(card), UNREAD);
+  card.checked = true;
+  await refusing.doc.emit('change', { target: card });
+  assert.deepEqual(rows.concat(refusing.cards).map(states), [HIDDEN, HIDDEN, HIDDEN, HIDDEN]);
+  assert.equal(refusing.note.hidden, false);
+
+  // Reads that stop working partway through a replacement's boxes.
+  const storage = memoryStorage();
+  const shown = boxes();
+  const page = diffPage({ storage, boxes: shown, bodyBoxes: boxes });
+  const read = storage.getItem;
+  let left = 1;
+  storage.getItem = key => { if (left-- > 0) return read(key); throw new Error('SecurityError'); };
+  const refresh = page.refreshBody();
+  page.requests.at(-1).body('A');
+  await refresh;
+  assert.deepEqual(shown.concat(page.cards).map(states), [HIDDEN, HIDDEN, HIDDEN, HIDDEN]);
+  assert.equal(page.note.hidden, false);
+});
+
+test('The Files scrollbar insets the cards, and folding Files keeps the last width', () => {
+  const page = diffPage();
+  const size = (offsetWidth, clientWidth, hidden = false) => {
+    Object.assign(page.scroll, { offsetWidth, clientWidth, hidden });
+    page.resize(page.scroll);
+    return page.mainStyle.get('--files-scrollbar');
+  };
+  assert.equal(size(700, 700), undefined, 'the stylesheet starts at none');
+  const before = page.placed;
+  assert.equal(size(700, 690), '10px');
+  assert.equal(page.placed, before + 1, 'comments follow a header that rewraps');
+  assert.equal(size(0, 0, true), '10px');
+  assert.equal(size(700, 700), '0px');
+});
+
+test('The whole-file button sits left of a visible eye, and every other address keeps its place', () => {
+  const page = diffPage();
+  let eye = { getBoundingClientRect: () => ({ left: 700 }) };
+  const head = { querySelector: selector => (selector === '.diff-read:not([hidden])' ? eye : null) };
+  page.body.files.push({ dataset: { f: '0', path: 'a.go' }, querySelector: () => head });
+  const outer = { left: 100 };
+  const whole = { row: '0:file', path: 'a.go', side: '', start: 0, end: 0 };
+  assert.equal(page.rail.addLeft(outer, whole), 700 - 100 - 30 - 4);
+  assert.equal(page.rail.addLeft(outer, Object.assign({}, whole, { row: '0:n:3', start: 3, end: 3 })), 800 - 100 - 38);
+  eye = null;
+  assert.equal(page.rail.addLeft(outer, whole), 800 - 100 - 38, 'a header with no eye');
+});

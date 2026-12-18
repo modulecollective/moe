@@ -82,6 +82,9 @@ type diffFileVM struct {
 	Hunks              []diffHunkVM
 	Split              bool
 	FullHref, LessHref string
+	// Read is the Files row's eye, repeated on the card; its ID is empty
+	// where there is no Files index.
+	Read readMarkVM
 }
 
 // diffImageVM is a picture file's sides, each the URL of its blob; empty
@@ -807,6 +810,9 @@ func (s *server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	vm.Tabs.withStageCount(vm.Comments)
 	if review {
 		vm.Index = diffFilesIndex(r, vm, d, s.diffNominations(md))
+		if vm.Reader != nil && vm.Reader.Blob != "" {
+			vm.Reader.Read = vm.Index.readMarkAtBase(vm.Reader.Path, d.Base)
+		}
 	}
 	if vm.Reader != nil || r.URL.Query().Get("live") == "1" {
 		s.renderPage(w, r, "diff.html", diffMeta(vm), vm)
@@ -820,6 +826,9 @@ func (s *server) handleDiff(w http.ResponseWriter, r *http.Request) {
 			N: i, Status: string(f.Status), Word: statusWord(f), Path: f.Path(),
 			Added: f.Added, Removed: f.Removed, Binary: f.Binary,
 			Lang: diffLang(f.Path()), Comments: counts[f], Split: split, Lines: f.Lines(),
+		}
+		if vm.Index != nil {
+			fv.Read = vm.Index.Rows[i].Read // rows start with d.Files, in order
 		}
 		if f.Status == 'R' || f.Status == 'C' {
 			fv.OldPath = f.OldPath

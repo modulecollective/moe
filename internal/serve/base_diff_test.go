@@ -20,6 +20,7 @@ import (
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/input"
 	"github.com/modulecollective/moe/internal/rundiff"
+	"github.com/modulecollective/moe/internal/rundiff/rundifftest"
 )
 
 const literalBasePath = "one/:(glob) [unit] & ü.go"
@@ -613,6 +614,10 @@ func TestBaseReviewIndexGroupsCommentsByOldThenNewPath(t *testing.T) {
 	}
 }
 
+// readMarkRE is one eye as every row and card renders it: its revision id
+// and its box's label, the path.
+var readMarkRE = regexp.MustCompile(`<label class="diff-read" hidden><input class="sr-only" type="checkbox" autocomplete="off" data-read="([0-9a-f]{32})" aria-label="Read ([^"]*)"><span class="eye eye-unread" title="Mark as read" aria-hidden="true"><svg [^>]*>.*?</svg></span><span class="eye eye-read" title="Mark as unread" aria-hidden="true"><svg [^>]*>.*?</svg></span></label>`)
+
 // readMarks maps each Files row's read mark (its box's label, the path)
 // to its revision id, from a page or live response: the visually hidden
 // box, then the slashed eye titled Mark as read and the open eye titled
@@ -626,7 +631,7 @@ func readMarks(t *testing.T, page string) map[string]string {
 	index, _, _ = strings.Cut(index, "</ol>")
 	out := map[string]string{}
 	rows := strings.Count(index, "<li")
-	for _, m := range regexp.MustCompile(`<label class="diff-read" hidden><input class="sr-only" type="checkbox" autocomplete="off" data-read="([0-9a-f]{32})" aria-label="Read ([^"]*)"><span class="eye eye-unread" title="Mark as read" aria-hidden="true"><svg [^>]*>.*?</svg></span><span class="eye eye-read" title="Mark as unread" aria-hidden="true"><svg [^>]*>.*?</svg></span></label>`).FindAllStringSubmatch(index, -1) {
+	for _, m := range readMarkRE.FindAllStringSubmatch(index, -1) {
 		out[html.UnescapeString(m[2])] = m[1]
 	}
 	if len(out) != rows || strings.Contains(index, "checked") {
@@ -694,6 +699,132 @@ func TestDiffFilesReadMarkIdentity(t *testing.T) {
 	}
 }
 
+// cardMark is the one eye in the header of the card whose section is
+// given, "" for a header without one.
+func cardMark(t *testing.T, section string) (label, id string) {
+	t.Helper()
+	head, _, ok := strings.Cut(section, "</summary>")
+	if !ok || strings.Count(section, "data-read=") != strings.Count(head, "data-read=") {
+		t.Fatalf("no header, or an eye outside it\n%s", section)
+	}
+	marks := readMarkRE.FindAllStringSubmatch(head, -1)
+	if len(marks) != strings.Count(head, "data-read=") || len(marks) > 1 {
+		t.Fatalf("%d eyes in a header\n%s", len(marks), head)
+	}
+	if len(marks) == 0 {
+		return "", ""
+	}
+	return html.UnescapeString(marks[0][2]), marks[0][1]
+}
+
+// wantPatchMarks checks every patch card on the page against its row: the
+// same label and revision, patch cards with no lines included.
+func wantPatchMarks(t *testing.T, page string) {
+	t.Helper()
+	rows := readMarks(t, page)
+	sections := strings.Split(page, `<details class="diff-file"`)[1:]
+	if len(sections) == 0 {
+		t.Fatal("no cards")
+	}
+	for _, sec := range sections {
+		if label, id := cardMark(t, sec); id == "" || rows[label] != id {
+			t.Errorf("card %q has mark %q, its row %q", label, id, rows[label])
+		}
+	}
+}
+
+// TestDiffCardsCarryTheirRowsReadMark: each Build patch card has the eye
+// of its Files row, whatever the file's kind, the view or the comparison;
+// a live response carries the rows alone; and Push has no eyes.
+func TestDiffCardsCarryTheirRowsReadMark(t *testing.T) {
+	s, src := diffServer(t)
+	d, err := rundiff.Read(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := getOK(t, s, diffPage)
+	rows := readMarks(t, page)
+	if n := strings.Count(page, "data-read="); len(rows) != len(d.Files) || n != 2*len(d.Files) {
+		t.Fatalf("%d rows and %d eyes for %d files", len(rows), n, len(d.Files))
+	}
+	for _, u := range []string{diffPage, diffPage + "?view=split", diffPage + "?full=" + rundifftest.Modified} {
+		wantPatchMarks(t, getOK(t, s, u))
+	}
+	for _, p := range []string{rundifftest.Binary, rundifftest.Image, rundifftest.Submodule, rundifftest.MovedTo, rundifftest.ModeOnly, rundifftest.Turned, rundifftest.Deleted} {
+		if _, id := cardMark(t, fileSection(t, page, p)); id == "" {
+			t.Errorf("%s: no eye on its card", p)
+		}
+	}
+	live := getOK(t, s, diffPage+"?live=1")
+	if got := readMarks(t, live); !maps.Equal(got, rows) || strings.Count(live, "data-read=") != len(rows) {
+		t.Errorf("live rows %v, page rows %v", got, rows)
+	}
+
+	// The kept and as-reviewed comparisons take no comments, but still
+	// take marks. What shipped is a plain diff.
+	f := newReviewFixture(t)
+	for _, u := range []string{diffPage, diffPage + "?at=" + f.reviewed} {
+		kept := getOK(t, f.s, u)
+		requireBaseText(t, kept, `data-comments="closed"`)
+		wantPatchMarks(t, kept)
+	}
+	f.merge(t, f.squash(t))
+	if push := getOK(t, f.s, pushDiffPage); !strings.Contains(push, `class="diff-file-head"`) || strings.Contains(push, "data-read") || strings.Contains(push, "diff-read") {
+		t.Error("the shipped diff has read marks, or no cards")
+	}
+}
+
+// TestBaseCardReadMark: a base file card carries the mark of the change
+// to that original path, a rename or deletion included, else the base
+// file's own, which is the one its row has if it is later listed. A file
+// that does not open has none.
+func TestBaseCardReadMark(t *testing.T) {
+	open := func(s *server, p string) (page, label, id string) {
+		t.Helper()
+		page = getOK(t, s, diffPage+"?file="+url.QueryEscape(p))
+		_, sec, _ := strings.Cut(page, `id="file-base"`)
+		label, id = cardMark(t, sec)
+		return page, label, id
+	}
+	s, _ := diffServer(t)
+	rows := readMarks(t, getOK(t, s, diffPage))
+	for p, want := range map[string]string{
+		rundifftest.RenamedFrom: rundifftest.RenamedFrom + " → " + rundifftest.RenamedTo,
+		rundifftest.MovedFrom:   rundifftest.MovedFrom + " → " + rundifftest.MovedTo,
+		rundifftest.Deleted:     rundifftest.Deleted,
+		rundifftest.Modified:    rundifftest.Modified,
+		rundifftest.Binary:      rundifftest.Binary,
+	} {
+		if _, label, id := open(s, p); label != want || id == "" || id != rows[want] {
+			t.Errorf("%s at the base: mark %q %q, its row %q", p, label, id, rows[want])
+		}
+	}
+	for _, p := range []string{rundifftest.Added, rundifftest.RenamedTo, "no/such/file"} {
+		if page, _, id := open(s, p); id != "" || !strings.Contains(page, "Cannot open this file at the base.") {
+			t.Errorf("%s did not open but has mark %q", p, id)
+		}
+	}
+
+	// On an empty branch: a search result is not listed, and its mark is
+	// the row's once a gate nominates it.
+	s, root := diffServerFor(t, baseReviewSource(t))
+	page, label, searched := open(s, "wide.txt")
+	if label != "wide.txt" || searched == "" || strings.Count(page, "data-read=") != 1 {
+		t.Fatalf("unlisted file: mark %q %q on\n%s", label, searched, page)
+	}
+	writeCanvas(t, root, "alpha", "fix-it", "design", "# Review")
+	s.opts.CanvasGate = func(stage, file, body string) CanvasGate {
+		return CanvasGate{ReviewFiles: []rundiff.ReviewFile{{Path: "wide.txt", Reason: "Inspect the base."}}}
+	}
+	page, _, id := open(s, "wide.txt")
+	if row := readMarks(t, page)["wide.txt"]; id != searched || row != searched {
+		t.Errorf("nominated file: card %q, row %q, as a search result %q", id, row, searched)
+	}
+	if _, _, id := open(s, "missing.txt"); id != "" {
+		t.Errorf("a failed lookup has mark %q", id)
+	}
+}
+
 // The read mark's state is the hidden box's: diff.css shows the slashed
 // eye until it is checked and the open eye after, and rings the whole
 // eye when the box has keyboard focus.
@@ -704,7 +835,8 @@ func TestDiffReadEyeFollowsTheBox(t *testing.T) {
 		".diff-read input:checked ~ .eye-unread": "display: none",
 		".diff-read .eye-read":                   "display: none",
 		".diff-read:has(input:focus-visible)":    "outline: 2px solid",
-		".diff-read":                             "width: 2.25rem",
+		".diff-read":                             "width: var(--read-size)",
+		".diff-main":                             "--read-size: 2.25rem",
 	} {
 		if r, ok := hasSelector(rules, sel); !ok || !strings.Contains(r.Body, want) {
 			t.Errorf("diff.css %s lacks %q: %+v", sel, want, r)

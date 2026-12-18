@@ -45,7 +45,7 @@
   //   label(address)             the box's quote line for an address
   //   show(li, cause)            bring a passage into view on 'fragment' or 'activate'
   //   wide()                     align beside (true) or under (false)
-  //   addLeft(outer)             the affordance's left offset
+  //   addLeft(outer, address)    the affordance's left offset
   //   spanOf(address)            [first, last] elements a comment covers
   //   afterPlace()               redraw page furniture after placement
   function createRail(page) {
@@ -84,7 +84,7 @@
       const outer = layout.getBoundingClientRect();
       add.hidden = false;
       add.style.top = (rect.top - outer.top) + 'px';
-      add.style.left = page.addLeft(outer) + 'px';
+      add.style.left = page.addLeft(outer, address) + 'px';
     }
     function hideAdd() { add.hidden = true; }
     function onSelection() {

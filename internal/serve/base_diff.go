@@ -98,6 +98,8 @@ type diffIndexVM struct {
 	Fields                        []diffQueryField
 	// Run is "<project>/<slug>", the scope of the rows' Read marks.
 	Run string
+	// old finds a changed file's row by its path at the base.
+	old map[string]*diffIndexRow
 }
 
 type diffIndexRow struct {
@@ -105,17 +107,20 @@ type diffIndexRow struct {
 	Added, Removed, Comments                   int
 	Binary, Selected, Omitted                  bool
 	Reasons                                    []diffNomination
-	// ReadID names the row's revision for its Read mark (readID).
-	ReadID string
+	Read                                       readMarkVM
 }
 
-// readID names one Files row's revision for the browser's Read mark, a
-// hash of a tagged, NUL-separated tuple. A change is its two sides from
-// the raw diff — path, mode and object — each marked present or absent;
-// a base file listed only for a nomination or a comment is its path at
-// the full merge base. Position, text, reasons and counts stay out, so a
-// reorder or an unrelated head keeps a mark and a changed comparison for
-// the file, or a new base, starts unchecked.
+// readMarkVM is one eye: the file revision it marks (readID) and the
+// path it is labelled with. A Files row and the card showing the same
+// revision carry the same one, so diff.js keeps them in step.
+type readMarkVM struct{ ID, Label string }
+
+// readID names one file revision for the browser's Read mark, a hash of a
+// tagged, NUL-separated tuple. A change is its two sides from the raw diff
+// — path, mode and object — each marked present or absent; a file the diff
+// leaves alone is its path at the full merge base. Position, text, reasons
+// and counts stay out, so a reorder or an unrelated head keeps a mark and
+// a changed comparison for the file, or a new base, starts unchecked.
 func readID(fields ...string) string {
 	h := sha256.New()
 	for _, f := range fields {
@@ -138,6 +143,21 @@ func changeReadID(f *rundiff.File) string {
 	return readID(append(fields, side(f.NewPath, f.NewMode, f.NewBlob)...)...)
 }
 
+// baseReadMark marks a file shown as it is at the merge base alone.
+func baseReadMark(path, base string) readMarkVM {
+	return readMarkVM{ID: readID("base", path, base), Label: path}
+}
+
+// readMarkAtBase is the mark for the file at path on the base side: the
+// changed file's own when the diff changes it, renames and deletions
+// included, else the base file's, listed or not.
+func (idx *diffIndexVM) readMarkAtBase(path, base string) readMarkVM {
+	if row := idx.old[path]; row != nil {
+		return row.Read
+	}
+	return baseReadMark(path, base)
+}
+
 type diffQueryField struct{ Name, Value string }
 
 type baseReaderVM struct {
@@ -145,6 +165,8 @@ type baseReaderVM struct {
 	Writable                                            bool
 	Back, BackLabel, Next                               string
 	Rows                                                []rundiff.BaseLine
+	// Read is the eye on an opened file; its ID is empty otherwise.
+	Read readMarkVM
 }
 
 func diffPageQuery(r *http.Request) url.Values {
@@ -211,7 +233,7 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 	}
 	for i, f := range d.Files {
 		row := &diffIndexRow{Path: f.Path(), Status: string(f.Status), Word: statusWord(f), Binary: f.Binary,
-			Added: f.Added, Removed: f.Removed, Omitted: i >= rundiff.MaxFiles, ReadID: changeReadID(f)}
+			Added: f.Added, Removed: f.Removed, Omitted: i >= rundiff.MaxFiles}
 		if f.OldPath != "" {
 			if f.OldPath != row.Path {
 				row.OldPath = f.OldPath
@@ -221,6 +243,10 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 			}
 			row.BaseURL = baseFileHref(r.URL.Path, q, f.OldPath)
 			row.Selected = idx.Selected == f.OldPath
+		}
+		row.Read = readMarkVM{ID: changeReadID(f), Label: row.Path}
+		if row.OldPath != "" {
+			row.Read.Label = row.OldPath + " → " + row.Path
 		}
 		if f.NewPath != "" {
 			next[f.NewPath] = row
@@ -246,7 +272,7 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 			return row
 		}
 		row := &diffIndexRow{Path: p, Href: baseFileHref(r.URL.Path, q, p), Selected: idx.Selected == p,
-			ReadID: readID("base", p, d.Base)}
+			Read: baseReadMark(p, d.Base)}
 		extra[p] = row
 		idx.Rows = append(idx.Rows, row)
 		return row
@@ -274,6 +300,7 @@ func diffFilesIndex(r *http.Request, vm diffVM, d *rundiff.Diff, nominations []d
 		}
 	}
 	idx.Commented = len(commented)
+	idx.old = old
 	return idx
 }
 

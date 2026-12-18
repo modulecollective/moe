@@ -44,8 +44,8 @@
 
 {{define "diff_empty"}}<p class="empty">{{if .Merged}}<code>{{.Branch}}</code> has merged into <code>{{.Default}}</code>, so nothing is left past its base.{{with .PRURL}} The PR is the record: <a href="{{.}}"{{linkattrs .}}>{{.}}</a>.{{end}}{{else}}No changes yet on <code>{{.Branch}}</code>.{{end}}{{if and .Index (not .Index.Rows)}} <a href="#find-file" data-find-file>Find file</a>{{end}}</p>{{end}}
 
-{{/* Each row's Read box is the operator's own checklist, kept by diff.js
-     in this browser: hidden until the script can keep it. */}}
+{{/* Each row's eye is the operator's own checklist (diff_read), repeated
+     on the file's card. */}}
 {{define "diff_files"}}<nav class="diff-index" aria-label="Files" data-diff-index data-read-run="{{.Run}}">
   <div class="diff-index-controls">
     <button class="btn small diff-files-toggle" type="button" id="diff-files-toggle" aria-controls="diff-index-scroll" aria-expanded="true">Files</button>
@@ -69,18 +69,20 @@
 
 {{define "diff_index_rows"}}<div id="diff-index-rows" data-live>{{if .Rows}}<ol>{{range .Rows}}<li{{if .Selected}} class="is-selected"{{end}}>
   <div class="diff-index-row">{{if .Href}}<a href="{{.Href}}"{{if and .Selected (not .Status)}} aria-current="page"{{end}}>{{else}}<span class="diff-index-label">{{end}}{{if .Status}}<span class="diff-st st-{{.Status}}" title="{{.Word}}">{{.Status}}</span>{{end}}<span class="diff-index-path mono">{{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}</span>{{if .Status}}<span class="diff-index-stat">{{if .Binary}}binary{{else}}<span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span>{{end}}</span>{{end}}{{if .Comments}}<span class="n" title="{{.Comments}} comment{{if ne .Comments 1}}s{{end}}">{{.Comments}}</span>{{end}}{{if .Href}}</a>{{else}}</span>{{end}}
-  {{if .Omitted}}<span class="meta">Patch omitted</span>{{end}}{{with .BaseURL}}<a class="diff-index-base" href="{{.}}">Base</a>{{end}}<label class="diff-read" hidden><input class="sr-only" type="checkbox" autocomplete="off" data-read="{{.ReadID}}" aria-label="Read {{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}">{{template "diff_eyes"}}</label></div>
+  {{if .Omitted}}<span class="meta">Patch omitted</span>{{end}}{{with .BaseURL}}<a class="diff-index-base" href="{{.}}">Base</a>{{end}}{{template "diff_read" .Read}}</div>
   {{range .Reasons}}<p class="meta diff-index-reason"><strong>{{sentence .Stage}}</strong> · {{.Reason}}</p>{{end}}
 </li>{{end}}</ol>{{end}}</div>{{end}}
 
-{{/* A Files row's read mark: the checkbox stays the control, visually
-     hidden; diff.css shows the slashed eye while unread and the open eye
-     once checked, each titled with what a click does next. */}}
-{{define "diff_eyes"}}<span class="eye eye-unread" title="Mark as read" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><path d="M4 4l16 16"/></svg></span><span class="eye eye-read" title="Mark as unread" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg></span>{{end}}
+{{/* A file's read mark, on its Files row and at the right end of its
+     card's header. diff.js keeps it in this browser and it stays hidden
+     until the script can. The checkbox is the control, visually hidden;
+     diff.css shows the slashed eye while unread and the open eye once
+     checked, each titled with what a click does next. */}}
+{{define "diff_read"}}{{if .ID}}<label class="diff-read" hidden><input class="sr-only" type="checkbox" autocomplete="off" data-read="{{.ID}}" aria-label="Read {{.Label}}"><span class="eye eye-unread" title="Mark as read" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><path d="M4 4l16 16"/></svg></span><span class="eye eye-read" title="Mark as unread" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg></span></label>{{end}}{{end}}
 {{define "diff_reader"}}<section class="diff-reader" aria-label="Base file">
   <div class="diff-reader-actions"><a href="{{.Back}}" data-diff-navigation>{{.BackLabel}}</a>{{if .Writable}}<button class="btn small" type="button" data-base-comment>Comment on file</button>{{end}}</div>
   <details class="diff-file" id="file-base" open data-f="base" data-base-file data-base="{{.Commit}}" data-blob="{{.Blob}}" data-old-path="{{.Path}}" data-path="{{.Path}}"{{with .Lang}} data-lang="{{.}}"{{end}}>
-    <summary class="diff-file-head" id="base-file-title"><span class="badge">Base</span><span class="diff-path mono">{{.Path}}</span><span class="meta mono" title="{{.Commit}}">{{.Short}}</span></summary>
+    <summary class="diff-file-head" id="base-file-title"><span class="badge">Base</span><span class="diff-path mono">{{.Path}}</span><span class="meta mono" title="{{.Commit}}">{{.Short}}</span>{{template "diff_read" .Read}}</summary>
     {{with .LocationNote}}<p class="diff-note">{{.}}</p>{{end}}
     {{with .Note}}<p class="diff-note">{{.}}</p>{{end}}
     {{if .Rows}}<div class="diff-rows" tabindex="0" aria-label="Lines of {{.Path}}. Arrow keys move, Shift extends, Enter comments."><div class="diff-hunk">
@@ -91,7 +93,7 @@
 </section>{{end}}
 
 {{define "diff_file"}}<details class="diff-file" id="file-{{.N}}" open data-f="{{.N}}" data-status="{{.Status}}" data-path="{{.Path}}"{{if ne .Status "A"}} data-old-path="{{or .OldPath .Path}}"{{end}}{{with .Lang}} data-lang="{{.}}"{{end}}>
-<summary class="diff-file-head"><span class="diff-st st-{{.Status}}" title="{{.Word}}">{{.Status}}</span><span class="diff-path mono">{{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}</span>{{if not .Binary}}<span class="diff-file-stat"><span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span></span>{{end}}{{with .Mode}}<span class="meta mono">{{.}}</span>{{end}}{{if .Lines}}<a class="diff-whole" href="{{if .Whole}}{{.LessHref}}{{else}}{{.FullHref}}{{end}}" data-diff-whole>{{if .Whole}}Show changes only{{else}}Show whole file{{end}}</a>{{end}}</summary>
+<summary class="diff-file-head"><span class="diff-st st-{{.Status}}" title="{{.Word}}">{{.Status}}</span><span class="diff-path mono">{{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}</span>{{if not .Binary}}<span class="diff-file-stat"><span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span></span>{{end}}{{with .Mode}}<span class="meta mono">{{.}}</span>{{end}}{{if .Lines}}<a class="diff-whole" href="{{if .Whole}}{{.LessHref}}{{else}}{{.FullHref}}{{end}}" data-diff-whole>{{if .Whole}}Show changes only{{else}}Show whole file{{end}}</a>{{end}}{{template "diff_read" .Read}}</summary>
 {{with .Note}}<p class="diff-note">{{.}}</p>{{end}}{{with .Image}}<div class="diff-image">{{with .Old}}<figure class="diff-image-side del"><figcaption>{{if $.Image.New}}Before{{else}}Deleted{{end}}</figcaption><a href="{{.}}"><img src="{{.}}" alt="{{$.Path}} before" loading="lazy"></a></figure>{{end}}{{with .New}}<figure class="diff-image-side add"><figcaption>{{if $.Image.Old}}After{{else}}Added{{end}}</figcaption><a href="{{.}}"><img src="{{.}}" alt="{{$.Path}}" loading="lazy"></a></figure>{{end}}</div>{{end}}{{if .Hunks}}<div class="diff-rows" tabindex="0" aria-label="Lines of {{.Path}}: arrow keys move, Shift extends, Enter or c comments">{{$split := .Split}}{{range .Hunks}}<div class="diff-hunk"><div class="diff-hunk-head mono">{{.Header}}</div>{{if $split}}{{range .Pairs}}<div class="dpair">{{with .Left}}<div class="dcell {{.Kind}}"{{if .Old}} data-o="{{.Old}}"{{end}}{{if .New}} data-n="{{.New}}"{{end}}><span class="ln" data-ln="{{.Old}}"></span><span class="mk"></span><span class="tx"{{with .Mark}} data-mark="{{.}}"{{end}}>{{.Text}}</span></div>{{else}}<div class="dcell empty"></div>{{end}}{{with .Right}}<div class="dcell {{.Kind}}"{{if .Old}} data-o="{{.Old}}"{{end}}{{if .New}} data-n="{{.New}}"{{end}}><span class="ln" data-ln="{{.New}}"></span><span class="mk"></span><span class="tx"{{with .Mark}} data-mark="{{.}}"{{end}}>{{.Text}}</span></div>{{else}}<div class="dcell empty"></div>{{end}}</div>{{end}}{{else}}{{range .Rows}}<div class="drow {{.Kind}}"{{if .Old}} data-o="{{.Old}}"{{end}}{{if .New}} data-n="{{.New}}"{{end}}><span class="ln" data-ln="{{if .Old}}{{.Old}}{{end}}"></span><span class="ln" data-ln="{{if .New}}{{.New}}{{end}}"></span><span class="mk"></span><span class="tx"{{with .Mark}} data-mark="{{.}}"{{end}}>{{.Text}}</span></div>{{end}}{{end}}</div>{{end}}</div>{{end}}
 </details>
 {{end}}

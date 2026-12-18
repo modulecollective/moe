@@ -316,7 +316,7 @@ func TestDiffPageBounds(t *testing.T) {
 	gittest.Run(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 	gittest.Run(t, dir, "checkout", "-q", "-b", rundifftest.Branch)
 	gittest.WriteFile(t, filepath.Join(dir, "big.txt"), strings.Repeat("row\n", rundiff.MaxRows+1))
-	for i := range rundiff.MaxFiles {
+	for i := range rundiff.MaxFiles + 1 {
 		gittest.WriteFile(t, filepath.Join(dir, fmt.Sprintf("many/f%03d.txt", i)), "x\n")
 	}
 	gittest.Commit(t, dir, "run")
@@ -332,7 +332,19 @@ func TestDiffPageBounds(t *testing.T) {
 		!strings.Contains(page, "file=many%2Ff399.txt") {
 		t.Error("the file past the bound is not listed")
 	}
-	requireBaseText(t, getOK(t, s, diffPage+"?file=many%2Ff399.txt"), "original omitted file")
+	// A row keeps its eye without a patch: the changed file's is on its
+	// base card too, and the added one has no card at all.
+	wantPatchMarks(t, page)
+	rows := readMarks(t, page)
+	if len(rows) != rundiff.MaxFiles+2 || rows["many/f399.txt"] == "" || rows["many/f400.txt"] == "" || strings.Contains(page, "file=many%2Ff400.txt") {
+		t.Errorf("%d rows, omitted marks %q %q", len(rows), rows["many/f399.txt"], rows["many/f400.txt"])
+	}
+	opened := getOK(t, s, diffPage+"?file=many%2Ff399.txt")
+	requireBaseText(t, opened, "original omitted file")
+	_, card, _ := strings.Cut(opened, `id="file-base"`)
+	if _, id := cardMark(t, card); id != rows["many/f399.txt"] {
+		t.Errorf("omitted file's base card has mark %q, its row %q", id, rows["many/f399.txt"])
+	}
 }
 
 // TestDiffPageStates: no commits past the base, no source tree, a run

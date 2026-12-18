@@ -43,6 +43,15 @@
 /* The header bar takes comments on the whole file: the add button sits
    at its right end, so the bar keeps that end clear. */
 .diff-layout[data-comments="open"] .diff-file-head { padding-right: 2.9rem; }
+/* With an eye, the eye takes that end, in line with the eyes in Files, and
+   the add button goes between it and the header's text. The eye stays by
+   the first line when the path wraps. */
+.diff-file-head:has(> .diff-read:not([hidden])) {
+  --read-edge: calc(var(--read-inset) + var(--files-scrollbar));
+  min-height: calc(var(--read-size) + .4rem); padding-right: calc(var(--read-edge) + var(--read-size) + .35rem);
+}
+.diff-layout[data-comments="open"] .diff-file-head:has(> .diff-read:not([hidden])) { padding-right: calc(var(--read-edge) + var(--read-size) + 2.65rem); }
+.diff-file-head > .diff-read { position: absolute; top: .2rem; right: var(--read-edge); margin: 0; }
 .diff-file-head.is-shown { background-image: linear-gradient(color-mix(in srgb, var(--accent) 12%, transparent), color-mix(in srgb, var(--accent) 12%, transparent)); }
 .diff-file > .comment-slot { margin: .6rem .8rem; }
 .diff-path { font-weight: 600; overflow-wrap: anywhere; }
@@ -140,20 +149,22 @@
 [data-theme="dark"] .hljs-type, [data-theme="dark"] .hljs-title.class_ { color: color-mix(in srgb, #7fd0d0 80%, var(--fg)); }
 
 
-.diff-main { min-width: 0; }
+/* The read eyes' column, shared by the Files rows and the file headers;
+   diff.js sets the width of the Files list's scrollbar. */
+.diff-main { min-width: 0; --read-size: 2.25rem; --read-inset: .35rem; --files-scrollbar: 0px; }
 .diff-index-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .4rem; }
 .diff-files-toggle, .diff-find-toggle, [data-find-close] { display: none; }
 .diff-index.is-enhanced :is(.diff-files-toggle, .diff-find-toggle, [data-find-close]) { display: inline-flex; }
 .diff-index-scroll { max-height: 34vh; overflow: auto; overscroll-behavior: contain; }
-.diff-index-row { display: flex; align-items: center; gap: .3rem; padding-right: .35rem; }
+.diff-index-row { display: flex; align-items: center; gap: .3rem; padding-right: var(--read-inset); }
 .diff-index-row > :first-child { flex: 1; min-width: 0; }
 .diff-index-label { display: flex; align-items: center; gap: .6rem; padding: .3rem .7rem; }
 .diff-index a.diff-index-base { font-size: .76rem; }
 .diff-index li.is-selected { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
-/* The read mark: one eye at the row's right, the checkbox inside it
-   visually hidden. Unread is a muted slashed eye, read an open eye with a
-   pupil; the focus ring takes the whole target. */
-.diff-read { position: relative; flex: none; display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; margin-left: auto; border-radius: var(--r-sm); color: var(--muted); cursor: pointer; }
+/* The read mark: one eye at the right of a Files row or a file header, the
+   checkbox inside it visually hidden. Unread is a muted slashed eye, read
+   an open eye with a pupil; the focus ring takes the whole target. */
+.diff-read { position: relative; flex: none; display: inline-grid; place-items: center; width: var(--read-size); height: var(--read-size); margin-left: auto; border-radius: var(--r-sm); color: var(--muted); cursor: pointer; }
 .diff-read[hidden] { display: none; }
 .diff-read:hover { background: var(--hover); color: var(--fg); }
 .diff-read:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }

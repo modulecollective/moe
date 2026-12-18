@@ -55,12 +55,14 @@
   // side (o or n) and line.
   function rowKey(f, side, line) { return f + ':' + (side === 'base' ? 'o' : 'n') + ':' + line; }
 
-  // createReadMarks keeps the Files list's Read boxes: the operator's own
-  // checklist in this browser's storage, one key per run and row revision
-  // (the server's data-read), set by checking and removed by unchecking.
-  // Nothing else writes one. paint restores every box in scope from
-  // storage, defaultChecked with checked so live.js still swaps the list;
-  // without storage the boxes stay hidden and the note shows instead.
+  // createReadMarks keeps the Read boxes on the Files rows and the file
+  // cards: the operator's own checklist in this browser's storage, one key
+  // per run and file revision (the server's data-read), set by checking and
+  // removed by unchecking. Nothing else writes one. A row and a card match
+  // on that id alone, never on path: under an open draft an old card can
+  // sit beside a newer row. paint restores every box in scope from storage,
+  // defaultChecked with checked so live.js still swaps the list; without
+  // storage every box is hidden and the note shows instead.
   // env: doc, storage() (may throw), run, note.
   function createReadMarks(env) {
     const prefix = 'moe-read:1:' + env.run + ':';
@@ -69,31 +71,35 @@
       store = env.storage();
       store.getItem(prefix);
     } catch (_) { store = null; }
+    const boxesIn = scope => Array.from(scope.querySelectorAll('input[data-read]'));
+    function show(box, on) {
+      box.checked = box.defaultChecked = on;
+      box.parentElement.hidden = !store;
+    }
+    // refuse hides every box rather than show a mark storage did not keep.
+    function refuse(boxes) {
+      store = null;
+      for (const box of boxes.concat(boxesIn(env.doc))) show(box, false);
+      if (env.note) env.note.hidden = false;
+    }
     function paint(scope) {
-      for (const box of scope.querySelectorAll('input[data-read]')) {
-        let on = false;
-        if (store) {
-          try { on = store.getItem(prefix + box.dataset.read) === '1'; } catch (_) { store = null; }
-        }
-        box.checked = box.defaultChecked = on;
-        box.parentElement.hidden = !store;
-      }
+      const boxes = boxesIn(scope);
+      try {
+        const saved = boxes.map(box => store.getItem(prefix + box.dataset.read) === '1');
+        boxes.forEach((box, i) => show(box, saved[i]));
+      } catch (_) { refuse(boxes); return; }
       if (env.note) env.note.hidden = !!store;
     }
-    // toggle saves box's state, or, when storage refuses, hides every box
-    // rather than show a mark it did not keep.
+    // toggle saves box's state once, then shows it on every box for the
+    // same revision.
     function toggle(box) {
+      const on = box.checked;
       try {
-        if (!store) throw new Error('no storage');
-        if (box.checked) store.setItem(prefix + box.dataset.read, '1');
+        if (on) store.setItem(prefix + box.dataset.read, '1');
         else store.removeItem(prefix + box.dataset.read);
-        box.defaultChecked = box.checked;
-        return true;
-      } catch (_) {
-        store = null;
-        paint(env.doc);
-        return false;
-      }
+      } catch (_) { refuse([box]); return false; }
+      for (const same of boxesIn(env.doc)) if (same.dataset.read === box.dataset.read) show(same, on);
+      return true;
     }
     return { paint, toggle };
   }
@@ -293,7 +299,14 @@
     },
     addressOfComment, elementFor, spanOf, label, show,
     wide: () => wide.matches && (view() === 'inline' || readerPath !== null),
-    addLeft(outer) { return body().getBoundingClientRect().right - outer.left - 38; },
+    // A file header's button sits just left of its eye; diff.css keeps
+    // that space clear.
+    addLeft(outer, address) {
+      const head = address.start === 0 && elementFor(address);
+      const eye = head && head.querySelector('.diff-read:not([hidden])');
+      if (eye) return eye.getBoundingClientRect().left - outer.left - doc.getElementById('comment-add').getBoundingClientRect().width - 4;
+      return body().getBoundingClientRect().right - outer.left - 38;
+    },
   }) : null;
 
   // ---- the keyboard walk -----------------------------------------------
@@ -483,6 +496,8 @@
     for (const d of fresh.querySelectorAll('details.diff-file')) if (closed.has(d.dataset.path)) d.open = false;
     cursor = null;
     const node = doc.importNode(fresh, true);
+    // Before it goes in: a header is laid out around its visible eye.
+    if (readMarks) readMarks.paint(node);
     old.parentElement.dataset.view = fresh.dataset.view;
     if (rail) rail.swapBody(old, node);
     else old.replaceWith(node);
@@ -531,8 +546,9 @@
     if (e.target.closest && e.target.closest('[data-diff-refresh]')) await reloadBody(true);
   });
 
-  // Read marks: a toggle is the one write; every list the page shows,
-  // swapped or restored from the back-forward cache, repaints from storage.
+  // Read marks: a toggle is the one write; every list and body the page
+  // shows, swapped or restored from the back-forward cache, repaints from
+  // storage (reloadBody paints its own).
   if (readMarks) {
     doc.addEventListener('change', e => {
       const box = e.target.closest && e.target.closest('input[data-read]');
@@ -751,6 +767,20 @@
   const finder = setupFinder(fileIndex);
   reconcileFinderBase();
   syncNavigation();
+  // The cards' eyes line up under the Files list's, which a scrollbar
+  // shifts left: diff.css insets them by its width. Folding Files keeps the
+  // last one.
+  if (fileIndex) {
+    const scroll = doc.getElementById('diff-index-scroll');
+    let scrollbar = 0;
+    new ResizeObserver(() => {
+      const width = scroll.offsetWidth - scroll.clientWidth;
+      if (scroll.hidden || width === scrollbar) return;
+      scrollbar = width;
+      fileIndex.parentElement.style.setProperty('--files-scrollbar', width + 'px');
+      if (rail) rail.place();
+    }).observe(scroll);
+  }
   if (rail && fileIndex) new ResizeObserver(() => rail.place()).observe(fileIndex);
 
   if (!roomy.matches && view() === 'split') reloadBody().catch(() => {});
