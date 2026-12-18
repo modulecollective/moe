@@ -275,3 +275,37 @@ func TestSettle(t *testing.T) {
 		t.Fatalf("Settle with no docket = %q %v %v", body, ok, err)
 	}
 }
+
+// A migration commit the journal refuses leaves docket.txt in place and
+// no docket.md, at HEAD and on disk; the retry converts it.
+func TestMigrateRejectedCommitRetries(t *testing.T) {
+	root := t.TempDir()
+	gittest.InitAt(t, root)
+	gittest.WriteAndCommit(t, root, LegacyFileName, "alpha/b\nalpha/a\n", "old docket")
+	head := gittest.HeadSHA(t, root)
+	hooks := t.TempDir()
+	gittest.WriteFile(t, filepath.Join(hooks, "commit-msg"), "#!/bin/sh\nexit 1\n")
+	if err := os.Chmod(filepath.Join(hooks, "commit-msg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "config", "core.hooksPath", hooks)
+	if _, err := Migrate(root); err == nil {
+		t.Fatal("migrated through a refused commit")
+	}
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("HEAD moved")
+	}
+	if st := gittest.Output(t, root, "status", "--porcelain"); st != "" {
+		t.Fatalf("refused migration left the tree dirty:\n%s", st)
+	}
+	if _, err := os.Stat(filepath.Join(root, FileName)); !os.IsNotExist(err) {
+		t.Fatalf("docket.md left behind: %v", err)
+	}
+	gittest.Run(t, root, "config", "--unset", "core.hooksPath")
+	if _, err := Migrate(root); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := Read(root); err != nil || string(d.Body) != "- alpha/b\n- alpha/a\n" {
+		t.Fatalf("after retry: %q %v", d.Body, err)
+	}
+}
