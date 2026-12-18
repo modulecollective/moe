@@ -128,6 +128,54 @@ func TestRexWaitIsOnlyAWakeup(t *testing.T) {
 	}
 }
 
+// TestRexQuickWaitIsPaced: a wait that returns at once while the guarded
+// read shows no exit must not spin the watcher, whatever the wait said. A
+// job killed by a signal is the real case: Rex reports exit_code -1, which
+// is no exit, and its wait returns at once every time. The watcher reads
+// once more after a quick wait, then sleeps rexRetryDelay before each later
+// read, and names a rejected exit once.
+func TestRexQuickWaitIsPaced(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		arrange func(*fakeRex)
+		logged  int
+	}{
+		{"signal death", func(f *fakeRex) { f.autoExit(-1) }, 1},
+		{"payload, status 0", func(f *fakeRex) { f.reply("wait", `{"exit_code":0}`, 0) }, 0},
+		{"empty, status 1", func(f *fakeRex) { f.reply("wait", "", 1) }, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prev := rexRetryDelay
+			rexRetryDelay = 500 * time.Millisecond
+			t.Cleanup(func() { rexRetryDelay = prev })
+			fake := newFakeRex(t)
+			fake.nextBlocks("block:B1")
+			tc.arrange(fake)
+			moe, _ := argvRecorder(t, 0)
+			gate := &fakeHeartbeat{due: []string{DocketSubject}}
+			var log syncBuf
+			s := rexServer(t, fake, Options{Addr: "127.0.0.1:0", Root: t.TempDir(), MoeBin: moe, Heartbeat: gate, Logger: &log})
+
+			s.heartbeatTick()
+			waitFor(t, "the first read", func() bool { return fake.count("do inspect session:S block:B1 @I1") >= 1 })
+			time.Sleep(1600 * time.Millisecond)
+			// Reads at about 0, 0, 0.5, 1.0 and 1.5 s; unpaced it is ~80 a second.
+			if n := fake.count("do inspect session:S block:B1 @I1"); n < 3 || n > 7 {
+				t.Errorf("%d reads in 1.6 s, want 3–7 (one at once, then one per rexRetryDelay)", n)
+			}
+			if n := fake.count("wait"); n > 7 {
+				t.Errorf("%d waits in 1.6 s, want at most 7", n)
+			}
+			if len(gate.rideEndedList()) != 0 {
+				t.Error("a quick wait was taken as an exit")
+			}
+			if got := strings.Count(log.String(), "reports exit_code -1"); got != tc.logged {
+				t.Errorf("log names the rejected exit %d times, want %d:\n%s", got, tc.logged, log.String())
+			}
+		})
+	}
+}
+
 // TestRexExitEvidenceIsStrict: only an explicit integer exit in 0–255 is
 // an exit; a missing, null, negative or fractional code is none.
 func TestRexExitEvidenceIsStrict(t *testing.T) {

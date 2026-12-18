@@ -330,8 +330,14 @@ func (h *rexHost) inspect(job rexJob) (rexReply, error) {
 //
 // Only the guarded process read is evidence. `rex wait` is a bounded wake-up
 // between reads: its payload, its status and its disconnects prove nothing.
+//
+// A wait that returns quickly is followed by one read at once (a restart
+// ends a wait that way, and so does a real exit). A second quick return in
+// a row with still no exit from the read sleeps rexRetryDelay before the
+// next read, whatever the wait said: a job killed by a signal makes Rex's
+// wait return at once forever with an exit_code of -1 the read rejects.
 func (h *rexHost) waitExit(job rexJob) (int, error) {
-	failedFast := false
+	quick, reported := false, false
 	for {
 		r, err := h.inspect(job)
 		switch {
@@ -345,6 +351,10 @@ func (h *rexHost) waitExit(job rexJob) (int, error) {
 			if code, ok := r.exit(); ok {
 				return code, nil
 			}
+			if raw := bytes.TrimSpace(r.ExitCode); !reported && len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
+				reported = true
+				h.logf("rex: block %s reports exit_code %s, which is not an exit status — still watching", job.block, raw)
+			}
 		}
 		if h.ctx.Err() != nil {
 			return 0, h.ctx.Err()
@@ -353,13 +363,10 @@ func (h *rexHost) waitExit(job rexJob) (int, error) {
 		if !pace {
 			start := time.Now()
 			ctx, cancel := context.WithTimeout(h.ctx, rexWaitBound+5*time.Second)
-			out, werr := h.call(ctx, "wait", "--json", "--for", rexWaitBound.String(), "-s", job.session, job.block)
+			_, _ = h.call(ctx, "wait", "--json", "--for", rexWaitBound.String(), "-s", job.session, job.block)
 			cancel()
-			// A wait that fails at once with nothing to say is followed by
-			// one read at once (a restart ends a wait this way), but must
-			// not spin the loop. Its status mirrors a reported exit's code.
-			fast := werr != nil && len(bytes.TrimSpace(out)) == 0 && time.Since(start) < rexRetryDelay
-			pace, failedFast = fast && failedFast, fast
+			fast := time.Since(start) < rexRetryDelay
+			pace, quick = fast && quick, fast
 		}
 		if h.ctx.Err() != nil {
 			return 0, h.ctx.Err()

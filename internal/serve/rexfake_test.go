@@ -621,6 +621,10 @@ func fakeRexWait(dir string, args []string) ([]byte, int) {
 			fmt.Fprintln(os.Stderr, "Error: block not found")
 			return nil, 3
 		}
+		if found.Exit != nil && *found.Exit < 0 {
+			// A signal death, as Rex 1.0.2 reports it: at once, status 1.
+			return []byte(fmt.Sprintf(`{"exit_code":%d,"error":"signal: killed"}`+"\n", *found.Exit)), 1
+		}
 		if found.Exit != nil {
 			return []byte(fmt.Sprintf(`{"exit_code":%d}`+"\n", *found.Exit)), *found.Exit
 		}

@@ -251,3 +251,78 @@ func TestRexLiveAdapter(t *testing.T) {
 		t.Fatalf("new work did not bind to the replacement: %s %s %v", inst, session, err)
 	}
 }
+
+// TestRexLiveSignalDeathIsPaced drives a job that kills itself with
+// SIGKILL through the production watcher against a private Rex server.
+// Rex reports its exit_code as -1, which is no exit, and its wait returns
+// at once; the watcher must sleep between reads rather than spin. Set
+// MOE_REX_LIVE=1 to run it; it needs local sockets.
+func TestRexLiveSignalDeathIsPaced(t *testing.T) {
+	if os.Getenv("MOE_REX_LIVE") == "" {
+		t.Skip("set MOE_REX_LIVE=1 to drive a private Rex server")
+	}
+	prevDelay := rexRetryDelay
+	rexRetryDelay = time.Second
+	t.Cleanup(func() { rexRetryDelay = prevDelay })
+	r := startLiveRex(t)
+	// Count serve's Rex calls by operation: argv is
+	// --autostart=false --timeout T OP ...
+	calls := filepath.Join(r.dir, "calls")
+	counter := filepath.Join(r.dir, "rex-count")
+	if err := os.WriteFile(counter, []byte("#!/bin/sh\nprintf '%s\\n' \"$4\" >> "+calls+"\nexec "+r.bin+" \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	count := func(op string) int {
+		body, _ := os.ReadFile(calls)
+		n := 0
+		for _, line := range strings.Split(string(body), "\n") {
+			if line == op {
+				n++
+			}
+		}
+		return n
+	}
+	var log syncBuf
+	t.Cleanup(func() { t.Logf("serve log:\n%s", log.String()) })
+	prev := rexBin
+	rexBin = counter
+	t.Cleanup(func() { rexBin = prev })
+
+	store, l := conversationJobFixture(t)
+	if err := os.MkdirAll(filepath.Join(store.Root, ".moe"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h, err := discoverRex(store.Root, &log)
+	if err != nil || h == nil {
+		t.Fatalf("discovery: %v", err)
+	}
+	t.Cleanup(func() { h.cancel(); waitRexWorkers(t, h) })
+	killer := filepath.Join(t.TempDir(), "killer")
+	if err := os.WriteFile(killer, []byte("#!/bin/sh\nkill -9 $$\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s, jobs := conversationJobServer(t, store, killer)
+	installTestRex(s.children, h)
+	if err := dueTick(jobs); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the first wait", func() bool { return count("wait") >= 1 })
+	start, reads := count("wait"), count("do")
+	time.Sleep(4 * time.Second)
+	waits := count("wait") - start
+	t.Logf("in 4 s after the first wait: %d waits, %d rex do calls", waits, count("do")-reads)
+	// About one wait per second; unpaced it is dozens a second.
+	if waits > 7 {
+		t.Errorf("%d waits in 4 s, want at most 7", waits)
+	}
+	if !strings.Contains(log.String(), "reports exit_code -1") {
+		t.Errorf("log does not name the rejected exit:\n%s", log.String())
+	}
+	got, err := store.ReadLaunch(l.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exited := launchEvidence(got, conversation.LaunchExited); exited {
+		t.Fatalf("a signal death was recorded as an exit: %+v", got.Events)
+	}
+}
