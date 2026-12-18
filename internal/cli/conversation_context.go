@@ -107,6 +107,9 @@ func conversationReadState(ctx context.Context, root string, q stateRequest) (co
 	if snap.DocketError != nil {
 		p.Warnings = append(p.Warnings, "docket unread, no run ranked: "+snap.DocketError.Error())
 	}
+	if snap.Backlog.Err != nil {
+		p.Warnings = append(p.Warnings, "backlog layout unread, the Backlog is in recency order: "+snap.Backlog.Err.Error())
+	}
 	start := min(q.Offset, len(snap.Rows))
 	end := start + min(q.Limit, len(snap.Rows)-start)
 	for _, row := range snap.Rows[start:end] {

@@ -18,9 +18,10 @@ controls, exit codes, and consequences of choosing to bypass it.
   workflow and note separated by tabs, with no header, colour or age column; a
   live owner's note can still say how long its phase has run. Running or asking
   runs off the docket (rank `-`) and the docket in order come first, then the
-  [Backlog](workflows.md#backlog) newest first (no rank); `--backlog` lists only
-  the Backlog, `--all` adds completed runs. An unregistered `--project` is an
-  error; an unknown workflow lists nothing.
+  [Backlog](workflows.md#backlog) in its saved [group
+  order](workflows.md#groups) (no rank, no headings); `--backlog` lists only the
+  Backlog, `--all` adds completed runs. An unregistered `--project` is an error;
+  an unknown workflow lists nothing.
 - `moe run move <project>/<slug> <to-project>` moves a run nobody has started
   to another registered project under the same slug. See
   [Backlog](workflows.md#backlog) for what it refuses.
@@ -125,10 +126,17 @@ journal activity in that project and workflow.
 - `moe project ship <id> [pr|merge]` reads or sets how a finished run lands in
   the project. See [Ship Route](#ship-route).
 - `moe docket [list]`, `moe docket add <project>/<slug> [--before
-  <project>/<slug>]`, `moe docket rm <project>/<slug>` and `moe docket edit`
-  read and change the [docket](workflows.md#docket), the one list of what the
-  machine may start, worked strictly from the top. `moe docket ride` walks it
-  once and rides the pick, the heartbeat's step by hand.
+  <project>/<slug>]`, `moe docket rm <project>/<slug> [--group <name>
+  [--subgroup <name>] [--before <project>/<slug>]]` and `moe docket edit` read
+  and change the [docket](workflows.md#docket), `docket.md`, the one list of
+  what the machine may start, worked strictly from the top. `moe docket ride`
+  walks it once and rides the pick, the heartbeat's step by hand. `moe docket
+  migrate` converts an old `docket.txt`; see [After An
+  Upgrade](#after-an-upgrade).
+- `moe backlog [list]`, `moe backlog edit` and `moe backlog docket <group>
+  [--subgroup <name>] [--before <project>/<slug>]` read and arrange the
+  Backlog's [groups](workflows.md#groups) in `backlog.md`, and put a group's
+  shown runs on the docket in one write.
 - `moe project remove <id>` unregisters a project when no named workspaces
   remain and its `runs/` directory is empty.
 - `moe lore` and `moe knowledge` each offer `list`, `search`, `read`, `add` and
@@ -1141,12 +1149,18 @@ is the action, and `moe sdlc reopen` is unchanged.
 `moe ui` is gone, with no alias: use the web UI (`moe serve`). A
 `.moe/ui-drafts/` directory left by its chat drafts is safe to delete.
 
-A `docket.txt` line that still carries `to:<stage>` or `blocks` is refused with
-its line number, and every docket command, `moe docket edit` and `moe docket
-ride` included, stops there. Edit `docket.txt` at the bureaucracy root so each
-line is only `<project>/<slug>`, and commit it. Order now does what `blocks`
-did, since only the top entry starts. See [the docket](workflows.md#docket) for
-the rest.
+The docket is `docket.md` now, one `- <project>/<slug>` bullet per entry. While
+the old `docket.txt` exists, every docket command, the Board's docket and
+Backlog writes, `moe backlog`, `moe docket ride` and the heartbeat refuse with
+the upgrade instruction rather than read an empty docket. Stop `moe serve` and
+any older binary, then run `moe docket migrate` once: it converts the entries
+in order, leaving entries included, and deletes `docket.txt` in one commit with
+no docket receipts. Running it again, or with neither file, changes nothing. It
+refuses when both files exist, when `docket.txt` has local edits, or on a line
+it cannot read: a line that still carries `to:<stage>` or `blocks` is refused
+with its line number. Edit `docket.txt` so each line is only `<project>/<slug>`,
+commit it, and migrate again. Order does what `blocks` did, since only the top
+entry starts. See [the docket](workflows.md#docket) for the rest.
 
 `moe input answer` is gone: `moe input add <project>/<run>` answers a run that
 is waiting for input.

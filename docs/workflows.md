@@ -349,8 +349,8 @@ Ask about current work or a project's guidance and source. With an explicit
 request in your current message, you can open a run, give a run input, skip a
 named chore, record a lore or knowledge entry, or recover a stopped session.
 Each request grants permission for the work you named, including putting work on
-the docket or taking it off. Project registration, standing policy changes and
-machine maintenance stay in the CLI.
+the docket or taking it off and arranging the Backlog's groups. Project
+registration, standing policy changes and machine maintenance stay in the CLI.
 
 A **design** handoff stops after design. A **build** handoff goes through build
 and review and stops before push. An explicit **ship** request lets the run go
@@ -434,6 +434,9 @@ moe sdlc new --park <project>/<slug>
 moe sdlc edit <project>/<slug>
 moe sdlc design <project>/<slug>
 moe run list --backlog [--project <id>]
+moe backlog [list]
+moe backlog edit
+moe backlog docket <group> [--subgroup <name>] [--before <project>/<slug>]
 moe run move <project>/<slug> <to-project>
 moe sdlc close <project>/<slug>
 moe sdlc reopen <project>/<slug>
@@ -450,6 +453,72 @@ does not lift it. Backlog rows read **Parked** and show the first heading of
 the run's first-stage canvas (an sdlc run's brief) after the stage, and search
 matches it. Running a stage, asking you a question or putting the run on the
 docket takes it out.
+
+### Groups
+
+The Backlog keeps an order you choose in `backlog.md` at the bureaucracy root:
+`- <project>/<slug>` bullets, `# Group` headings, `## Subgroup` headings one
+level under a group, and one optional `> note` line directly under a heading:
+
+```markdown
+- moe/shortcuts
+
+# Release prep
+> Small fixes from the phone walkthrough.
+
+- moe/release-notes
+
+## Search
+- moe/search-by-title
+- web/mobile-search
+
+# Later
+```
+
+Root bullets come before the first heading, and a group's own bullets before
+its subgroups. The file only orders and labels: which runs are in the Backlog
+is still the rule above, so arranging it never puts work on the docket, and a
+heading never starts anything. Runs with no saved position, new captures among
+them, come first under **Ungrouped**, newest first, then the saved root
+bullets, then each group in file order. A run that is docketed, running or
+asking keeps its slot while hidden, and comes back to it when it is in the
+Backlog again; close and merge drop its bullet in the same commit. A heading
+stays, note and all, until you remove it. A missing `backlog.md` is today's
+flat list. A malformed one shows its line error and falls back to that list;
+arranging waits until `moe backlog edit` repairs it. The Board, the project
+hub, `moe run list`, `moe backlog` and the [MoE conversation](#moe-conversation)
+read the same order.
+
+On the Board, a heading shows a grip, a count of the runs it shows, and a
+**…** menu: **Add N to Docket**, **Edit heading**, **New subgroup** on a
+group, **Move…**, and **Remove heading** (**Remove heading and note** when it
+has one). **New group** sits beside the Backlog title. Edit heading turns the
+name and note into fields in place; Save or Enter writes both, Cancel or Escape
+puts them back, and the text you typed survives a live refresh or a stale save.
+A note is plain text, shown as written. Removing a heading lifts its runs to
+the end of the parent's list, or to Ungrouped, and its subgroups become groups
+in place; it never closes, starts or drops a run. Drag a run between rows, onto
+a heading to append to that heading's own list, or into an empty list; drag a
+heading among its siblings, and a subgroup into another group. Each run's
+**⋯** opens a **Move…** picker with the same destinations, for keyboard and
+touch. Moving a run among the Ungrouped rows saves them all as root bullets
+first, so the order you see is the order that stays. Each change is one
+journal commit of `backlog.md` alone, checked against the revision the page
+showed; a stale page is refused and reloads.
+
+A heading is also how a set of runs goes on the docket together. Drag it onto
+the Docket's entries, or choose **Add N to Docket**, and the runs it shows,
+subgroups included, are added in reading order in one commit, with one
+`MoE-Docket-Added` receipt each; drag a subgroup to send only its runs. The
+set is what you saw: if a run joined or left it since, the write is refused.
+Later additions to the group are not admitted. `moe backlog docket` does the
+same from the terminal, appending or with `--before` placing the set.
+
+`moe backlog edit` opens the layout in `$VISUAL` or `$EDITOR`, the unlisted
+runs first as bullets; lines starting with `//` are dropped. It checks the
+revision read at open, refuses unknown and closed runs it does not already
+list, and opens a malformed file as written so you can fix it. `moe backlog`
+prints what the Board shows.
 
 `moe sdlc edit` rewrites the brief in `$VISUAL` or `$EDITOR`, and **Edit
 brief**, beside the heading of the run's Design canvas page, opens the same
@@ -613,29 +682,31 @@ definitions](reference.md#chore-definitions).
 
 ## Docket
 
-The docket is the one list of what the machine may start. It is a text file at
-the bureaucracy root, `docket.txt`, one entry per line in the order you want the
-work done:
+The docket is the one list of what the machine may start. It is a Markdown file
+at the bureaucracy root, `docket.md`, one bullet per entry in the order you want
+the work done:
 
-```
-moe/fix-red-main
-moe/change-auth-defaults
-tele/better-search
-moe/spark
+```markdown
+- moe/fix-red-main
+- moe/change-auth-defaults
+- tele/better-search
+- moe/spark
 ```
 
-An entry names an in-progress or pushed SDLC run as `<project>/<slug>`, and
-nothing else: the line is the reference. The machine
-works the list strictly from the top, one entry at a time, across projects.
-You put work on the docket yourself or let the harness add it under the
-[automatic filing rules](#chores-reviews-and-a-red-branch).
+An entry names an in-progress or pushed SDLC run as `- <project>/<slug>`, and
+nothing else: the bullet is the reference. The docket stays flat: headings and
+notes belong to the [Backlog's groups](#groups) and are refused here. The
+machine works the list strictly from the top, one entry at a time, across
+projects. You put work on the docket yourself or let the harness add it under
+the [automatic filing rules](#chores-reviews-and-a-red-branch).
 
 ```sh
 moe docket [list]                              # each entry with its state and why
 moe docket add <project>/<slug> [--before <project>/<slug>]
-moe docket rm <project>/<slug>
+moe docket rm <project>/<slug> [--group <name> [--subgroup <name>] [--before <project>/<slug>]]
 moe docket edit                                # the whole file in $EDITOR, applied as one write
 moe docket ride                                # the clock's step, by hand
+moe docket migrate                             # once, from an old docket.txt
 ```
 
 `moe docket add` appends a new entry, or with `--before` moves an entry ahead
@@ -643,15 +714,22 @@ of another. Adding an entry already there without `--before` changes nothing
 and makes no commit. Each change writes one journal commit. Saving from the
 web or the editor checks the docket hash seen at open and refuses a stale edit.
 
+`moe docket rm --group` takes the entry off and files the run under that
+Backlog heading (before `--before`, else at the end of its list) in the same
+commit, as dragging a numbered entry into the Backlog does on the Board. It
+refuses a run that would not land in the Backlog now, one running or asking;
+take that off plainly.
+
 `moe docket ride` follows the [heartbeat's journal refresh](#the-heartbeat)
 before walking the docket and riding its pick.
 
-`moe docket edit` opens the docket with undocketed in-progress and pushed
-runs listed in groups of commented-out lines. Remove a `# ` to
-put an entry on, comment out a line to take it off, or move a line to reorder.
-The editor rejects duplicate entries and anything after the reference on a
-line. For new entries it also rejects unknown IDs, terminal runs and
-unsupported workflows. Errors include line numbers.
+`moe docket edit` opens the docket with undocketed in-progress and pushed runs
+listed in groups of commented-out bullets. Remove a `// ` to put an entry on,
+comment out a bullet to take it off, or move a line to reorder. Lines starting
+with `//` are dropped; a `#` heading or `>` note pasted from the Backlog is
+refused. The editor rejects duplicate entries, bare references and anything
+after the reference on a line. For new entries it also rejects unknown IDs,
+terminal runs and unsupported workflows. Errors include line numbers.
 
 On the web, the Board's Docket section leads the page and shows each run at the
 top once, as the [Backlog](#backlog) rule places it. Runs not on the docket that
@@ -665,19 +743,23 @@ calls no GitHub, so with serve stopped or its last tick stale it reads
 **Waiting** `for merge`. A head with a [matching quota
 retry](reference.md#subscription-quota-cooldown) reads **Waiting for quota**,
 with the matching backend and stage and the earliest recheck in the server's
-local time zone. The run page also shows a matching retry, and the Backlog
-shows it beside **Parked**. Idle entries behind the head read **Queued**; the
+local time zone. The run page also shows a matching retry, and the Backlog shows
+it beside **Parked**. Idle entries behind the head read **Queued**; the
 positions and these words are the whole queue, with no count of what waits
 behind the head. A docketed parked or pushed run shows only on its entry, its
 [PR number](#the-heartbeat) beside its name. A project page has its own Active
 section. Finished runs sit under **Closed**. With JavaScript, drag an entry to
 reorder it, and drag an undocketed or Backlog run onto the entries to docket it
-where you drop it. Releasing it over the undocketed rows adds nothing. An
-entry's **×** takes it off. Each run page carries a **Docket** button, turning
-to **Undocket** once it is on, which works without JavaScript and wherever
-dragging does not. `moe docket edit` does the rest. The [MoE
-conversation](#moe-conversation) can list, add and remove entries; editing the
-whole file and riding stay with you and the clock.
+where you drop it. Releasing it over the undocketed rows adds nothing. Drag a
+Backlog heading onto the entries to add its runs (see [Groups](#groups)), or
+drag a numbered entry into a Backlog position to take it off and file it there
+in one step, offered only when the run would land in the Backlog. An entry's
+**×** takes it off, and the run returns to its saved Backlog slot. Each run page
+carries a **Docket** button, turning to **Undocket** once it is on, which works
+without JavaScript and wherever dragging does not. `moe docket edit` does the
+rest. The [MoE conversation](#moe-conversation) can list, add and remove entries
+and add a Backlog group; editing the whole file, migrating and riding stay with
+you and the clock.
 
 ### The walk
 

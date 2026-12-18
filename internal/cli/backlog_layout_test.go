@@ -1,0 +1,766 @@
+package cli
+
+import (
+	"bytes"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/backlog"
+	"github.com/modulecollective/moe/internal/conversation"
+	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/docket"
+	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/input"
+	"github.com/modulecollective/moe/internal/repolock"
+	"github.com/modulecollective/moe/internal/run"
+	"github.com/modulecollective/moe/internal/runowner"
+	"github.com/modulecollective/moe/internal/serve"
+	"github.com/modulecollective/moe/internal/trailers"
+)
+
+const groupedLayout = "# Release\n> Ship it.\n\n- beta/c\n\n## Search\n- moe/a\n- moe/b\n\n# Later\n"
+
+func layoutBoard(t *testing.T) string {
+	t.Helper()
+	root := walkBoard(t)
+	docketRuns(t, root, "moe/b")
+	gittest.WriteAndCommit(t, root, backlog.FileName, groupedLayout, "layout")
+	return root
+}
+
+func backlogKeys(rows []dash.Row) []string {
+	var out []string
+	for _, r := range rows {
+		if r.Bucket == dash.BucketBacklog {
+			out = append(out, r.Project+"/"+r.Run)
+		}
+	}
+	return out
+}
+
+func readLayout(t *testing.T, root string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(root, backlog.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// One projection: the Board's gather, the run list, chat's read_state and
+// `moe backlog list` all read the Backlog in the layout's order, with a
+// docketed slot hidden, and reading writes nothing.
+func TestBacklogLayoutOrdersEveryReadSurface(t *testing.T) {
+	root := layoutBoard(t)
+	head := gittest.HeadSHA(t, root)
+	docketBefore, _ := docket.Read(root)
+	want := []string{"beta/d", "beta/c", "moe/a"}
+
+	snap := gatherBoard(t, root, dashFilter{})
+	if got := backlogKeys(snap.Rows); !slices.Equal(got, want) {
+		t.Fatalf("board backlog %v, want %v", got, want)
+	}
+	for _, r := range snap.Rows {
+		switch r.Project + "/" + r.Run {
+		case "beta/c":
+			if r.Group != "Release" || r.Subgroup != "" {
+				t.Errorf("beta/c heading %q/%q", r.Group, r.Subgroup)
+			}
+		case "moe/a":
+			if r.Group != "Release" || r.Subgroup != "Search" {
+				t.Errorf("moe/a heading %q/%q", r.Group, r.Subgroup)
+			}
+		}
+	}
+	rel, _ := snap.Backlog.View.Heading(backlog.Place{Group: "Release"})
+	if rel.Count != 2 || !slices.Equal(rel.Keys(), []string{"beta/c", "moe/a"}) {
+		t.Fatalf("Release counts %d %v", rel.Count, rel.Keys())
+	}
+	rows, err := listRuns(t.Context(), root, runListRequest{Backlog: true})
+	if err != nil || !slices.Equal(backlogKeys(rows), want) {
+		t.Fatalf("run list --backlog %v %v", backlogKeys(rows), err)
+	}
+	// A project filter keeps the order within the project.
+	hub := gatherBoard(t, root, dashFilter{ProjectFilter: "beta"})
+	if got := backlogKeys(hub.Rows); !slices.Equal(got, []string{"beta/d", "beta/c"}) {
+		t.Fatalf("beta hub backlog %v", got)
+	}
+	page, err := conversationReadState(t.Context(), root, stateRequest{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stateOrder []string
+	for _, it := range page.Items {
+		if it.Row.Bucket == dash.BucketBacklog {
+			stateOrder = append(stateOrder, it.Row.Project+"/"+it.Row.Run)
+		}
+	}
+	if !slices.Equal(stateOrder, want) {
+		t.Fatalf("read_state backlog %v", stateOrder)
+	}
+	t.Chdir(root)
+	var out, errb bytes.Buffer
+	if code := runBacklogList(nil, &out, &errb); code != 0 {
+		t.Fatalf("backlog list: %s", &errb)
+	}
+	if got := out.String(); got != "- beta/d\n\n# Release\n> Ship it.\n\n- beta/c\n\n## Search\n- moe/a\n\n# Later\n" {
+		t.Fatalf("backlog list:\n%s", got)
+	}
+	if gittest.HeadSHA(t, root) != head {
+		t.Fatal("a read committed")
+	}
+	if d, _ := docket.Read(root); string(d.Body) != string(docketBefore.Body) {
+		t.Fatal("a layout read changed the docket")
+	}
+	if w := walkDocket(mustBoardScan(t, root), docketBefore.Entries, nil); w.Picked() == nil || w.Picked().Entry.Key() != "moe/b" {
+		t.Fatalf("the walk's pick moved: %+v", w.Picked())
+	}
+
+	// A malformed layout falls back to recency order and says so, on every
+	// surface.
+	gittest.WriteAndCommit(t, root, backlog.FileName, "# Release\n### too deep\n", "break the layout")
+	snap = gatherBoard(t, root, dashFilter{})
+	if snap.Backlog.Err == nil || len(backlogKeys(snap.Rows)) != 3 {
+		t.Fatalf("malformed layout: %v %v", snap.Backlog.Err, backlogKeys(snap.Rows))
+	}
+	page, _ = conversationReadState(t.Context(), root, stateRequest{Limit: 100})
+	if !slices.ContainsFunc(page.Warnings, func(w string) bool { return strings.Contains(w, "backlog layout unread") }) {
+		t.Fatalf("read_state warnings %v", page.Warnings)
+	}
+	errb.Reset()
+	out.Reset()
+	if code := runBacklogList(nil, &out, &errb); code != 0 || !strings.Contains(errb.String(), "backlog line 2") || !strings.Contains(errb.String(), "moe backlog edit") {
+		t.Fatalf("list with a malformed layout: %d %s", code, &errb)
+	}
+	// Layout-dependent writes refuse; single-run docket actions go on.
+	if err := editServeBacklog(root, serve.BacklogOp{Action: "new-group", Name: "X", Layout: backlog.Read(root).Hash}); err == nil || !strings.Contains(err.Error(), "moe backlog edit") {
+		t.Fatalf("new group over a malformed layout: %v", err)
+	}
+	d, _ := docket.Read(root)
+	if err := editServeDocket(root, d.Hash, serve.DocketOp{Action: "add", Ref: "beta/c"}); err != nil {
+		t.Fatalf("docket add with a malformed layout: %v", err)
+	}
+}
+
+// postBacklog posts one Board form through the real handler.
+func postBacklog(t *testing.T, h http.Handler, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/backlog", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func onlyChanged(t *testing.T, root, rev string, want ...string) {
+	t.Helper()
+	got := strings.Fields(gittest.Output(t, root, "show", "--name-only", "--format=", rev))
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("%s changed %v, want %v", rev, got, want)
+	}
+}
+
+// Every Board layout gesture is one commit of backlog.md alone, checked
+// against the revision the page rendered; a stale or refused post writes
+// nothing and comes back with a notice.
+func TestBoardLayoutGesturesWriteOneCommitEach(t *testing.T) {
+	root := layoutBoard(t)
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+	step := func(form url.Values, want string) {
+		t.Helper()
+		head := gittest.HeadSHA(t, root)
+		form.Set("layout", backlog.Read(root).Hash)
+		rec := postBacklog(t, h, form)
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/#backlog" {
+			t.Fatalf("%v: %d %s", form, rec.Code, rec.Header().Get("Location"))
+		}
+		if got := readLayout(t, root); got != want {
+			t.Fatalf("after %v:\n%s\nwant:\n%s", form, got, want)
+		}
+		if n := gittest.Output(t, root, "rev-list", "--count", head+"..HEAD"); n != "1" {
+			t.Fatalf("%v made %s commits", form, n)
+		}
+		onlyChanged(t, root, "HEAD", backlog.FileName)
+		if msg := lastCommitMessage(t, root); strings.Contains(msg, "MoE-") {
+			t.Fatalf("layout commit carries trailers:\n%s", msg)
+		}
+	}
+	step(url.Values{"action": {"new-group"}, "name": {"Soon"}, "note": {"<b>not markup</b>"}},
+		groupedLayout+"\n# Soon\n> <b>not markup</b>\n")
+	step(url.Values{"action": {"new-subgroup"}, "group": {"Soon"}, "name": {"Web"}},
+		groupedLayout+"\n# Soon\n> <b>not markup</b>\n\n## Web\n")
+	step(url.Values{"action": {"edit-heading"}, "group": {"Release"}, "name": {"Release prep"}, "note": {"Small fixes."}},
+		strings.Replace(groupedLayout, "# Release\n> Ship it.", "# Release prep\n> Small fixes.", 1)+"\n# Soon\n> <b>not markup</b>\n\n## Web\n")
+	step(url.Values{"action": {"move-run"}, "ref": {"beta/d"}, "dest": {"g=Soon&s=Web&b="}},
+		strings.Replace(groupedLayout, "# Release\n> Ship it.", "# Release prep\n> Small fixes.", 1)+"\n# Soon\n> <b>not markup</b>\n\n## Web\n- beta/d\n")
+	step(url.Values{"action": {"move-heading"}, "group": {"Release prep"}, "subgroup": {"Search"}, "to_group": {"Later"}},
+		"# Release prep\n> Small fixes.\n\n- beta/c\n\n# Later\n\n## Search\n- moe/a\n- moe/b\n\n# Soon\n> <b>not markup</b>\n\n## Web\n- beta/d\n")
+	step(url.Values{"action": {"move-heading"}, "group": {"Soon"}, "before": {"Release prep"}},
+		"# Soon\n> <b>not markup</b>\n\n## Web\n- beta/d\n\n# Release prep\n> Small fixes.\n\n- beta/c\n\n# Later\n\n## Search\n- moe/a\n- moe/b\n")
+	// Removing a noted heading needs its explicit form; subgroups promote.
+	head := gittest.HeadSHA(t, root)
+	rec := postBacklog(t, h, url.Values{"action": {"remove-heading"}, "group": {"Soon"}, "layout": {backlog.Read(root).Hash}})
+	if loc := rec.Header().Get("Location"); !strings.Contains(loc, "has+a+note") || gittest.HeadSHA(t, root) != head {
+		t.Fatalf("removed a noted heading without its note: %s", loc)
+	}
+	step(url.Values{"action": {"remove-heading"}, "group": {"Soon"}, "drop_note": {"1"}},
+		"# Web\n- beta/d\n\n# Release prep\n> Small fixes.\n\n- beta/c\n\n# Later\n\n## Search\n- moe/a\n- moe/b\n")
+	// The docketed moe/b keeps its hidden slot through the moves; a move
+	// of it now is refused, since it is not in the Backlog.
+	rec = postBacklog(t, h, url.Values{"action": {"move-run"}, "ref": {"moe/b"}, "to_group": {"Web"}, "layout": {backlog.Read(root).Hash}})
+	if loc := rec.Header().Get("Location"); !strings.Contains(loc, "not+in+the+Backlog+now") {
+		t.Fatalf("moved a docketed run: %s", loc)
+	}
+	// A stale revision writes nothing, and an edited heading's text comes
+	// back with the notice.
+	head = gittest.HeadSHA(t, root)
+	rec = postBacklog(t, h, url.Values{"action": {"edit-heading"}, "group": {"Web"}, "name": {"Web 2"}, "note": {"typed"}, "layout": {"0000"}})
+	loc := rec.Header().Get("Location")
+	if !strings.Contains(loc, "backlog=stale") || !strings.Contains(loc, "draft_note=typed") || !strings.Contains(loc, "edit_group=Web") {
+		t.Fatalf("stale edit: %s", loc)
+	}
+	page, _, _ := strings.Cut(loc, "#")
+	body := getServeBody(t, h, page)
+	if !strings.Contains(body, "changed since this page loaded") || !strings.Contains(body, `value="typed"`) || !strings.Contains(body, `value="Web 2"`) {
+		t.Fatalf("stale edit did not keep the draft (%s):\n%s", loc, sectionOf(body, `<section id="backlog"`))
+	}
+	if gittest.HeadSHA(t, root) != head || strings.Contains(readLayout(t, root), "Web 2") {
+		t.Fatal("stale edit wrote")
+	}
+	// No revision is refused outright; a cross-origin post never reaches the writer.
+	rec = postBacklog(t, h, url.Values{"action": {"new-group"}, "name": {"Nope"}})
+	if !strings.Contains(rec.Header().Get("Location"), "no+layout+revision") {
+		t.Fatalf("missing revision: %s", rec.Header().Get("Location"))
+	}
+	req := httptest.NewRequest(http.MethodPost, "/backlog", strings.NewReader(url.Values{"action": {"new-group"}, "name": {"Evil"}, "layout": {backlog.Read(root).Hash}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	cross := httptest.NewRecorder()
+	h.ServeHTTP(cross, req)
+	if cross.Code != http.StatusForbidden || strings.Contains(readLayout(t, root), "Evil") {
+		t.Fatalf("cross-origin post: %d", cross.Code)
+	}
+	// A restarted server reads the same layout back.
+	again, err := serve.New(serveOptions(root, io.Discard, io.Discard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	board := sectionOf(getServeBody(t, again.Handler(), "/"), `<section id="backlog"`)
+	for _, want := range []string{`data-bl-group="Web"`, `<span class="bl-name">Release prep</span>`, `<p class="bl-note">Small fixes.</p>`, `data-bl-ref="beta/d"`} {
+		if !strings.Contains(board, want) {
+			t.Fatalf("restarted board lacks %q:\n%s", want, board)
+		}
+	}
+}
+
+// A drop between unlisted Ungrouped rows saves them first, in the order
+// shown, checked against the order the page rendered.
+func TestMoveBetweenUnlistedRowsMaterializesUngrouped(t *testing.T) {
+	root := walkBoard(t)
+	snap := gatherBoard(t, root, dashFilter{})
+	shown := snap.Backlog.View.Unlisted
+	if len(shown) != 4 {
+		t.Fatalf("unlisted %v", shown)
+	}
+	op := serve.BacklogOp{Action: "move-run", Ref: shown[3], Before: shown[1], Layout: snap.Backlog.Hash, Ungrouped: "stale"}
+	if err := editServeBacklog(root, op); err == nil {
+		t.Fatal("moved against a stale Ungrouped order")
+	}
+	op.Ungrouped = backlog.Digest(snap.Backlog.View.Ungrouped())
+	if err := editServeBacklog(root, op); err != nil {
+		t.Fatal(err)
+	}
+	want := "- " + shown[0] + "\n- " + shown[3] + "\n- " + shown[1] + "\n- " + shown[2] + "\n"
+	if got := readLayout(t, root); got != want {
+		t.Fatalf("layout %q want %q", got, want)
+	}
+	if got := backlogKeys(gatherBoard(t, root, dashFilter{}).Rows); !slices.Equal(got, []string{shown[0], shown[3], shown[1], shown[2]}) {
+		t.Fatalf("order after materializing: %v", got)
+	}
+}
+
+// A heading's admission adds exactly the runs the page showed under it, in
+// reading order, as one contiguous slice and one commit with a receipt per
+// key, and refuses as a whole when membership changed in either direction.
+func TestGroupAdmissionIsOneCheckedCommit(t *testing.T) {
+	root := walkBoard(t)
+	docketRuns(t, root, "beta/d")
+	gittest.WriteAndCommit(t, root, backlog.FileName, "# Release\n> Ship it.\n- moe/b\n## Search\n- beta/c\n- moe/a\n", "layout")
+	members := func() (string, string, string) {
+		snap := gatherBoard(t, root, dashFilter{})
+		h, _ := snap.Backlog.View.Heading(backlog.Place{Group: "Release"})
+		d, _ := docket.Read(root)
+		return backlog.Digest(h.Keys()), snap.Backlog.Hash, d.Hash
+	}
+	// moe/a is owned when the page renders: only moe/b and beta/c show.
+	owner, err := runowner.Acquire(root, "moe", "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, layoutHash, docketHash := members()
+	op := serve.BacklogOp{Action: "docket-group", Group: "Release", Layout: layoutHash, Docket: docketHash, Members: digest, Before: "beta/d"}
+	// Gaining a member between render and post refuses, hashes unchanged.
+	_ = owner.Release()
+	if err := editServeBacklog(root, op); err == nil || !strings.Contains(err.Error(), "changed since it was shown") {
+		t.Fatalf("admitted a gained member: %v", err)
+	}
+	owner, _ = runowner.Acquire(root, "moe", "a")
+	// Losing one refuses too: beta/c starts asking.
+	if _, err := input.AskSpentReview(root, "beta", "c", "Which?", ""); err != nil {
+		t.Fatal(err)
+	}
+	digest2, layout2, docket2 := members()
+	if err := editServeBacklog(root, serve.BacklogOp{Action: "docket-group", Group: "Release", Layout: layout2, Docket: docket2, Members: digest}); err == nil {
+		t.Fatal("admitted after losing a member")
+	}
+	headBefore := gittest.HeadSHA(t, root)
+	for _, bad := range []serve.BacklogOp{
+		{Action: "docket-group", Group: "Release", Layout: layout2, Docket: docket2},
+		{Action: "docket-group", Group: "Release", Layout: layout2, Members: digest2},
+		{Action: "docket-group", Group: "Release", Layout: "0000", Docket: docket2, Members: digest2},
+		{Action: "docket-group", Group: "Release", Layout: layout2, Docket: "0000", Members: digest2},
+		{Action: "docket-group", Group: "Release", Layout: layout2, Docket: docket2, Members: digest2, Before: "moe/nowhere"},
+		{Action: "docket-group", Group: "Ungrouped", Layout: layout2, Docket: docket2, Members: digest2},
+	} {
+		if err := editServeBacklog(root, bad); err == nil {
+			t.Errorf("admitted %+v", bad)
+		}
+	}
+	if gittest.HeadSHA(t, root) != headBefore {
+		t.Fatal("a refused admission committed")
+	}
+	// The current page admits moe/b alone (beta/c asks, moe/a is owned),
+	// before beta/d.
+	if err := editServeBacklog(root, serve.BacklogOp{Action: "docket-group", Group: "Release", Layout: layout2, Docket: docket2, Members: digest2, Before: "beta/d"}); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := docket.Read(root); string(d.Body) != "- moe/b\n- beta/d\n" {
+		t.Fatalf("docket %q", d.Body)
+	}
+	onlyChanged(t, root, "HEAD", docket.FileName)
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: moe/b")
+	_ = owner.Release()
+	// A subgroup admits only its own runs, appended at the end.
+	_, layout3, docket3 := members()
+	snap := gatherBoard(t, root, dashFilter{})
+	search, _ := snap.Backlog.View.Heading(backlog.Place{Group: "Release", Subgroup: "Search"})
+	if !slices.Equal(search.Keys(), []string{"moe/a"}) {
+		t.Fatalf("Search shows %v", search.Keys())
+	}
+	if err := editServeBacklog(root, serve.BacklogOp{Action: "docket-group", Group: "Release", Subgroup: "Search", Layout: layout3, Docket: docket3, Members: backlog.Digest(search.Keys())}); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := docket.Read(root); string(d.Body) != "- moe/b\n- beta/d\n- moe/a\n" {
+		t.Fatalf("docket %q", d.Body)
+	}
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: moe/a")
+	// The layout keeps every slot; the docketed ones are hidden.
+	if !strings.Contains(readLayout(t, root), "- moe/b\n") {
+		t.Fatal("admission released a saved position")
+	}
+}
+
+// Two runs admitted at once take one commit and two ordered receipts, on an
+// empty docket; the CLI verb takes its snapshot at invocation.
+func TestBacklogDocketVerbAdmitsAGroupInOrder(t *testing.T) {
+	root := walkBoard(t)
+	gittest.WriteAndCommit(t, root, backlog.FileName, "# Next\n- beta/c\n- moe/a\n", "layout")
+	t.Chdir(root)
+	head := gittest.HeadSHA(t, root)
+	var out, errb bytes.Buffer
+	if code := runBacklogDocket([]string{"Next"}, &out, &errb); code != 0 {
+		t.Fatalf("backlog docket: %s", &errb)
+	}
+	if d, _ := docket.Read(root); string(d.Body) != "- beta/c\n- moe/a\n" {
+		t.Fatalf("docket %q", d.Body)
+	}
+	if n := gittest.Output(t, root, "rev-list", "--count", head+"..HEAD"); n != "1" {
+		t.Fatalf("%s commits", n)
+	}
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: beta/c", "MoE-Docket-Added: moe/a")
+	errb.Reset()
+	if code := runBacklogDocket([]string{"Next"}, &out, &errb); code == 0 || !strings.Contains(errb.String(), "no visible runs") {
+		t.Fatalf("an empty heading admitted: %d %s", code, &errb)
+	}
+}
+
+// A docket entry dropped into a Backlog position leaves the docket and
+// takes the position in one commit with one removal receipt; a run that
+// would not land in the Backlog is refused.
+func TestDirectedReturnIsOneCommit(t *testing.T) {
+	root := layoutBoard(t)
+	snap := gatherBoard(t, root, dashFilter{})
+	d, _ := docket.Read(root)
+	op := serve.BacklogOp{Action: "return", Ref: "moe/b", ToGroup: "Later", Layout: snap.Backlog.Hash, Docket: d.Hash}
+	head := gittest.HeadSHA(t, root)
+	if err := editServeBacklog(root, op); err != nil {
+		t.Fatal(err)
+	}
+	if n := gittest.Output(t, root, "rev-list", "--count", head+"..HEAD"); n != "1" {
+		t.Fatalf("%s commits", n)
+	}
+	onlyChanged(t, root, "HEAD", docket.FileName, backlog.FileName)
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Removed: moe/b")
+	if !strings.HasSuffix(readLayout(t, root), "# Later\n- moe/b\n") || strings.Count(readLayout(t, root), "moe/b") != 1 {
+		t.Fatalf("layout:\n%s", readLayout(t, root))
+	}
+	// Returning to the slot it already has still takes one commit, with
+	// the docket alone; the CLI verb does the same.
+	docketRuns(t, root, "moe/b")
+	t.Chdir(root)
+	var out, errb bytes.Buffer
+	if code := runDocketRm([]string{"moe/b", "--group", "Later"}, &out, &errb); code != 0 {
+		t.Fatalf("docket rm --group: %s", &errb)
+	}
+	onlyChanged(t, root, "HEAD", docket.FileName)
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Removed: moe/b")
+	// A running run is refused: it would not land in the Backlog.
+	docketRuns(t, root, "moe/b")
+	h, err := runowner.Acquire(root, "moe", "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+	head = gittest.HeadSHA(t, root)
+	errb.Reset()
+	if code := runDocketRm([]string{"moe/b", "--group", "Release", "--before", "beta/c"}, &out, &errb); code == 0 || !strings.Contains(errb.String(), "would not land in the Backlog") {
+		t.Fatalf("returned an owned run: %d %s", code, &errb)
+	}
+	if code := runDocketRm([]string{"moe/b", "--subgroup", "Search"}, &out, &errb); code != 2 {
+		t.Fatalf("--subgroup without --group: %d", code)
+	}
+	// Plain rm still works and keeps the saved position.
+	if code := runDocketRm([]string{"moe/b"}, &out, &errb); code != 0 {
+		t.Fatalf("plain rm: %s", &errb)
+	}
+	if gittest.Output(t, root, "rev-list", "--count", head+"..HEAD") != "1" || !strings.Contains(readLayout(t, root), "- moe/b\n") {
+		t.Fatal("plain rm touched the layout")
+	}
+}
+
+// Closing a run retires its saved position in the status commit, keeping
+// its heading and note; a run off the docket is retired too.
+func TestCloseRetiresTheBacklogPosition(t *testing.T) {
+	root := seedCloseFixture(t, "tele", "last", "sdlc", run.StatusInProgress)
+	gittest.WriteAndCommit(t, root, backlog.FileName, "# Group\n> Why these belong together.\n\n- tele/last\n", "layout")
+	docketAround(t, root, "tele/last")
+	t.Setenv("MOE_HOME", root)
+	t.Setenv("NO_COLOR", "1")
+	head := gittest.HeadSHA(t, root)
+	var out, errb bytes.Buffer
+	if code := Run([]string{"sdlc", "close", "tele/last"}, &out, &errb); code != 0 {
+		t.Fatalf("close: %s", &errb)
+	}
+	if n := gittest.Output(t, root, "rev-list", "--count", head+"..HEAD"); n != "1" {
+		t.Fatalf("%s commits", n)
+	}
+	onlyChanged(t, root, "HEAD", filepath.Join(run.Dir("tele", "last"), "run.json"), docket.FileName, backlog.FileName)
+	if got := readLayout(t, root); got != "# Group\n> Why these belong together.\n" {
+		t.Fatalf("layout after close %q", got)
+	}
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Removed: tele/last")
+	if st := gittest.Output(t, root, "status", "--porcelain"); st != "" {
+		t.Fatalf("close left %q", st)
+	}
+}
+
+// A malformed or locally edited layout never blocks a close and is never
+// overwritten; the next layout write discards a residual terminal key and
+// keeps an unknown one.
+func TestCloseLeavesAnUnsettledLayoutAndTheNextWriteTidies(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, root string)
+		want  string
+	}{
+		{"malformed", func(t *testing.T, root string) {
+			gittest.WriteAndCommit(t, root, backlog.FileName, "- tele/gone\n### bad\n", "bad layout")
+		}, "- tele/gone\n### bad\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := seedCloseFixture(t, "tele", "gone", "sdlc", run.StatusInProgress)
+			tc.setup(t, root)
+			t.Setenv("MOE_HOME", root)
+			t.Setenv("NO_COLOR", "1")
+			var out, errb bytes.Buffer
+			if code := Run([]string{"sdlc", "close", "tele/gone"}, &out, &errb); code != 0 {
+				t.Fatalf("close: %s", &errb)
+			}
+			if md, _ := run.Load(root, "tele", "gone"); md.Status != run.StatusClosed {
+				t.Fatal("run not closed")
+			}
+			if got := readLayout(t, root); got != tc.want {
+				t.Fatalf("layout %q", got)
+			}
+			if strings.Contains(gittest.Output(t, root, "show", "--name-only", "--format=", "HEAD"), backlog.FileName) {
+				t.Fatal("close carried the layout")
+			}
+		})
+	}
+	// A locally edited layout is unsettled: the flip leaves it alone. (The
+	// close verb refuses a dirty tree first; PR reconciliation does not.)
+	{
+		root := seedCloseFixture(t, "tele", "gone", "sdlc", run.StatusInProgress)
+		gittest.WriteAndCommit(t, root, backlog.FileName, "- tele/gone\n", "layout")
+		gittest.WriteFile(t, filepath.Join(root, backlog.FileName), "- tele/gone\n# Mine\n")
+		md := mustLoad(t, root, "tele", "gone")
+		err := repolock.With(root, repolock.Options{Purpose: "test"}, func() error {
+			var tr trailers.Block
+			paths, err := markTerminal(root, md, run.StatusClosed, &tr)
+			if err != nil {
+				return err
+			}
+			if slices.Contains(paths, backlog.FileName) {
+				t.Errorf("flip wrote a locally edited layout: %v", paths)
+			}
+			return revertTerminal(root, md, run.StatusInProgress, paths)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := readLayout(t, root); got != "- tele/gone\n# Mine\n" {
+			t.Fatalf("locally edited layout became %q", got)
+		}
+	}
+	// Residual cleanup: a terminal key goes, an unknown key stays.
+	root := seedCloseFixture(t, "tele", "gone", "sdlc", run.StatusClosed)
+	gittest.WriteAndCommit(t, root, backlog.FileName, "- tele/gone\n- tele/unknown\n", "stale layout")
+	if err := editServeBacklog(root, serve.BacklogOp{Action: "new-group", Name: "G", Layout: backlog.Read(root).Hash}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readLayout(t, root); got != "- tele/unknown\n\n# G\n" {
+		t.Fatalf("tidied layout %q", got)
+	}
+}
+
+// A rejected close commit restores the layout with the docket, and an
+// unknown outcome restores both from HEAD so they stay writable.
+func TestRejectedAndUncertainClosesRestoreTheLayout(t *testing.T) {
+	root := seedCloseFixture(t, "tele", "stay", "sdlc", run.StatusInProgress)
+	gittest.WriteAndCommit(t, root, backlog.FileName, "- tele/stay\n", "layout")
+	t.Setenv("MOE_HOME", root)
+	t.Setenv("NO_COLOR", "1")
+	hooks := t.TempDir()
+	if err := os.WriteFile(filepath.Join(hooks, "commit-msg"), []byte("#!/bin/sh\ngrep -q '^Close sdlc' \"$1\" && exit 1\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "config", "core.hooksPath", hooks)
+	var out, errb bytes.Buffer
+	if code := Run([]string{"sdlc", "close", "tele/stay"}, &out, &errb); code == 0 {
+		t.Fatal("close passed a rejecting hook")
+	}
+	if got := readLayout(t, root); got != "- tele/stay\n" {
+		t.Fatalf("layout after a rejected close %q", got)
+	}
+	if st := gittest.Output(t, root, "status", "--porcelain", "--", backlog.FileName); st != "" {
+		t.Fatalf("layout unsettled: %s", st)
+	}
+	gittest.Run(t, root, "config", "--unset", "core.hooksPath")
+	moveHeadOnClose(t, root, "HEAD^{tree}")
+	if code := Run([]string{"sdlc", "close", "tele/stay"}, &out, &errb); code == 0 {
+		t.Fatal("close confirmed through a HEAD-moving hook")
+	}
+	if got := readLayout(t, root); got != "- tele/stay\n" {
+		t.Fatalf("layout after an uncertain close %q", got)
+	}
+	if st := gittest.Output(t, root, "status", "--porcelain", "--", backlog.FileName); st != "" {
+		t.Fatalf("layout unsettled after an uncertain close: %s", st)
+	}
+}
+
+// `moe backlog edit` opens the unlisted rows and the saved layout; an
+// untouched buffer commits nothing, a refused one keeps the edit.
+func TestBacklogEditBuffer(t *testing.T) {
+	root := walkBoard(t)
+	gittest.WriteAndCommit(t, root, backlog.FileName, "# G\n- moe/a\n", "layout")
+	t.Chdir(root)
+	head := gittest.HeadSHA(t, root)
+	t.Setenv("EDITOR", "true")
+	var out, errb bytes.Buffer
+	if code := runBacklogEdit(nil, &out, &errb); code != 0 || !strings.Contains(out.String(), "unchanged") || gittest.HeadSHA(t, root) != head {
+		t.Fatalf("untouched edit: %d %s %s", code, &out, &errb)
+	}
+	rewriteEditor(t, "// a comment\n- beta/c\n# G\n> note\n- moe/a\n")
+	out.Reset()
+	if code := runBacklogEdit(nil, &out, &errb); code != 0 {
+		t.Fatalf("edit: %s", &errb)
+	}
+	if got := readLayout(t, root); got != "- beta/c\n\n# G\n> note\n\n- moe/a\n" {
+		t.Fatalf("layout %q", got)
+	}
+	for body, want := range map[string]string{
+		"# G\n## S\n### T\n":   "backlog line 3",
+		"- moe/nothing-here\n": "names no run",
+		"- moe/a\n- moe/a\n":   "duplicate of line 1",
+	} {
+		rewriteEditor(t, body)
+		errb.Reset()
+		if code := runBacklogEdit(nil, &out, &errb); code == 0 || !strings.Contains(errb.String(), want) || !strings.Contains(errb.String(), "your edit is kept at") {
+			t.Errorf("edit %q: %d %s", body, code, &errb)
+		}
+	}
+	// A malformed committed layout opens for repair.
+	gittest.WriteAndCommit(t, root, backlog.FileName, "### broken\n", "break")
+	rewriteEditor(t, "# Fixed\n")
+	errb.Reset()
+	if code := runBacklogEdit(nil, &out, &errb); code != 0 || readLayout(t, root) != "# Fixed\n" {
+		t.Fatalf("repair: %d %s %q", code, &errb, readLayout(t, root))
+	}
+}
+
+// Chat reaches the same writers, and a replayed action finds its receipt.
+func TestBacklogOperationsInConversation(t *testing.T) {
+	root := walkBoard(t)
+	catalog := mustCommandCatalog(root)
+	for _, want := range []string{"backlog_list", "backlog_edit", "backlog_docket"} {
+		if !slices.Contains(catalog.Names(), want) {
+			t.Fatalf("catalog lacks %s", want)
+		}
+	}
+	v, _, err := readBacklogView(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := &actionorigin.Origin{Conversation: "c", Turn: "t", Message: "m", Action: "edit"}
+	action := conversation.Action{Kind: "backlog_edit", Target: "backlog", Arguments: contextRequest(t, backlogEditRequest{Markdown: "# Next\n- moe/a\n- beta/c\n", Expect: v.Hash})}
+	res, err := testTool(catalog, "backlog_edit").Apply(t.Context(), action, origin)
+	if err != nil || res.State != "recorded" {
+		t.Fatalf("backlog_edit: %+v %v", res, err)
+	}
+	head := gittest.HeadSHA(t, root)
+	if res, err := testTool(catalog, "backlog_edit").Apply(t.Context(), action, origin); err != nil || res.State != "recorded" || gittest.HeadSHA(t, root) != head {
+		t.Fatalf("replay: %+v %v", res, err)
+	}
+	if got := gittest.Output(t, root, "show", "-s", "--format=%(trailers:key=MoE-Conversation-Action,valueonly)", "HEAD"); got != "t/edit" {
+		t.Fatalf("origin %q", got)
+	}
+	origin = &actionorigin.Origin{Conversation: "c", Turn: "t2", Message: "m", Action: "dock"}
+	action = conversation.Action{Kind: "backlog_docket", Target: "backlog-group/Next", Arguments: contextRequest(t, backlogDocketRequest{Group: "Next"})}
+	if res, err := testTool(catalog, "backlog_docket").Apply(t.Context(), action, origin); err != nil || res.State != "recorded" {
+		t.Fatalf("backlog_docket: %+v %v", res, err)
+	}
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: moe/a", "MoE-Docket-Added: beta/c")
+	origin = &actionorigin.Origin{Conversation: "c", Turn: "t3", Message: "m", Action: "back"}
+	action = conversation.Action{Kind: "docket_rm", Target: "beta/c", Arguments: contextRequest(t, docketRmRequest{Project: "beta", Run: "c", Group: backlog.Ungrouped})}
+	if res, err := testTool(catalog, "docket_rm").Apply(t.Context(), action, origin); err != nil || res.State != "recorded" {
+		t.Fatalf("docket_rm --group: %+v %v", res, err)
+	}
+	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Removed: beta/c")
+	if got := readLayout(t, root); got != "- beta/c\n\n# Next\n- moe/a\n" {
+		t.Fatalf("layout %q", got)
+	}
+}
+
+func getServeBody(t *testing.T, h http.Handler, path string) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s: %d", path, rec.Code)
+	}
+	return rec.Body.String()
+}
+
+func sectionOf(body, start string) string {
+	i := strings.Index(body, start)
+	if i < 0 {
+		return ""
+	}
+	j := strings.Index(body[i:], "</section>")
+	return body[i : i+j]
+}
+
+// A cross-site POST changes nothing, and a layout commit the journal
+// refuses leaves no partial effect: HEAD, index and checkout keep the
+// saved layout, and the same gesture then succeeds.
+func TestBacklogWriteRefusalsLeaveNoTrace(t *testing.T) {
+	root := layoutBoard(t)
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+	head := gittest.HeadSHA(t, root)
+	form := url.Values{"action": {"new-group"}, "name": {"Soon"}, "layout": {backlog.Read(root).Hash}}
+	req := httptest.NewRequest(http.MethodPost, "/backlog", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden || gittest.HeadSHA(t, root) != head {
+		t.Fatalf("cross-site post: %d, head moved %v", rec.Code, gittest.HeadSHA(t, root) != head)
+	}
+
+	hooks := t.TempDir()
+	gittest.WriteFile(t, filepath.Join(hooks, "commit-msg"), "#!/bin/sh\nexit 1\n")
+	if err := os.Chmod(filepath.Join(hooks, "commit-msg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "config", "core.hooksPath", hooks)
+	rec = postBacklog(t, h, form)
+	if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "backlog=") {
+		t.Fatalf("refused commit: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	if gittest.HeadSHA(t, root) != head || readLayout(t, root) != groupedLayout {
+		t.Fatalf("a refused commit left effects:\n%s", readLayout(t, root))
+	}
+	if st := gittest.Output(t, root, "status", "--porcelain"); st != "" {
+		t.Fatalf("a refused commit left the tree dirty:\n%s", st)
+	}
+	gittest.Run(t, root, "config", "--unset", "core.hooksPath")
+	if rec := postBacklog(t, h, form); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/#backlog" {
+		t.Fatalf("retry: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	if readLayout(t, root) != groupedLayout+"\n# Soon\n" {
+		t.Fatalf("retry layout:\n%s", readLayout(t, root))
+	}
+}
+
+// Saving a heading's note checks only the Backlog revision: a Docket
+// reorder made after the page rendered does not refuse it, and both edits
+// survive. A Backlog change in between refuses it with the typed text
+// carried back to the page.
+func TestNoteSaveSurvivesADocketReorder(t *testing.T) {
+	root := layoutBoard(t)
+	docketRuns(t, root, "moe/b", "beta/d")
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+	shown := backlog.Read(root).Hash
+	t.Chdir(root)
+	var out, errb bytes.Buffer
+	if code := runDocketAdd([]string{"beta/d", "--before", "moe/b"}, &out, &errb); code != 0 {
+		t.Fatalf("reorder: %s", &errb)
+	}
+	rec := postBacklog(t, h, url.Values{"action": {"edit-heading"}, "group": {"Release"}, "name": {"Release"}, "note": {"Only the note."}, "layout": {shown}})
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/#backlog" {
+		t.Fatalf("note save after a docket reorder: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	if d, _ := docket.Read(root); string(d.Body) != "- beta/d\n- moe/b\n" {
+		t.Fatalf("docket %q", d.Body)
+	}
+	if got := readLayout(t, root); got != strings.Replace(groupedLayout, "> Ship it.", "> Only the note.", 1) || strings.Count(got, ">") != 1 {
+		t.Fatalf("layout:\n%s", got)
+	}
+	rec = postBacklog(t, h, url.Values{"action": {"edit-heading"}, "group": {"Release"}, "name": {"Release"}, "note": {"Typed again."}, "layout": {shown}})
+	loc := rec.Header().Get("Location")
+	if rec.Code != http.StatusSeeOther || !strings.Contains(loc, "backlog=stale") || !strings.Contains(loc, "draft_note=Typed+again.") {
+		t.Fatalf("stale note save: %d %s", rec.Code, loc)
+	}
+}

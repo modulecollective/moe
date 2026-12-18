@@ -75,7 +75,7 @@
   <span class="row-name"><a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>{{template "copyslug" (print .Project "/" .Run)}}{{if $.S.Hash}}<button class="bl-mv" type="button" data-bl-move aria-label="Move {{.Project}}/{{.Run}}…">⋯</button>{{end}}</span>
   {{template "rowbody" .}}
 </li>{{end}}{{end}}
-{{define "blgroup"}}{{$S := .S}}{{with .H}}<div class="bl-group{{if .Subgroup}} bl-sub{{end}}" data-bl-group="{{.Group}}" data-bl-sub="{{.Subgroup}}">
+{{define "blgroup"}}{{$S := .S}}{{with .H}}<div class="bl-group{{if .Subgroup}} bl-sub{{end}}" data-bl-group="{{.Group}}" data-bl-sub="{{.Subgroup}}"{{if and .Count $S.Docket}} data-bl-members="{{.Members}}"{{end}}>
   <div class="bl-head"{{if $S.Hash}} draggable="true"{{end}}>{{if $S.Hash}}<span class="bl-grip" aria-hidden="true">⠿</span>{{end}}<span class="bl-name">{{.Name}}</span><span class="n">{{.Count}}</span>
   {{if $S.Hash}}<details class="bl-menu"><summary aria-label="Actions for {{.Name}}">…</summary><div class="bl-pop">
     {{if and .Count $S.Docket}}<form method="post" action="/backlog"><input type="hidden" name="action" value="docket-group"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="subgroup" value="{{.Subgroup}}"><input type="hidden" name="layout" value="{{$S.Hash}}"><input type="hidden" name="docket" value="{{$S.Docket}}"><input type="hidden" name="members" value="{{.Members}}"><button type="submit">Add {{.Count}} to Docket</button></form>{{end}}

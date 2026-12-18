@@ -11,12 +11,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/backlog"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/push"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
+	"github.com/modulecollective/moe/internal/trailers"
 	"github.com/modulecollective/moe/internal/trailers/trailerstest"
 )
 
@@ -25,6 +27,31 @@ import (
 func docketAround(t *testing.T, root, key string) {
 	t.Helper()
 	docketRuns(t, root, "tele/before", key, "tele/after")
+}
+
+// layoutAround files key last under a noted heading, beside a neighbour
+// that must survive the key's retirement.
+func layoutAround(t *testing.T, root, key string) {
+	t.Helper()
+	gittest.WriteAndCommit(t, root, backlog.FileName, "# Next\n> Keep this note.\n\n- tele/side\n- "+key+"\n", "layout")
+}
+
+// layoutRetiredAt checks that commit edited backlog.md and that the
+// layout at HEAD and on disk kept the heading, its note and the neighbour
+// but not key.
+func layoutRetiredAt(t *testing.T, root, commit string) {
+	t.Helper()
+	files := strings.Fields(gittest.Output(t, root, "show", "--name-only", "--format=", commit))
+	if !slices.Contains(files, backlog.FileName) {
+		t.Fatalf("commit %s changes %v, want %s too", commit, files, backlog.FileName)
+	}
+	want := "# Next\n> Keep this note.\n\n- tele/side\n"
+	if got := gittest.Output(t, root, "show", "HEAD:"+backlog.FileName); got != strings.TrimSuffix(want, "\n") {
+		t.Errorf("layout at HEAD = %q, want %q", got, want)
+	}
+	if st := gittest.Output(t, root, "status", "--porcelain", "--", backlog.FileName); st != "" {
+		t.Errorf("backlog.md is not settled:\n%s", st)
+	}
 }
 
 // assertSettledIn checks that commit changed run.json and docket.md
@@ -139,6 +166,7 @@ func TestMergeRecordDropsDocketEntry(t *testing.T) {
 	f := newPushFixture(t)
 	key := f.projectID + "/" + f.runID
 	docketAround(t, f.root, key)
+	layoutAround(t, f.root, key)
 
 	if stdout, stderr, code := f.runInRoot("sdlc", "push", key); code != 0 {
 		t.Fatalf("push exit=%d\nstdout=%s\nstderr=%s", code, stdout, stderr)
@@ -149,6 +177,7 @@ func TestMergeRecordDropsDocketEntry(t *testing.T) {
 	}
 	assertSettledIn(t, f.root, record, filepath.Join(run.Dir(f.projectID, f.runID), "run.json"),
 		"- tele/before\n- tele/after\n", "MoE-Merged: "+f.tipSHA, "MoE-Docket-Removed: "+key)
+	layoutRetiredAt(t, f.root, record)
 }
 
 // pendingDocketFixture is a docketed push fixture whose run sits between
@@ -163,6 +192,7 @@ func pendingDocketFixture(t *testing.T) (*pushFixture, string, func()) {
 	trailerstest.SeedRun(t, f.root, "beta", "before", "sdlc", run.StatusInProgress)
 	trailerstest.SeedRun(t, f.root, "beta", "after", "sdlc", run.StatusInProgress)
 	docketRuns(t, f.root, "beta/before", key, "beta/after")
+	gittest.WriteAndCommit(t, f.root, backlog.FileName, "# Next\n> Keep this note.\n\n- "+key+"\n", "layout")
 	lift := failMergeRecordCommits(t, f.root)
 	if _, stderr, code := f.runInRoot("sdlc", "push", key); code == 0 {
 		t.Fatalf("expected the record commit to fail; stderr=%s", stderr)
@@ -209,7 +239,7 @@ func TestPendingMergeRecordLeavesTheDocketWritable(t *testing.T) {
 
 	assertDocketSettledAt(t, f.root, "- beta/before\n- "+key+"\n- beta/after\n")
 	p := readPendingRecord(t, f)
-	if slices.Contains(p.Paths, docket.FileName) || strings.Contains(p.Msg, "MoE-Docket") {
+	if slices.Contains(p.Paths, docket.FileName) || slices.Contains(p.Paths, backlog.FileName) || strings.Contains(p.Msg, "MoE-Docket") {
 		t.Fatalf("pending record still carries the docket drop: paths=%v\n%s", p.Paths, p.Msg)
 	}
 	if !strings.Contains(p.Msg, "MoE-Merged: "+f.tipSHA+"\n") || !strings.HasPrefix(p.Msg, "Push "+key+" — merged\n\n") {
@@ -220,7 +250,20 @@ func TestPendingMergeRecordLeavesTheDocketWritable(t *testing.T) {
 		t.Fatalf("pending paths missing %s: %v", runJSON, p.Paths)
 	}
 
-	// The operator's write commits with the record still pending.
+	// The layout is back at HEAD, and a layout write commits with the
+	// record still pending.
+	if st := gittest.Output(t, f.root, "status", "--porcelain", "--", backlog.FileName); st != "" {
+		t.Fatalf("backlog.md is not settled:\n%s", st)
+	}
+	if _, err := backlogWrite(f.root, backlog.Read(f.root).Hash, "Backlog: add Later", trailers.Block{},
+		func(cur *backlog.Layout, _ error, _ map[string]bool) (*backlog.Layout, error) {
+			return cur, cur.AddGroup("Later", "")
+		}); err != nil {
+		t.Fatalf("layout write while the record is pending: %v", err)
+	}
+	onlyChanged(t, f.root, "HEAD", backlog.FileName)
+
+	// The operator's docket write commits with the record still pending.
 	if stdout, stderr, code := f.runInRoot("docket", "rm", "beta/after"); code != 0 {
 		t.Fatalf("docket rm while the record is pending: exit=%d\nstdout=%s\nstderr=%s", code, stdout, stderr)
 	}
@@ -247,8 +290,8 @@ func TestPendingMergeRecordLeavesTheDocketWritable(t *testing.T) {
 		t.Fatal("no merge record commit after the resume")
 	}
 	files := strings.Fields(gittest.Output(t, f.root, "show", "--name-only", "--format=", record))
-	if slices.Contains(files, docket.FileName) || !slices.Contains(files, runJSON) {
-		t.Fatalf("resumed record changes %v, want run.json and no docket", files)
+	if slices.Contains(files, docket.FileName) || slices.Contains(files, backlog.FileName) || !slices.Contains(files, runJSON) {
+		t.Fatalf("resumed record changes %v, want run.json and neither list", files)
 	}
 	assertDocketTrailers(t, f.root, record)
 	if sha := push.MergedSHA(f.root, f.projectID, f.runID); sha != f.tipSHA {
@@ -354,6 +397,7 @@ func TestReconcileDropsDocketEntry(t *testing.T) {
 			f := newReconcileFixture(t, run.StatusPushed)
 			key := f.projectID + "/" + f.runID
 			docketAround(t, f.root, key)
+			layoutAround(t, f.root, key)
 			fakeGh(t, map[string]string{f.prURL: payload})
 			var stdout, stderr bytes.Buffer
 			if err := reconcilePushedRuns(f.root, "", reconcileVia{}, &stdout, &stderr); err != nil {
@@ -367,6 +411,7 @@ func TestReconcileDropsDocketEntry(t *testing.T) {
 			}
 			assertSettledIn(t, f.root, "HEAD", filepath.Join(run.Dir(f.projectID, f.runID), "run.json"),
 				"- tele/before\n- tele/after\n", "MoE-Docket-Removed: "+key)
+			layoutRetiredAt(t, f.root, "HEAD")
 		})
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	backlogpkg "github.com/modulecollective/moe/internal/backlog"
 	"io"
 	"strconv"
 	"strings"
@@ -45,7 +46,7 @@ type runListRequest struct {
 	Backlog  bool   `json:"backlog"`
 }
 
-var runListOperation = sharedRead("", "List the top runs (on the docket, running, or waiting for the operator's answer), then the backlog of every other open run; only the backlog when backlog is true; completed runs too when all is true.",
+var runListOperation = sharedRead("", "List the top runs (on the docket, running, or waiting for the operator's answer), then the backlog of every other open run in its saved layout order (each row's Group and Subgroup name its heading); only the backlog when backlog is true; completed runs too when all is true.",
 	properties{"project": textProperty, "workflow": textProperty, "all": conversation.ToolProperty{Type: "boolean"}, "backlog": conversation.ToolProperty{Type: "boolean"}}, nil, viewed(listRuns, boardRows))
 
 func listRuns(_ context.Context, root string, q runListRequest) ([]dash.Row, error) {
@@ -92,8 +93,8 @@ func runRunList(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "")
 		moePrintln(stderr, "One line per run: <rank> <TAB> <project>/<slug> <TAB> <workflow> <TAB> <note>.")
 		moePrintln(stderr, "Top runs first: running or asking off the docket (rank -), then the")
-		moePrintln(stderr, "docket in order (its rank); then the backlog and completed runs (no rank),")
-		moePrintln(stderr, "newest first.")
+		moePrintln(stderr, "docket in order (its rank); then the backlog in its saved order (moe backlog),")
+		moePrintln(stderr, "then completed runs (no rank), newest first.")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -111,6 +112,9 @@ func runRunList(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		moePrintf(stderr, "%v\n", err)
 		return 1
+	}
+	if d := backlogpkg.Read(root); d.Err != nil {
+		moePrintf(stderr, "%v — the backlog is listed newest first\n", d.Err)
 	}
 	for _, row := range rows {
 		fmt.Fprintln(stdout, strings.Join([]string{rankColumn(row), row.Project + "/" + row.Run, row.Workflow, dash.NoteWithControl(row)}, "\t"))

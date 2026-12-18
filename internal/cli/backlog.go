@@ -504,6 +504,11 @@ type backlogView struct {
 }
 
 func readBacklogView(root string) (backlogView, backlog.View, error) {
+	// Which runs the Backlog shows depends on the docket: an unmigrated
+	// docket.txt refuses rather than reading as an empty docket.
+	if _, err := docket.Read(root); errors.Is(err, docket.ErrLegacy) {
+		return backlogView{}, backlog.View{}, err
+	}
 	snap, err := gatherDashSnapshot(root, time.Now(), dashFilter{})
 	if err != nil {
 		return backlogView{}, backlog.View{}, err

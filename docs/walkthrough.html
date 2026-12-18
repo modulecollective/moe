@@ -231,7 +231,8 @@ td:first-child { white-space: nowrap; }
   <h2>The bureaucracy tree, trimmed</h2>
 <pre class="tree">bureaucracy/
   bureaucracy.conf  model-stylesheet.css  overrides.json
-  docket.txt            <span class="c"># what the machine may start, in order</span>
+  docket.md             <span class="c"># what the machine may start, in order</span>
+  backlog.md            <span class="c"># the Backlog's groups and order; admits nothing</span>
   conversation/         <span class="c"># the MoE conversation</span>
   lore/                 <span class="c"># portable facts, one file each</span>
   projects/&lt;p&gt;/
@@ -566,7 +567,8 @@ td:first-child { white-space: nowrap; }
   <span class="kicker">E · The machine</span>
   <h2>The docket</h2>
   <ul>
-    <li><code>docket.txt</code>: one <code>&lt;project&gt;/&lt;slug&gt;</code> per line, in the order to start them.</li>
+    <li><code>docket.md</code>: one <code>- &lt;project&gt;/&lt;slug&gt;</code> bullet per entry, in the order to start them.</li>
+    <li><code>backlog.md</code> groups the Backlog; dragging a heading onto the docket adds its runs, nothing else does.</li>
     <li>Only the head starts; a stuck head holds everything below it.</li>
     <li><code>internal/docket</code>: a locked, atomic replace, checked against the hash read.</li>
     <li>One writer for the CLI, the web page, the conversation and the walker.</li>
