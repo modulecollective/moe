@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // An armed test serve discovers its host. On a box running a real Rex
@@ -130,18 +131,19 @@ func TestRexWaitIsOnlyAWakeup(t *testing.T) {
 
 // TestRexQuickWaitIsPaced: a wait that returns at once while the guarded
 // read shows no exit must not spin the watcher, whatever the wait said. A
-// job killed by a signal is the real case: Rex reports exit_code -1, which
-// is no exit, and its wait returns at once every time. The watcher reads
-// once more after a quick wait, then sleeps rexRetryDelay before each later
-// read, and names a rejected exit once.
+// code the read rejects is the real case: Rex's wait returns at once every
+// time for a block that has one. The watcher reads once more after a quick
+// wait, then sleeps rexRetryDelay before each later read, and names a
+// rejected exit once.
 func TestRexQuickWaitIsPaced(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		arrange func(*fakeRex)
 		logged  int
 	}{
-		{"signal death", func(f *fakeRex) { f.autoExit(-1) }, 1},
+		{"rejected code", func(f *fakeRex) { f.autoExit(-2) }, 1},
 		{"payload, status 0", func(f *fakeRex) { f.reply("wait", `{"exit_code":0}`, 0) }, 0},
+		{"signal payload, status 1", func(f *fakeRex) { f.reply("wait", `{"exit_code":-1,"error":"signal: killed"}`, 1) }, 0},
 		{"empty, status 1", func(f *fakeRex) { f.reply("wait", "", 1) }, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -169,28 +171,62 @@ func TestRexQuickWaitIsPaced(t *testing.T) {
 			if len(gate.rideEndedList()) != 0 {
 				t.Error("a quick wait was taken as an exit")
 			}
-			if got := strings.Count(log.String(), "reports exit_code -1"); got != tc.logged {
+			if got := strings.Count(log.String(), "reports exit_code -2"); got != tc.logged {
 				t.Errorf("log names the rejected exit %d times, want %d:\n%s", got, tc.logged, log.String())
 			}
+			if fake.called("do capture") || fake.called("do rename") || fake.called("do close") {
+				t.Errorf("rex calls = %q, want no mutation without an exit", fake.calls())
+			}
+			testRex(s.children).cancel()
+			waitRexWorkers(t, testRex(s.children))
 		})
 	}
 }
 
-// TestRexExitEvidenceIsStrict: only an explicit integer exit in 0–255 is
-// an exit; a missing, null, negative or fractional code is none.
+// TestRexExitEvidenceIsStrict: only an explicit integer exit in 0–255, or
+// Rex's -1 for an exit without a code, is an exit; a missing, null, other
+// negative or fractional code is none, and the reason never classifies.
 func TestRexExitEvidenceIsStrict(t *testing.T) {
+	reason := func(s string) *string { return &s }
 	for _, tc := range []struct {
 		raw    string
+		why    *string
 		code   int
 		exited bool
+		err    string
 	}{
-		{``, 0, false}, {`null`, 0, false}, {`-1`, 0, false}, {`256`, 0, false}, {`1.5`, 0, false}, {`"0"`, 0, false},
-		{`0`, 0, true}, {`17`, 17, true}, {`255`, 255, true},
+		{``, nil, 0, false, ""}, {`null`, nil, 0, false, ""}, {`-2`, nil, 0, false, ""}, {`256`, nil, 0, false, ""},
+		{`1.5`, nil, 0, false, ""}, {`-1.0`, nil, 0, false, ""}, {`"0"`, nil, 0, false, ""}, {`"-1"`, nil, 0, false, ""},
+		{``, reason("signal: killed"), 0, false, ""}, {`-2`, reason("signal: killed"), 0, false, ""},
+		{`0`, nil, 0, true, ""}, {`0`, reason("signal: killed"), 0, true, ""}, {`17`, nil, 17, true, "exit status 17"},
+		{`137`, reason("exit status 137"), 137, true, "exit status 137"}, {`255`, nil, 255, true, "exit status 255"},
+		{`-1`, nil, -1, true, "Rex job exited without a code"},
+		{`-1`, reason(""), -1, true, "Rex job exited without a code"},
+		{`-1`, reason("signal: killed"), -1, true, "Rex job exited without a code: signal: killed"},
+		{`-1`, reason("not a signal at all"), -1, true, "Rex job exited without a code: not a signal at all"},
+		{`-1`, reason("  signal: terminated\nand more\x1b[31m"), -1, true, "Rex job exited without a code: signal: terminated"},
+		{`-1`, reason("a\tb\x07c"), -1, true, "Rex job exited without a code: a bc"},
 	} {
-		code, exited := rexReply{ExitCode: []byte(tc.raw)}.exit()
-		if code != tc.code || exited != tc.exited {
-			t.Errorf("exit(%q) = %d, %t; want %d, %t", tc.raw, code, exited, tc.code, tc.exited)
+		out, exited := rexReply{ExitCode: []byte(tc.raw), ExitError: tc.why}.exit()
+		if out.code != tc.code || exited != tc.exited {
+			t.Errorf("exit(%q, %v) = %d, %t; want %d, %t", tc.raw, tc.why, out.code, exited, tc.code, tc.exited)
 		}
+		got := ""
+		if err := out.err(); err != nil {
+			got = err.Error()
+		}
+		if exited && got != tc.err {
+			t.Errorf("exit(%q) error = %q, want %q", tc.raw, got, tc.err)
+		}
+	}
+	long := strings.Repeat("é", 200)
+	out, _ := rexReply{ExitCode: []byte(`-1`), ExitError: &long}.exit()
+	if len(out.reason) > rexReasonLimit+len("…") || !utf8.ValidString(out.reason) || !strings.HasSuffix(out.reason, "…") {
+		t.Errorf("long reason = %d bytes %q, want at most %d, valid UTF-8, marked as cut", len(out.reason), out.reason, rexReasonLimit)
+	}
+	var withCode interface{ ExitCode() int }
+	if errors.As(out.err(), &withCode) || quotaDeferred(out.err()) {
+		t.Error("an exit without a code carries a status")
 	}
 }
 

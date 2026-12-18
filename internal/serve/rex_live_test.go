@@ -252,12 +252,13 @@ func TestRexLiveAdapter(t *testing.T) {
 	}
 }
 
-// TestRexLiveSignalDeathIsPaced drives a job that kills itself with
-// SIGKILL through the production watcher against a private Rex server.
-// Rex reports its exit_code as -1, which is no exit, and its wait returns
-// at once; the watcher must sleep between reads rather than spin. Set
-// MOE_REX_LIVE=1 to run it; it needs local sockets.
-func TestRexLiveSignalDeathIsPaced(t *testing.T) {
+// TestRexLiveSignalDeathSettles drives handoffs that kill themselves with
+// SIGKILL and SIGTERM through the production watcher against a private Rex
+// server. Rex reports each exit as -1 with its reason; the launch must
+// settle as a failure naming it, with the screen acknowledged and kept,
+// in a bounded number of Rex calls. Set MOE_REX_LIVE=1 to run it; it needs
+// local sockets.
+func TestRexLiveSignalDeathSettles(t *testing.T) {
 	if os.Getenv("MOE_REX_LIVE") == "" {
 		t.Skip("set MOE_REX_LIVE=1 to drive a private Rex server")
 	}
@@ -265,6 +266,9 @@ func TestRexLiveSignalDeathIsPaced(t *testing.T) {
 	rexRetryDelay = time.Second
 	t.Cleanup(func() { rexRetryDelay = prevDelay })
 	r := startLiveRex(t)
+	if out, err := exec.Command(r.bin, "--autostart=false", "version", "--json").Output(); err == nil {
+		t.Logf("rex version: %s", strings.Join(strings.Fields(string(out)), " "))
+	}
 	// Count serve's Rex calls by operation: argv is
 	// --autostart=false --timeout T OP ...
 	calls := filepath.Join(r.dir, "calls")
@@ -288,7 +292,7 @@ func TestRexLiveSignalDeathIsPaced(t *testing.T) {
 	rexBin = counter
 	t.Cleanup(func() { rexBin = prev })
 
-	store, l := conversationJobFixture(t)
+	store, first := conversationJobFixture(t)
 	if err := os.MkdirAll(filepath.Join(store.Root, ".moe"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -297,32 +301,147 @@ func TestRexLiveSignalDeathIsPaced(t *testing.T) {
 		t.Fatalf("discovery: %v", err)
 	}
 	t.Cleanup(func() { h.cancel(); waitRexWorkers(t, h) })
-	killer := filepath.Join(t.TempDir(), "killer")
-	if err := os.WriteFile(killer, []byte("#!/bin/sh\nkill -9 $$\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	s, jobs := conversationJobServer(t, store, killer)
+	s, jobs := conversationJobServer(t, store, "unused")
 	installTestRex(s.children, h)
-	if err := dueTick(jobs); err != nil {
+	var notifications int
+	s.children.notify = func(string, error) { notifications++ }
+
+	for i, tc := range []struct{ signal, reason string }{{"KILL", "signal: killed"}, {"TERM", "signal: terminated"}} {
+		l := first
+		if i > 0 {
+			l = prepareConversationJob(t, store, "signal-"+tc.signal)
+		}
+		killer := filepath.Join(t.TempDir(), "killer")
+		if err := os.WriteFile(killer, []byte("#!/bin/sh\necho before-"+tc.signal+"\nsleep 1\nkill -"+tc.signal+" $$\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		s.opts.MoeBin = killer
+		waits, reads := count("wait"), count("do")
+		if err := dueTick(jobs); err != nil {
+			t.Fatal(err)
+		}
+		child, ok := s.children.get(conversationChildPrefix + l.ID)
+		if !ok {
+			got, err := store.ReadLaunch(l.ID)
+			t.Fatalf("%s: not launched: %+v %v\n%s", tc.signal, got.Events, err, log.String())
+		}
+		select {
+		case <-child.settled:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("%s: job did not settle: %s", tc.signal, log.String())
+		}
+		got := jobResult(t, store, l.ID, "failed")
+		dispatch, _ := launchEvidence(got, conversation.LaunchDispatching)
+		receipt, _ := launchEvidence(got, conversation.LaunchHostReceipt)
+		exit, noCode := launchEvidence(got, conversation.LaunchExitedWithoutCode)
+		t.Logf("SIG%s: instance %s session %s block %s: %s; report %q; %d waits, %d rex do calls", tc.signal, dispatch.Instance, dispatch.Session, receipt.Job, exit.Detail, got.Report().Detail, count("wait")-waits, count("do")-reads)
+		if _, numeric := launchEvidence(got, conversation.LaunchExited); numeric || !noCode || exit.Detail != "Rex job exited without a code: "+tc.reason || exit.ExitCode != nil {
+			t.Fatalf("%s: live evidence: %+v", tc.signal, got.Events)
+		}
+		if !strings.Contains(child.tail(), "before-"+tc.signal) {
+			t.Errorf("%s: tail %q, want the screen", tc.signal, child.tail())
+		}
+		if n := count("wait") - waits; n > 4 {
+			t.Errorf("%s: %d waits before settling, want a bounded few", tc.signal, n)
+		}
+		blocks, absent, err := h.list(dispatch.Instance, dispatch.Session)
+		kept := false
+		for _, b := range blocks {
+			kept = kept || (b.ID == receipt.Job && b.Label == "done:"+conversationChildPrefix+l.ID)
+		}
+		if err != nil || absent || !kept {
+			t.Fatalf("%s: failed screen not kept and acknowledged: %+v %t %v", tc.signal, blocks, absent, err)
+		}
+		if strings.Contains(log.String(), "not an exit status") {
+			t.Errorf("%s: the exit was rejected:\n%s", tc.signal, log.String())
+		}
+	}
+	if notifications != 0 {
+		t.Errorf("%d ride notifications for handoffs", notifications)
+	}
+}
+
+// TestRexLiveSignalDeathRide drives a heartbeat ride killed by SIGKILL
+// through the production adapter against a private Rex server: one failure
+// notification and backoff charge, the screen acknowledged and kept, then
+// after the cooldown the next ride closes it under the same -1 before it
+// launches. Set MOE_REX_LIVE=1 to run it; it needs local sockets.
+func TestRexLiveSignalDeathRide(t *testing.T) {
+	if os.Getenv("MOE_REX_LIVE") == "" {
+		t.Skip("set MOE_REX_LIVE=1 to drive a private Rex server")
+	}
+	r := startLiveRex(t)
+	var log syncBuf
+	t.Cleanup(func() { t.Logf("serve log:\n%s", log.String()) })
+	prev := rexBin
+	rexBin = r.bin
+	t.Cleanup(func() { rexBin = prev })
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".moe"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the first wait", func() bool { return count("wait") >= 1 })
-	start, reads := count("wait"), count("do")
-	time.Sleep(4 * time.Second)
-	waits := count("wait") - start
-	t.Logf("in 4 s after the first wait: %d waits, %d rex do calls", waits, count("do")-reads)
-	// About one wait per second; unpaced it is dozens a second.
-	if waits > 7 {
-		t.Errorf("%d waits in 4 s, want at most 7", waits)
+	h, err := discoverRex(root, &log)
+	if err != nil || h == nil {
+		t.Fatalf("discovery: %v", err)
 	}
-	if !strings.Contains(log.String(), "reports exit_code -1") {
-		t.Errorf("log does not name the rejected exit:\n%s", log.String())
-	}
-	got, err := store.ReadLaunch(l.ID)
-	if err != nil {
+	t.Cleanup(func() { h.cancel(); waitRexWorkers(t, h) })
+	killer := filepath.Join(t.TempDir(), "killer")
+	if err := os.WriteFile(killer, []byte("#!/bin/sh\necho before-kill\nsleep 1\nkill -9 $$\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, exited := launchEvidence(got, conversation.LaunchExited); exited {
-		t.Fatalf("a signal death was recorded as an exit: %+v", got.Events)
+	gate := &fakeHeartbeat{due: []string{DocketSubject}}
+	s := newTestServer(t, Options{Root: root, MoeBin: killer, Heartbeat: gate, Logger: &log})
+	installTestRex(s.children, h)
+	var notified []error
+	s.children.notify = func(_ string, err error) { notified = append(notified, err) }
+
+	s.heartbeatTick()
+	c, ok := s.children.get(heartbeatChildPrefix + DocketSubject)
+	if !ok {
+		t.Fatalf("ride not launched:\n%s", log.String())
+	}
+	select {
+	case <-c.settled:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("ride did not settle:\n%s", log.String())
+	}
+	_, exitErr := c.snapshot()
+	job := h.jobOf(c)
+	t.Logf("ride: instance %s session %s block %s: %v; notified %v; fails %d skip %d", job.instance, job.session, job.block, exitErr, notified, s.heartbeat.fails[DocketSubject], s.heartbeat.skip[DocketSubject])
+	if exitErr == nil || exitErr.Error() != "Rex job exited without a code: signal: killed" || len(notified) != 1 || s.heartbeat.fails[DocketSubject] != 1 || !strings.Contains(c.tail(), "before-kill") {
+		t.Fatalf("ride failure not reported once: %v, %v, %v, tail %q", exitErr, notified, s.heartbeat.fails, c.tail())
+	}
+	blocks, _, err := h.list(job.instance, job.session)
+	kept := false
+	for _, b := range blocks {
+		kept = kept || (b.ID == job.block && b.Label == "done:"+job.label)
+	}
+	if err != nil || !kept {
+		t.Fatalf("failed screen not kept and acknowledged: %+v %v", blocks, err)
+	}
+
+	sleeper := filepath.Join(t.TempDir(), "sleeper")
+	if err := os.WriteFile(sleeper, []byte("#!/bin/sh\nexec sleep 600\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.opts.MoeBin = sleeper
+	s.heartbeatTick() // cooldown
+	if next, _ := s.children.get(heartbeatChildPrefix + DocketSubject); next != c {
+		t.Fatal("cooldown did not hold the next ride")
+	}
+	s.heartbeatTick()
+	next, _ := s.children.get(heartbeatChildPrefix + DocketSubject)
+	if next == c {
+		t.Fatalf("next ride did not launch:\n%s", log.String())
+	}
+	blocks, _, err = h.list(job.instance, job.session)
+	t.Logf("after the next ride: %+v", blocks)
+	for _, b := range blocks {
+		if b.ID == job.block {
+			t.Fatalf("kept screen not closed before the next ride: %+v %v", blocks, err)
+		}
+	}
+	if err != nil || len(blocks) != 1 || blocks[0].Label != job.label {
+		t.Fatalf("next ride's block: %+v %v", blocks, err)
 	}
 }

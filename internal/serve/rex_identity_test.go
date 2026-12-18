@@ -39,7 +39,7 @@ func lastUnknown(l conversation.Launch) string {
 func TestRexRestartConfersNoConversationExit(t *testing.T) {
 	for _, boundary := range []string{"startup", "late adoption", "in-flight wait", "due monitor pass"} {
 		for _, receipted := range []bool{true, false} {
-			for _, code := range []int{0, 1} {
+			for _, code := range []int{0, 1, rexNoExitCode} {
 				name := fmt.Sprintf("%s/receipt=%t/shell-exit=%d", boundary, receipted, code)
 				t.Run(name, func(t *testing.T) {
 					store, l := conversationJobFixture(t)

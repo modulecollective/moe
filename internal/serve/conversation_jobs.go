@@ -193,12 +193,9 @@ func (s *server) conversationHostExit(c *child, exitErr error) error {
 			return err
 		}
 	}
-	event := conversation.LaunchEvent{Kind: conversation.LaunchExited, Detail: "job host observed process exit"}
+	event := hostExitEvent(exitErr)
 	if errors.Is(exitErr, errRexBlockGone) {
-		event.Kind, event.Detail = conversation.LaunchUnknown, "recorded Rex block disappeared without an observed exit"
-	} else {
-		code := observedExitCode(exitErr)
-		event.ExitCode = &code
+		event = conversation.LaunchEvent{Kind: conversation.LaunchUnknown, Detail: "recorded Rex block disappeared without an observed exit"}
 	}
 	if err := s.writeLaunch(id, event); err != nil {
 		return err
@@ -209,6 +206,19 @@ func (s *server) conversationHostExit(c *child, exitErr error) error {
 		}
 	}
 	return nil
+}
+
+// hostExitEvent is the launch evidence of an exit a job host observed. The
+// watcher's callback and the launch monitor both build it here, so the same
+// observation proposes the same event and an exact retry is a no-op. A Rex
+// exit without a code is its own failure, never a made-up status.
+func hostExitEvent(exitErr error) conversation.LaunchEvent {
+	var noCode rexNoCode
+	if errors.As(exitErr, &noCode) {
+		return conversation.LaunchEvent{Kind: conversation.LaunchExitedWithoutCode, Detail: noCode.Error()}
+	}
+	code := observedExitCode(exitErr)
+	return conversation.LaunchEvent{Kind: conversation.LaunchExited, ExitCode: &code, Detail: "job host observed process exit"}
 }
 
 // Host readers may retry a failed receipt while retaining the resource. Their
@@ -495,12 +505,12 @@ func (j *conversationJobs) check(ctx context.Context, l conversation.Launch, sch
 		if hostErr == nil && known {
 			var r rexReply
 			r, hostErr = h.inspect(h.jobOf(child))
-			if code, exited := r.exit(); hostErr == nil && !r.Gone && exited {
+			if out, exited := r.exit(); hostErr == nil && !r.Gone && exited {
 				// The watcher performs eventual host acknowledgment; this read can
 				// durably settle a dropped wait without interpreting terminal text.
 				hostErr = record(conversation.LaunchEvent{Kind: conversation.LaunchHostReceipt, Host: child.host, Job: child.job})
 				if hostErr == nil {
-					hostErr = record(conversation.LaunchEvent{Kind: conversation.LaunchExited, ExitCode: &code, Detail: "job host observed process exit"})
+					hostErr = record(hostExitEvent(out.err()))
 				}
 				s.children.spawnMu.Unlock()
 				return wrote, hostErr

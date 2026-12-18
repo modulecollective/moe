@@ -155,13 +155,17 @@ func (h *rexHost) closeRetained(kept rexJob, code *int) error {
 	return nil
 }
 
-// observedCode is the exit code a reported child's error carries.
+// observedCode is the exit code a reported child's error carries, as the
+// guarded program compares it: rexNoExitCode for an exit without a code.
 func observedCode(exitErr error) (int, bool) {
 	if exitErr == nil {
 		return 0, true
 	}
 	if errors.Is(exitErr, errRexBlockGone) {
 		return 0, false
+	}
+	if errors.As(exitErr, new(rexNoCode)) {
+		return rexNoExitCode, true
 	}
 	var exited interface{ ExitCode() int }
 	if errors.As(exitErr, &exited) {
@@ -229,7 +233,8 @@ func (h *rexHost) hold(id, block, reason string) *child {
 // leaves the child unsettled: a conversation launch records why its exit
 // is unknown, and a heartbeat holds the automatic slot.
 func (h *rexHost) watch(c *child, job rexJob, logger io.Writer) {
-	code, err := h.waitExit(job)
+	out, err := h.waitExit(job)
+	code := out.code
 	if errors.Is(err, context.Canceled) {
 		return
 	}
@@ -237,12 +242,9 @@ func (h *rexHost) watch(c *child, job rexJob, logger io.Writer) {
 		h.obsolete(c, job, err)
 		return
 	}
-	var exitErr error
-	switch {
-	case err != nil:
+	exitErr := out.err()
+	if err != nil {
 		exitErr = err
-	case code != 0:
-		exitErr = rexExit(code)
 	}
 	if err == nil {
 		// A failed capture costs the tail, never the exit.
@@ -448,6 +450,7 @@ func (h *rexHost) adopt() error {
 			bound := dispatch.Instance == instance && dispatch.Session == session
 			receipt, receipted := launchEvidence(l, conversation.LaunchHostReceipt)
 			exit, exited := launchEvidence(l, conversation.LaunchExited)
+			_, noCode := launchEvidence(l, conversation.LaunchExitedWithoutCode)
 			switch {
 			case !bound:
 				h.logf("rex: block %s (%s) is not bound to instance %s; leaving it alone", b.ID, b.Label, instance)
@@ -456,8 +459,14 @@ func (h *rexHost) adopt() error {
 					cleanups = append(cleanups, cleanup{job: job, label: b.Label, code: *exit.ExitCode})
 				}
 			case l.Settled():
-				if receipted && receipt.Job == b.ID && exited {
+				switch {
+				case !receipted || receipt.Job != b.ID:
+				case exited:
 					cleanups = append(cleanups, cleanup{job: job, label: b.Label, code: *exit.ExitCode, finished: true})
+				case noCode:
+					// Only the outstanding rename, guarded by the same -1;
+					// the failed screen stays for the operator.
+					cleanups = append(cleanups, cleanup{job: job, label: b.Label, code: rexNoExitCode, finished: true})
 				}
 			default:
 				if prior, ok := h.children.get(owned.id); ok && !prior.isSettled() {

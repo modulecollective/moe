@@ -323,10 +323,11 @@ func (h *rexHost) inspect(job rexJob) (rexReply, error) {
 	return r, nil
 }
 
-// waitExit returns the job's exit code once its own server instance
-// reports an explicit one, errRexBlockGone once that instance proves the
-// block absent, an identity error once another instance answers, or ctx's
-// error once shutdown cancels the watch.
+// waitExit returns the job's exit once its own server instance reports
+// one — a code in 0–255, or an exit without a code, which a signal causes —
+// errRexBlockGone once that instance proves the block absent, an identity
+// error once another instance answers, or ctx's error once shutdown cancels
+// the watch.
 //
 // Only the guarded process read is evidence. `rex wait` is a bounded wake-up
 // between reads: its payload, its status and its disconnects prove nothing.
@@ -334,22 +335,22 @@ func (h *rexHost) inspect(job rexJob) (rexReply, error) {
 // A wait that returns quickly is followed by one read at once (a restart
 // ends a wait that way, and so does a real exit). A second quick return in
 // a row with still no exit from the read sleeps rexRetryDelay before the
-// next read, whatever the wait said: a job killed by a signal makes Rex's
-// wait return at once forever with an exit_code of -1 the read rejects.
-func (h *rexHost) waitExit(job rexJob) (int, error) {
+// next read, whatever the wait said: a wait can return at once forever
+// while the read reports a code it rejects.
+func (h *rexHost) waitExit(job rexJob) (rexOutcome, error) {
 	quick, reported := false, false
 	for {
 		r, err := h.inspect(job)
 		switch {
 		case errors.Is(err, errRexIdentity):
-			return 0, err
+			return rexOutcome{}, err
 		case err != nil:
 			h.logf("rex: can't read block %s: %v — retrying", job.block, err)
 		case r.Gone:
-			return 0, errRexBlockGone
+			return rexOutcome{}, errRexBlockGone
 		default:
-			if code, ok := r.exit(); ok {
-				return code, nil
+			if out, ok := r.exit(); ok {
+				return out, nil
 			}
 			if raw := bytes.TrimSpace(r.ExitCode); !reported && len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
 				reported = true
@@ -357,7 +358,7 @@ func (h *rexHost) waitExit(job rexJob) (int, error) {
 			}
 		}
 		if h.ctx.Err() != nil {
-			return 0, h.ctx.Err()
+			return rexOutcome{}, h.ctx.Err()
 		}
 		pace := err != nil
 		if !pace {
@@ -369,12 +370,12 @@ func (h *rexHost) waitExit(job rexJob) (int, error) {
 			pace, quick = fast && quick, fast
 		}
 		if h.ctx.Err() != nil {
-			return 0, h.ctx.Err()
+			return rexOutcome{}, h.ctx.Err()
 		}
 		if pace {
 			select {
 			case <-h.ctx.Done():
-				return 0, h.ctx.Err()
+				return rexOutcome{}, h.ctx.Err()
 			case <-time.After(rexRetryDelay):
 			}
 		}
@@ -407,7 +408,11 @@ func (h *rexHost) mutate(ctx context.Context, op string, job rexJob, label strin
 	case r.Running:
 		return r, false, fmt.Errorf("rex block %s has no exit to act on", job.block)
 	case r.Disagree:
-		return r, false, fmt.Errorf("rex block %s exit disagrees with the recorded %d", job.block, *code)
+		got := "another exit"
+		if out, ok := r.exit(); ok {
+			got = fmt.Sprintf("exit_code %d", out.code)
+		}
+		return r, false, fmt.Errorf("rex block %s reports %s, not the recorded exit_code %d", job.block, got, *code)
 	case !r.Done && op != "capture":
 		return r, false, fmt.Errorf("rex %s block %s: %w", op, job.block, errRexReply)
 	}

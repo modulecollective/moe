@@ -380,19 +380,21 @@ same Rex server running, picks it up rather than starting another, and Ctrl-C in
 its block is how to stop it. After reporting an exit, serve adds a `done:`
 prefix to the block's label; `done` acknowledges reporting, including a failed
 notification attempt. Successful blocks and quota deferrals close; failed
-screens stay readable until the next ride. Restart skips done blocks; the next
-ride cleans up those its own server instance made before launching. A crash
-between reporting and renaming can still duplicate a report, and failure
-cooldown remains process-local. With no recorded Rex identity and no reachable
-Rex server, rides run on serve's own terminals and stop with it. A recorded or
-unreadable identity holds new rides through discovery failures, even if the CLI
-is missing. Serve retries discovery and adoption on each heartbeat tick,
-including idle ticks, preserving known identity until replacement is recorded.
-Only the server's own guarded listing proving the session absent permits
-replacement. Session establishment and reconciliation must succeed before
-rides. An incompatible Rex discovery reply, including a server without the
-instance ID the guarded script checks, instead requires fixing the host and
-restarting serve. The startup log and `/serve` name which host is in use.
+screens stay readable until the next ride. A job a signal killed has no exit
+status: Rex reports its reason instead, and serve reports a failure naming it,
+for a ride or a handoff. Restart skips done blocks; the next ride cleans up
+those its own server instance made before launching. A crash between reporting
+and renaming can still duplicate a report, and failure cooldown remains
+process-local. With no recorded Rex identity and no reachable Rex server, rides
+run on serve's own terminals and stop with it. A recorded or unreadable identity
+holds new rides through discovery failures, even if the CLI is missing. Serve
+retries discovery and adoption on each heartbeat tick, including idle ticks,
+preserving known identity until replacement is recorded. Only the server's own
+guarded listing proving the session absent permits replacement. Session
+establishment and reconciliation must succeed before rides. An incompatible Rex
+discovery reply, including a server without the instance ID the guarded script
+checks, instead requires fixing the host and restarting serve. The startup log
+and `/serve` name which host is in use.
 
 The serve status at the foot of every page's side nav opens `/serve`, which
 holds the **Docket rides** switch; see [The
@@ -1171,8 +1173,8 @@ serve started carries no instance, so the new serve holds a ride's slot and
 leaves a handoff `launch status unknown`. [Rex Server
 Replacement](#rex-server-replacement) says how to settle each. Keep older MoE
 binaries off a journal the new one has written: launch records now carry the
-instance and session, and a stop the operator confirmed, which a strict older
-reader refuses.
+instance and session, a stop the operator confirmed and a Rex exit without a
+code (`exited_without_code`), which a strict older reader refuses.
 
 Docket membership changes made before the journal started recording docket
 trailers have unknown history. An eligible legacy run may be admitted by a

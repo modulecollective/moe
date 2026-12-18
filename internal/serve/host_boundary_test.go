@@ -23,7 +23,11 @@ func TestRexExitEvidenceRequiresPresence(t *testing.T) {
 		{`{}`, false, false, 0}, {`null`, false, false, 0},
 		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":null}`, true, false, 0},
 		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":"0"}`, true, false, 0},
-		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":-1}`, true, false, 0},
+		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":-2}`, true, false, 0},
+		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":-1}`, true, true, -1},
+		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":-1,"exit_error":"signal: killed"}`, true, true, -1},
+		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_error":"signal: killed"}`, true, false, 0},
+		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":-1,"exit_error":7}`, false, false, 0},
 		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":256}`, true, false, 0},
 		{`{"instance":"I1","label":"heartbeat:docket@I1"}`, true, false, 0},
 		{`{"instance":"I1","label":"heartbeat:docket@I1","exit_code":0,"extra":true}`, false, false, 0},
@@ -37,9 +41,9 @@ func TestRexExitEvidenceRequiresPresence(t *testing.T) {
 			h := newRexHost(fake.bin, t.TempDir(), io.Discard)
 			defer h.cancel()
 			r, err := h.inspect(rexJob{instance: "I1", session: "session:S", block: "block:A", id: "heartbeat:docket", label: "heartbeat:docket@I1"})
-			code, exited := r.exit()
-			if (err == nil) != tc.valid || exited != tc.exited || code != tc.code {
-				t.Fatalf("inspect = %d, %t, %v", code, exited, err)
+			out, exited := r.exit()
+			if (err == nil) != tc.valid || exited != tc.exited || out.code != tc.code {
+				t.Fatalf("inspect = %d, %t, %v", out.code, exited, err)
 			}
 		})
 	}
@@ -52,7 +56,7 @@ func TestRexInvalidEvidenceCannotAcknowledge(t *testing.T) {
 	fake := newFakeRex(t)
 	fake.nextBlocks("block:A")
 	fake.reply("wait", `{"exit_code":0}`, 0)
-	fake.reply("do-inspect", `{"instance":"I1","label":"heartbeat:docket@I1","exit_code":-1}`, 0)
+	fake.reply("do-inspect", `{"instance":"I1","label":"heartbeat:docket@I1","exit_code":-2,"exit_error":"signal: killed"}`, 0)
 	gate := &fakeHeartbeat{due: []string{DocketSubject}}
 	s := rexServer(t, fake, Options{Root: t.TempDir(), MoeBin: "/bin/true", Heartbeat: gate})
 	s.heartbeatTick()

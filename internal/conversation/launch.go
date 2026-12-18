@@ -28,8 +28,11 @@ const (
 	LaunchAdmitted    = "admitted"
 	LaunchFinished    = "finished"
 	LaunchExited      = "exited"
-	LaunchUnknown     = "unknown"
-	LaunchObserved    = "owner_observed"
+	// LaunchExitedWithoutCode is a Rex job's confirmed exit that carries no
+	// code (a signal killed it): a failure with Rex's reason as its detail.
+	LaunchExitedWithoutCode = "exited_without_code"
+	LaunchUnknown           = "unknown"
+	LaunchObserved          = "owner_observed"
 	// LaunchStoppedUnconfirmed is written only by StopUnconfirmedLaunch, the
 	// operator's offline recovery of a Rex dispatch whose host exit is lost.
 	LaunchStoppedUnconfirmed = "stopped_unconfirmed_exit"
@@ -200,7 +203,7 @@ func (l Launch) validate() error {
 		return err
 	}
 	dispatched, claimed, admitted, terminal := false, "", false, false
-	host, job := "", ""
+	host, job, bound := "", "", false
 	finished, exited, busy := false, false, false
 	waitStage := ""
 	stopped := false
@@ -223,7 +226,7 @@ func (l Launch) validate() error {
 			if dispatched || terminal || (e.Host != "rex" && e.Host != "local-pty") {
 				return ErrLaunchSpent
 			}
-			dispatched, host = true, e.Host
+			dispatched, host, bound = true, e.Host, e.Instance != "" && e.Session != ""
 		case LaunchHostReceipt:
 			if !dispatched || e.Job == "" || job != "" || (e.Host != "" && e.Host != host) {
 				return fmt.Errorf("%w: host acknowledgment", errMalformed)
@@ -280,6 +283,14 @@ func (l Launch) validate() error {
 			} else {
 				exited = true
 			}
+		case LaunchExitedWithoutCode:
+			// A bound Rex job's receipted block exited without a code. It
+			// carries only Rex's reason and settles the launch like an exit.
+			if host != "rex" || !bound || job == "" || exited || (terminal && !finished) || strings.TrimSpace(e.Detail) == "" ||
+				e.ExitCode != nil || e.Owner != "" || e.Outcome != "" || e.Stage != "" || e.Job != "" || e.Host != "" {
+				return fmt.Errorf("%w: launch exit without a code", errMalformed)
+			}
+			terminal, exited = true, true
 		case LaunchUnknown, LaunchObserved:
 			if exited || (terminal && !finished) || e.Detail == "" || (e.Kind == LaunchObserved && (!dispatched || e.Owner == "" || e.Owner != claimed)) {
 				return fmt.Errorf("%w: unknown launch evidence", errMalformed)
@@ -306,7 +317,8 @@ const LaunchStoppedState = "stopped, exit unknown"
 // The child's own finished receipt alone cannot prove its process has exited.
 func (l Launch) Settled() bool {
 	for _, e := range l.Events {
-		if e.Kind == LaunchExited || e.Kind == LaunchSpawnFailed || e.Kind == LaunchStoppedUnconfirmed {
+		switch e.Kind {
+		case LaunchExited, LaunchExitedWithoutCode, LaunchSpawnFailed, LaunchStoppedUnconfirmed:
 			return true
 		}
 	}
@@ -370,6 +382,15 @@ func (l Launch) Report() ActionResult {
 		case LaunchObserved:
 			r = progress
 			r.Detail += "; " + e.Detail
+		case LaunchExitedWithoutCode:
+			// Final whatever the child reported: the host saw it die.
+			r.State, r.Detail = "failed", l.ID+": "+e.Detail
+			if work.Outcome != "" {
+				r.Detail += "; the ride had finished as " + work.Outcome
+			}
+			if busyDetail != "" {
+				r.Detail += "; " + busyDetail
+			}
 		case LaunchStoppedUnconfirmed:
 			r.State, r.Detail = LaunchStoppedState, l.ID+": operator confirmed the job stopped; its exit is unknown: "+e.Detail
 		}

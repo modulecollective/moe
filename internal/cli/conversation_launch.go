@@ -61,7 +61,7 @@ func runConversationLaunch(args []string, stdout, stderr io.Writer) (code int) {
 		moePrintln(stderr, "launch has not been dispatched by its recorded host")
 		return 1
 	}
-	if launchHas(l, conversation.LaunchClaimed) || launchHas(l, conversation.LaunchOwnerBusy) || launchHas(l, conversation.LaunchFinished) || launchHas(l, conversation.LaunchExited) || launchHas(l, conversation.LaunchSpawnFailed) || launchHas(l, conversation.LaunchStoppedUnconfirmed) {
+	if l.Settled() || launchHas(l, conversation.LaunchClaimed) || launchHas(l, conversation.LaunchOwnerBusy) || launchHas(l, conversation.LaunchFinished) {
 		moePrintln(stdout, "launch already spent; no execution repeated")
 		return 0
 	}

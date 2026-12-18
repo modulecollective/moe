@@ -49,6 +49,7 @@ type fakeRexState struct {
 	NextBlocks []string       `json:"next_blocks"`
 	NextSess   []string       `json:"next_sessions"`
 	AutoExit   *int           `json:"auto_exit"`
+	AutoError  *string        `json:"auto_error"`
 	Screen     string         `json:"screen"`
 }
 
@@ -57,6 +58,7 @@ type fakeRexBlock struct {
 	Session string   `json:"session"`
 	Label   string   `json:"label"`
 	Exit    *int     `json:"exit"`
+	Error   *string  `json:"error"`
 	Argv    []string `json:"argv"`
 	Cwd     string   `json:"cwd"`
 	Screen  string   `json:"screen"`
@@ -129,14 +131,45 @@ func (f *fakeRex) exit(block string, c int) {
 	f.update(func(s *fakeRexState) {
 		for i := range s.Blocks {
 			if s.Blocks[i].ID == block {
-				s.Blocks[i].Exit = &c
+				s.Blocks[i].Exit, s.Blocks[i].Error = &c, nil
 			}
 		}
 	})
 }
 
 // autoExit makes every block launched from now on exit at once with c.
-func (f *fakeRex) autoExit(c int) { f.update(func(s *fakeRexState) { s.AutoExit = &c }) }
+func (f *fakeRex) autoExit(c int) {
+	f.update(func(s *fakeRexState) { s.AutoExit, s.AutoError = &c, nil })
+}
+
+// autoKill makes every block launched from now on die at once without an
+// exit code, as a signal leaves it: Rex reports -1 and, when reason is
+// not empty, the error text beside it.
+func (f *fakeRex) autoKill(reason string) {
+	f.update(func(s *fakeRexState) {
+		c := rexNoExitCode
+		s.AutoExit, s.AutoError = &c, nil
+		if reason != "" {
+			s.AutoError = &reason
+		}
+	})
+}
+
+// kill makes block's program die without an exit code, with Rex's reason
+// when not empty.
+func (f *fakeRex) kill(block, reason string) {
+	f.update(func(s *fakeRexState) {
+		for i := range s.Blocks {
+			if s.Blocks[i].ID == block {
+				c := rexNoExitCode
+				s.Blocks[i].Exit, s.Blocks[i].Error = &c, nil
+				if reason != "" {
+					s.Blocks[i].Error = &reason
+				}
+			}
+		}
+	})
+}
 
 // noAutoExit leaves blocks launched from now on running.
 func (f *fakeRex) noAutoExit() { f.update(func(s *fakeRexState) { s.AutoExit = nil }) }
@@ -159,7 +192,7 @@ func (f *fakeRex) restart(instance string) {
 	f.update(func(s *fakeRexState) {
 		s.Instance = instance
 		for i := range s.Blocks {
-			s.Blocks[i].Exit = nil
+			s.Blocks[i].Exit, s.Blocks[i].Error = nil, nil
 		}
 	})
 }
@@ -526,7 +559,7 @@ func fakeRexDo(dir string, s *fakeRexState, a fakeRexRequest) map[string]any {
 		b := fakeRexBlock{ID: id, Session: a.Session, Label: a.Label, Argv: a.Argv, Cwd: a.Cwd, Screen: s.Screen}
 		if s.AutoExit != nil {
 			c := *s.AutoExit
-			b.Exit = &c
+			b.Exit, b.Error = &c, s.AutoError
 		}
 		s.Blocks = append(s.Blocks, b)
 		fakeRexAppend(dir, "effects", "launch "+id+" "+a.Label)
@@ -558,6 +591,9 @@ func fakeRexDo(dir string, s *fakeRexState, a fakeRexRequest) map[string]any {
 		r := map[string]any{"instance": inst, "label": found.Label}
 		if found.Exit != nil {
 			r["exit_code"] = *found.Exit
+			if found.Error != nil {
+				r["exit_error"] = *found.Error
+			}
 		}
 		return r
 	}
@@ -623,7 +659,12 @@ func fakeRexWait(dir string, args []string) ([]byte, int) {
 		}
 		if found.Exit != nil && *found.Exit < 0 {
 			// A signal death, as Rex 1.0.2 reports it: at once, status 1.
-			return []byte(fmt.Sprintf(`{"exit_code":%d,"error":"signal: killed"}`+"\n", *found.Exit)), 1
+			why := "signal: killed"
+			if found.Error != nil {
+				why = *found.Error
+			}
+			body, _ := json.Marshal(map[string]any{"exit_code": *found.Exit, "error": why})
+			return append(body, '\n'), 1
 		}
 		if found.Exit != nil {
 			return []byte(fmt.Sprintf(`{"exit_code":%d}`+"\n", *found.Exit)), *found.Exit

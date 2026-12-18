@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Every Rex observation and mutation serve makes after discovery goes
@@ -70,10 +72,14 @@ if found == nil then return {instance = inst, gone = true} end
 local function exit_of()
   local p = assert(rex.call("com.superlogical.terminal.process", {session_id = a.session, block_id = a.block}))
   local e = p.last_exit
-  if type(e) ~= "table" or type(e.exit_code) ~= "number" then return nil end
-  return e.exit_code
+  if type(e) ~= "table" or type(e.exit_code) ~= "number" then return nil, nil end
+  if type(e.error) ~= "string" then return e.exit_code, nil end
+  return e.exit_code, e.error
 end
-if a.op == "inspect" then return {instance = inst, label = found.label, exit_code = exit_of()} end
+if a.op == "inspect" then
+  local code, why = exit_of()
+  return {instance = inst, label = found.label, exit_code = code, exit_error = why}
+end
 if found.label ~= a.label then
   if a.op == "rename" and found.label == a.to then return {instance = inst, label = found.label, done = true} end
   return {instance = inst, label = found.label, wrong_label = true}
@@ -135,6 +141,7 @@ type rexReply struct {
 	BlockIDs   json.RawMessage `json:"block_ids"`
 	Label      *string         `json:"label"`
 	ExitCode   json.RawMessage `json:"exit_code"`
+	ExitError  *string         `json:"exit_error"`
 	WrongLabel bool            `json:"wrong_label"`
 	Running    bool            `json:"running"`
 	Disagree   bool            `json:"disagree"`
@@ -246,17 +253,88 @@ func (h *rexHost) markStale(instance string) {
 	h.stale[instance] = true
 }
 
-// exit reads the reply's exit evidence: an explicit integer code in 0–255.
-// Anything else, including a missing or negative code, is no exit.
-func (r rexReply) exit() (int, bool) {
+// rexNoExitCode is the exit_code Rex's process read reports for a program
+// that exited without one: a signal killed it. Rex gives no signal number.
+const rexNoExitCode = -1
+
+// rexOutcome is an exit the job's own instance confirmed: a code in 0–255,
+// or rexNoExitCode with Rex's optional reason. The raw code stays inside
+// the adapter, where capture, acknowledgment and cleanup must agree with it.
+type rexOutcome struct {
+	code   int
+	reason string
+}
+
+// err is the child's exit as the shared exit path sees it.
+func (o rexOutcome) err() error {
+	switch {
+	case o.code == rexNoExitCode:
+		return rexNoCode{reason: o.reason}
+	case o.code != 0:
+		return rexExit(o.code)
+	}
+	return nil
+}
+
+// rexNoCode is a Rex-hosted program that exited without a code. It is a
+// failure; it carries no ExitCode, so nothing mistakes it for a status.
+type rexNoCode struct{ reason string }
+
+func (e rexNoCode) Error() string {
+	if e.reason == "" {
+		return "Rex job exited without a code"
+	}
+	return "Rex job exited without a code: " + e.reason
+}
+
+// rexReasonLimit bounds Rex's reason before it reaches a log line, the
+// activity ring or the launch journal.
+const rexReasonLimit = 160
+
+// exit reads the reply's exit evidence: an explicit integer code in 0–255,
+// or rexNoExitCode, which carries Rex's reason as one bounded line.
+// Anything else — a missing, null, fractional or other out-of-range code —
+// is no exit. The reason never classifies a numeric code.
+func (r rexReply) exit() (rexOutcome, bool) {
 	if len(r.ExitCode) == 0 || bytes.Equal(r.ExitCode, []byte("null")) {
-		return 0, false
+		return rexOutcome{}, false
 	}
 	code, err := strconv.Atoi(string(r.ExitCode))
-	if err != nil || code < 0 || code > 255 {
-		return 0, false
+	switch {
+	case err != nil:
+		return rexOutcome{}, false
+	case code == rexNoExitCode:
+		reason := ""
+		if r.ExitError != nil {
+			reason = boundedLine(*r.ExitError, rexReasonLimit)
+		}
+		return rexOutcome{code: code, reason: reason}, true
+	case code < 0 || code > 255:
+		return rexOutcome{}, false
 	}
-	return code, true
+	return rexOutcome{code: code}, true
+}
+
+// boundedLine is s's first line, without control characters, cut to at
+// most limit bytes on a rune boundary.
+func boundedLine(s string, limit int) string {
+	s = strings.Map(func(r rune) rune {
+		if r == '\t' {
+			return ' '
+		}
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, firstLine(s))
+	if len(s) <= limit {
+		return s
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return strings.TrimSpace(s[:cut]) + "…"
 }
 
 // blocks decodes a list reply. Lua renders an empty list as {}, accepted
