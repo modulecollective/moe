@@ -499,12 +499,14 @@ A note is plain text, shown as written. Removing a heading lifts its runs to
 the end of the parent's list, or to Ungrouped, and its subgroups become groups
 in place; it never closes, starts or drops a run. Drag a run between rows, onto
 a heading to append to that heading's own list, or into an empty list; drag a
-heading among its siblings, and a subgroup into another group. Each run's
+heading by its grip or name among its siblings, and a subgroup into another
+group. Each run's
 **⋯** opens a **Move…** picker with the same destinations, for keyboard and
 touch. Moving a run among the Ungrouped rows saves them all as root bullets
 first, so the order you see is the order that stays. Each change is one
 journal commit of `backlog.md` alone, checked against the revision the page
-showed; a stale page is refused and reloads.
+showed; a stale page is refused and reloads. After a change the page returns
+to the run or heading it changed, with focus on its **⋯** or **…**.
 
 A heading is also how a set of runs goes on the docket together. Drag it onto
 the Docket's entries, or choose **Add N to Docket**, and the runs it shows,

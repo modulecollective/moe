@@ -122,8 +122,25 @@ func serveBacklogLayout(root string, rows []dash.Row) serve.BacklogLayout {
 	return out
 }
 
-// editServeBacklog applies one web post to the Backlog.
+// editServeBacklog applies one web post to the Backlog. The Board's forms
+// carry every revision the gesture read, so a post missing one is refused
+// here, where the CLI's lenient defaults would otherwise proceed unchecked:
+// the layout revision on every post, the docket revision on a return
+// (admissions check theirs in admitBacklogGroup), and the Ungrouped digest
+// on any post that places a run.
 func editServeBacklog(root string, op serve.BacklogOp) error {
+	missing := ""
+	switch {
+	case op.Layout == "":
+		missing = "layout revision"
+	case op.Action == "return" && op.Docket == "":
+		missing = "docket revision"
+	case (op.Action == "move-run" || op.Action == "return") && op.Ungrouped == "":
+		missing = "Ungrouped order"
+	}
+	if missing != "" {
+		return refusal.Mark(fmt.Errorf("backlog: the gesture carries no %s; refresh and try again", missing))
+	}
 	return editBacklog(root, backlogOp{
 		Action: op.Action,
 		At:     backlog.Place{Group: op.Group, Subgroup: op.Subgroup},

@@ -214,7 +214,7 @@ func TestBoardBacklogRowsDragOntoTheDocket(t *testing.T) {
 		body := getBody(t, s, path)
 		backlog := htmlSection(t, body, `<section id="backlog"`, "</section>")
 		for _, ref := range []string{"alpha/parked", "beta/spark"} {
-			if !strings.Contains(backlog, `<li class="row bl-row" draggable="true" data-docket-add="`+ref+`" data-bl-ref="`+ref+`">`) {
+			if !strings.Contains(backlog, `<li class="row bl-row" draggable="true" data-docket-add="`+ref+`" id="blr-`+ref+`" data-bl-ref="`+ref+`">`) {
 				t.Errorf("%s Backlog row %s does not drag onto the docket:\n%s", path, ref, backlog)
 			}
 		}

@@ -1,12 +1,18 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { install } = require('../static/docket.js');
+const { busy } = require('../static/live.js');
 
 // A small element tree with enough of the DOM for docket.js's Backlog
 // gestures: closest, querySelector(All) over simple selectors (tag, #id,
 // .class, [attr], [attr="v"], :not(.class), descendant and child
 // combinators, comma lists), dataset from data-* attributes, after(),
 // isConnected and focus. Boxes are given per element as {top, height}.
+// Form fields follow the HTML default rules live.js's edited() reads: an
+// input's defaultValue is its value attribute; an option's defaultSelected
+// is its selected attribute, and a select with none marked selects its
+// first option (selected true, defaultSelected false). reset() returns
+// both to those defaults.
 
 function parseCompound(s) {
   const c = { tag: null, id: null, cls: [], attrs: [], not: [] };
@@ -58,8 +64,12 @@ const matches = (el, sel) => sel.split(',').some(s => { const st = parseComplex(
 function el(tag, attrs = {}, ...children) {
   const classes = new Set((attrs.class || '').split(/\s+/).filter(Boolean));
   const e = {
-    tag, attrs: { ...attrs }, children: [], parent: null, value: attrs.value || '', box: attrs.box,
+    tag, attrs: { ...attrs }, children: [], parent: null, value: attrs.value || '', defaultValue: attrs.value || '', box: attrs.box,
     hidden: 'hidden' in attrs, open: false, textContent: '',
+    type: attrs.type, defaultSelected: 'selected' in attrs, selected: 'selected' in attrs,
+    get tagName() { return this.tag.toUpperCase(); },
+    get options() { return this.querySelectorAll('option'); },
+    contains(n) { for (let a = n; a; a = a.parent) if (a === this) return true; return false; },
     classList: {
       add: (...cs) => cs.forEach(c => classes.add(c)),
       remove: (...cs) => cs.forEach(c => classes.delete(c)),
@@ -86,11 +96,34 @@ function el(tag, attrs = {}, ...children) {
     after(n) { detach(n); const i = this.parent.children.indexOf(this); this.parent.children.splice(i + 1, 0, n); n.parent = this.parent; },
     focus() { doc.activeElement = this; },
     select() {},
-    reset() { this.querySelectorAll('input').forEach(i => { i.value = i.attrs.value || ''; }); },
+    reset() {
+      this.querySelectorAll('input').forEach(i => { i.value = i.defaultValue; });
+      this.querySelectorAll('select').forEach(settle);
+    },
     submit() { submitted.push(Object.fromEntries(this.querySelectorAll('input').map(i => [i.attrs.name, i.value]))); },
   };
   children.forEach(c => { c.parent = e; e.children.push(c); });
+  if (tag === 'select') settle(e);
   return e;
+}
+
+// settle is a select's selectedness at rest: the option marked selected,
+// else the first.
+function settle(select) {
+  const opts = select.options;
+  opts.forEach(o => { o.selected = o.defaultSelected; });
+  if (opts.length && !opts.some(o => o.selected)) opts[0].selected = true;
+}
+// choose picks option i, as the operator does.
+function choose(select, i) { select.options.forEach((o, j) => { o.selected = j === i; }); }
+
+function byId(root, id) {
+  for (const c of root.children) {
+    if (c.attrs.id === id) return c;
+    const hit = byId(c, id);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 function detach(n) {
@@ -100,39 +133,49 @@ function detach(n) {
 
 let doc, submitted;
 
-const hidden = name => el('input', { name, value: '' });
-const opForm = () => el('form', { id: 'backlog-op' }, ...['action', 'ref', 'group', 'subgroup', 'to_group', 'to_subgroup', 'before', 'members'].map(hidden));
-const blRow = (ref, top) => el('li', { class: 'row bl-row', draggable: 'true', 'data-bl-ref': ref, 'data-docket-add': ref, box: { top, height: 40 } },
+const hidden = (name, value = '') => el('input', { name, type: 'hidden', value });
+// #backlog-op as rendered: the gesture fields, then the revisions #backlog
+// was rendered with.
+const opForm = () => el('form', { id: 'backlog-op' }, ...['action', 'ref', 'group', 'subgroup', 'to_group', 'to_subgroup', 'before', 'members'].map(n => hidden(n)),
+  hidden('layout', 'L'), hidden('docket', 'dk-backlog'), hidden('ungrouped', 'U'));
+const revs = { layout: 'L', docket: 'dk-backlog', ungrouped: 'U' };
+const blRow = (ref, top) => el('li', { class: 'row bl-row', id: 'blr-' + ref, draggable: 'true', 'data-bl-ref': ref, 'data-docket-add': ref, box: { top, height: 40 } },
   el('a', { class: 'slug' }), el('button', { 'data-bl-move': '' }));
 const list = (g, s, rows) => el('ul', { class: 'rows bl-rows', 'data-bl-to-group': g, 'data-bl-to-sub': s, box: rows.length ? undefined : { top: 0, height: 0 } }, ...rows);
-const head = () => el('div', { class: 'bl-head', draggable: 'true' },
-  el('details', { class: 'bl-menu' }, el('summary', {}), el('button', { 'data-bl-edit': '' })));
-const editForm = (name, note) => el('form', { class: 'bl-form bl-edit', 'data-name': name, 'data-note': note, hidden: '' },
-  el('input', { name: 'name', value: name }), el('input', { name: 'note', value: note }), el('button', { 'data-bl-cancel': '' }));
+// opts renders a destination select as dash.html does: the first option
+// marked selected.
+const opts = n => Array.from({ length: n }, (_, i) => el('option', i === 0 ? { selected: '' } : {}));
+const head = () => el('div', { class: 'bl-head' }, el('span', { class: 'bl-drag', draggable: 'true' }),
+  el('details', { class: 'bl-menu' }, el('summary', {}), el('button', { 'data-bl-edit': '' }),
+    el('form', { class: 'bl-move' }, el('select', { name: 'dest' }, ...opts(3)))));
+const editForm = (name, note, draft) => el('form', { class: 'bl-form bl-edit', 'data-name': name, 'data-note': note, ...(draft ? {} : { hidden: '' }) },
+  el('input', { name: 'name', value: draft ? draft.name : name }), el('input', { name: 'note', value: draft ? draft.note : note }), el('button', { 'data-bl-cancel': '' }));
 
 // The Board: the Docket with entries x (returnable) and y, and the
 // Backlog with an ungrouped run u, group Release (note, runs r1 r2,
 // subgroup Web with run w), group Later (empty, no members) and the
 // picker.
-function board() {
+function board(opt = {}) {
   submitted = [];
   const listeners = {};
   const entries = [
     el('li', { class: 'docket-row', 'data-ref': 'moe/x', 'data-returnable': '', box: { top: 0, height: 20 } }),
     el('li', { class: 'docket-row', 'data-ref': 'moe/y', box: { top: 20, height: 20 } }),
   ];
-  const docket = el('section', { id: 'docket' }, el('ol', {}, ...entries),
-    el('form', { id: 'docket-move' }, hidden('action'), hidden('ref'), hidden('before')));
-  const backlog = backlogSection();
+  // A running run beside the entries: addable to the Docket, not a Backlog row.
+  const others = el('ul', { class: 'rows docket-others' }, el('li', { class: 'row docket-other', draggable: 'true', 'data-docket-add': 'moe/run', box: { top: -20, height: 20 } }));
+  const docket = el('section', { id: 'docket' }, others, el('ol', {}, ...entries),
+    el('form', { id: 'docket-move' }, hidden('hash', 'dk-docket'), hidden('action'), hidden('ref'), hidden('before')));
+  const backlog = backlogSection(opt);
   const html = el('html', {}, el('body', {}, docket, backlog, el('nav', {}, el('a', { class: 'out', href: '/x' }))));
   doc = {
-    activeElement: null,
+    activeElement: null, body: { tag: 'body-stub' },
     addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
-    getElementById: id => html.querySelector('#' + id),
+    getElementById: id => byId(html, id),
     querySelector: sel => html.querySelector(sel),
     querySelectorAll: sel => html.querySelectorAll(sel),
   };
-  install(doc);
+  install(doc, opt.win);
   const fire = (type, target, extra = {}) => {
     const ev = { type, target, preventDefault() { ev.prevented = true; }, ...extra };
     (listeners[type] || []).forEach(fn => fn(ev));
@@ -141,7 +184,7 @@ function board() {
   const q = sel => html.querySelector(sel);
   const swapBacklog = () => {
     const old = q('#backlog');
-    const fresh = backlogSection();
+    const fresh = backlogSection({});
     old.after(fresh);
     detach(old);
     return fresh;
@@ -149,15 +192,15 @@ function board() {
   return { html, q, fire, swapBacklog };
 }
 
-function backlogSection() {
-  const web = el('div', { class: 'bl-group bl-sub', 'data-bl-group': 'Release', 'data-bl-sub': 'Web', 'data-bl-members': 'mw', box: { top: 300, height: 80 } },
+function backlogSection(opt) {
+  const web = el('div', { class: 'bl-group bl-sub', id: 'blh-web', 'data-bl-group': 'Release', 'data-bl-sub': 'Web', 'data-bl-members': 'mw', box: { top: 300, height: 80 } },
     head(), editForm('Web', ''), list('Release', 'Web', [blRow('moe/w', 340)]));
-  const release = el('div', { class: 'bl-group', 'data-bl-group': 'Release', 'data-bl-sub': '', 'data-bl-members': 'mr', box: { top: 160, height: 240 } },
-    head(), el('p', { class: 'bl-note' }), editForm('Release', 'Ship it.'), list('Release', '', [blRow('moe/r1', 220), blRow('moe/r2', 260)]), web);
+  const release = el('div', { class: 'bl-group', id: 'blh-release', 'data-bl-group': 'Release', 'data-bl-sub': '', 'data-bl-members': 'mr', box: { top: 160, height: 240 } },
+    head(), el('p', { class: 'bl-note' }), editForm('Release', 'Ship it.', opt.draft), list('Release', '', [blRow('moe/r1', 220), blRow('moe/r2', 260)]), web);
   const later = el('div', { class: 'bl-group', 'data-bl-group': 'Later', 'data-bl-sub': '', box: { top: 400, height: 40 } },
     head(), editForm('Later', ''), list('Later', '', []));
   const pick = el('form', { id: 'bl-pick', class: 'bl-form', hidden: '' },
-    el('input', { name: 'ref', value: '' }), el('span', { 'data-bl-pick-ref': '' }), el('select', {}), el('button', { 'data-bl-cancel': '' }));
+    el('input', { name: 'ref', type: 'hidden', value: '' }), el('span', { 'data-bl-pick-ref': '' }), el('select', { name: 'dest' }, ...opts(4)), el('button', { 'data-bl-cancel': '' }));
   return el('section', { id: 'backlog' }, list('', '', [blRow('moe/u', 100)]), release, later, opForm(), pick);
 }
 
@@ -172,7 +215,7 @@ test('a run dropped between two rows of another list moves there; one commit-wor
   assert.deepEqual(marked(b), [row(b, 'moe/r2')]);
   assert.ok(row(b, 'moe/r2').classList.contains('drop-before'));
   b.fire('drop', row(b, 'moe/r1'), { clientY: 250 });
-  assert.deepEqual(submitted, [{ action: 'move-run', ref: 'moe/u', group: '', subgroup: '', to_group: 'Release', to_subgroup: '', before: 'moe/r2', members: '' }]);
+  assert.deepEqual(submitted, [{ action: 'move-run', ref: 'moe/u', group: '', subgroup: '', to_group: 'Release', to_subgroup: '', before: 'moe/r2', members: '', ...revs }]);
   assert.deepEqual(marked(b), []);
 });
 
@@ -208,13 +251,13 @@ test('a group moves among the groups, a subgroup into another group, and a no-op
   const b = board();
   const laterHead = b.q('.bl-group[data-bl-group="Later"] > .bl-head');
   const releaseGroup = b.q('.bl-group[data-bl-group="Release"]');
-  b.fire('dragstart', laterHead, {});
+  b.fire('dragstart', laterHead.querySelector('.bl-drag'), {});
   b.fire('dragover', releaseGroup, { clientY: 170 });
   assert.ok(releaseGroup.classList.contains('drop-before'));
   b.fire('drop', releaseGroup, { clientY: 170 });
-  b.fire('dragstart', laterHead, {});
+  b.fire('dragstart', laterHead.querySelector('.bl-drag'), {});
   b.fire('drop', laterHead, { clientY: 430 });
-  b.fire('dragstart', b.q('.bl-sub > .bl-head'), {});
+  b.fire('dragstart', b.q('.bl-sub > .bl-head > .bl-drag'), {});
   b.fire('drop', laterHead, { clientY: 430 });
   assert.deepEqual(submitted.map(s => [s.action, s.group, s.subgroup, s.to_group, s.before]), [
     ['move-heading', 'Later', '', '', 'Release'],
@@ -225,17 +268,18 @@ test('a group moves among the groups, a subgroup into another group, and a no-op
 test('a heading dropped on the Docket adds its shown runs there with their digest', () => {
   const b = board();
   const entries = b.html.querySelectorAll('.docket-row');
-  b.fire('dragstart', b.q('.bl-group[data-bl-group="Release"] > .bl-head'), { dataTransfer: { setData() {} } });
+  b.fire('dragstart', b.q('.bl-group[data-bl-group="Release"] > .bl-head > .bl-drag'), { dataTransfer: { setData() {} } });
   const over = b.fire('dragover', entries[1], { clientY: 25 });
   assert.ok(over.prevented);
   assert.ok(entries[1].classList.contains('drop-before'));
   b.fire('drop', entries[1], { clientY: 25 });
   // A heading with no shown runs carries no members and is refused.
-  b.fire('dragstart', b.q('.bl-group[data-bl-group="Later"] > .bl-head'), {});
+  b.fire('dragstart', b.q('.bl-group[data-bl-group="Later"] > .bl-head > .bl-drag'), {});
   const refused = b.fire('dragover', entries[1], { clientY: 25 });
   assert.ok(!refused.prevented);
   b.fire('drop', entries[1], { clientY: 25 });
-  assert.deepEqual(submitted, [{ action: 'docket-group', ref: '', group: 'Release', subgroup: '', to_group: '', to_subgroup: '', before: 'moe/y', members: 'mr' }]);
+  // The revision is the Docket section's, where the position was read.
+  assert.deepEqual(submitted, [{ action: 'docket-group', ref: '', group: 'Release', subgroup: '', to_group: '', to_subgroup: '', before: 'moe/y', members: 'mr', ...revs, docket: 'dk-docket' }]);
 });
 
 test('only a returnable Docket entry can be dropped into the Backlog', () => {
@@ -247,7 +291,7 @@ test('only a returnable Docket entry can be dropped into the Backlog', () => {
   const refused = b.fire('dragover', row(b, 'moe/r2'), { clientY: 265 });
   assert.ok(!refused.prevented);
   b.fire('drop', row(b, 'moe/r2'), { clientY: 265 });
-  assert.deepEqual(submitted.map(s => [s.action, s.ref, s.to_group, s.before]), [['return', 'moe/x', 'Release', 'moe/r2']]);
+  assert.deepEqual(submitted.map(s => [s.action, s.ref, s.to_group, s.before, s.docket]), [['return', 'moe/x', 'Release', 'moe/r2', 'dk-docket']]);
 });
 
 test('a link drag or a lost dragend never replays the previous gesture', () => {
@@ -318,4 +362,89 @@ test('Edit heading opens its form; Cancel restores the saved name and note', () 
   assert.equal(form.querySelector('input[name="note"]').value, 'Ship it.');
   assert.equal(doc.activeElement, menu.querySelector('summary'));
   assert.deepEqual(submitted, []);
+});
+
+// live.js leaves a region holding an edited field alone. These drive its
+// busy() over the Backlog with focus elsewhere, as after the operator
+// leaves the section: at rest, and after each way out of a control.
+const idle = b => { doc.activeElement = doc.body; return busy(b.q('#backlog'), doc, null); };
+
+test('the Backlog at rest reads as untouched, so a live refresh swaps it', () => {
+  const b = board();
+  assert.equal(idle(b), false);
+  // The negative control: a select rendered with no option marked
+  // selected reads as edited at rest, which is why dash.html marks one.
+  const bare = el('select', {}, el('option', {}), el('option', {}));
+  b.q('#backlog').children.push(bare); bare.parent = b.q('#backlog');
+  assert.equal(idle(b), true);
+});
+
+test('the picker chosen and then cancelled, or escaped, rests again', () => {
+  const b = board();
+  const opener = row(b, 'moe/r2').querySelector('[data-bl-move]');
+  const select = b.q('#bl-pick select');
+  b.fire('click', opener, {});
+  choose(select, 2);
+  assert.equal(idle(b), true, 'a choice in progress holds the section');
+  b.fire('click', b.q('#bl-pick [data-bl-cancel]'), {});
+  assert.equal(idle(b), false);
+  b.fire('click', opener, {});
+  choose(select, 3);
+  b.fire('keydown', select, { key: 'Escape' });
+  assert.equal(idle(b), false);
+  assert.deepEqual(submitted, []);
+});
+
+test('a heading menu closed without submitting drops its Move… choice', () => {
+  const b = board();
+  const menu = b.q('.bl-group[data-bl-group="Release"] .bl-menu');
+  menu.open = true;
+  choose(menu.querySelector('select'), 1);
+  assert.equal(idle(b), true);
+  menu.open = false;
+  b.fire('toggle', menu, {});
+  assert.equal(idle(b), false);
+});
+
+test('Cancel on a returned draft restores the saved text as the default and drops the draft from the address', () => {
+  const history = { state: null, url: null, replaceState(_s, _t, u) { this.url = u; } };
+  const win = { location: { pathname: '/', search: '?backlog=stale&edit_group=Release&draft_name=Release+prep&draft_note=typed', hash: '#backlog' }, history };
+  const b = board({ draft: { name: 'Release prep', note: 'typed' }, win });
+  const form = b.q('.bl-group[data-bl-group="Release"] > .bl-edit');
+  assert.equal(form.hidden, false, 'a returned draft shows its form');
+  assert.equal(idle(b), false, 'the draft is the rendered default, so the section still refreshes');
+  b.fire('click', form.querySelector('[data-bl-cancel]'), {});
+  const name = form.querySelector('input[name="name"]');
+  assert.equal(name.value, 'Release');
+  assert.equal(name.defaultValue, 'Release');
+  assert.equal(form.querySelector('input[name="note"]').defaultValue, 'Ship it.');
+  assert.equal(idle(b), false);
+  assert.equal(history.url, '/?backlog=stale#backlog', 'a later live URL no longer carries the draft');
+});
+
+test('a committed post lands focus on the heading menu or the row it changed', () => {
+  const at = hash => { board({ win: { location: { pathname: '/', search: '', hash } } }); return doc.activeElement; };
+  const heading = at('#blh-web');
+  assert.ok(heading && heading.tag === 'summary' && heading.parent.classList.contains('bl-menu'));
+  assert.equal(heading.parent.parent.parent.attrs.id, 'blh-web');
+  const mover = at('#blr-moe/r2');
+  assert.ok(mover && 'data-bl-move' in mover.attrs);
+  assert.equal(mover.parent.attrs['data-bl-ref'], 'moe/r2');
+  assert.equal(at('#backlog'), null);
+  assert.equal(at('#blh-gone'), null);
+});
+
+test('a running row dragged over the Backlog is refused there and still lands on the Docket', () => {
+  const b = board();
+  const running = b.q('.docket-other');
+  b.fire('dragstart', running, {});
+  const over = b.fire('dragover', row(b, 'moe/r1'), { clientY: 250 });
+  assert.ok(!over.prevented);
+  assert.deepEqual(marked(b), []);
+  b.fire('drop', row(b, 'moe/r1'), { clientY: 250 });
+  assert.deepEqual(submitted, []);
+  b.fire('dragstart', running, {});
+  const [, y] = b.html.querySelectorAll('.docket-row');
+  b.fire('drop', y, { clientY: 25 });
+  assert.deepEqual(submitted, [{ hash: 'dk-docket', action: 'add', ref: 'moe/run', before: 'moe/y' }]);
 });

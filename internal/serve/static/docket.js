@@ -19,6 +19,12 @@
   // link drag or a stale page never reuses an old gesture.
   // Listeners are delegated on the document, so a live refresh that
   // replaces a section keeps working.
+  //
+  // Every Backlog control rests at its default (a select's first option
+  // marked selected, an input's value its default), and every Cancel,
+  // Escape or menu close returns it there: live.js leaves a region holding
+  // an edited field alone, so a control left off its default would stop
+  // the section refreshing.
 
   // dropBefore is where a row released at height y lands: before the first
   // row whose vertical midpoint is below y, else "" for the end. rows are
@@ -64,6 +70,7 @@
     for (const name of ['action', 'ref', 'group', 'subgroup', 'to_group', 'to_subgroup', 'before', 'members']) {
       form.querySelector('input[name="' + name + '"]').value = fields[name] || '';
     }
+    if (fields.docket) form.querySelector('input[name="docket"]').value = fields.docket;
     form.submit();
     return true;
   }
@@ -71,7 +78,24 @@
   const boxes = (els, key) => els.map(el => { const b = el.getBoundingClientRect(); return { ref: key(el), top: b.top, height: b.height }; });
   const near = (el, sel) => (el && el.closest ? el.closest(sel) : null);
 
-  function install(doc) {
+  // draftKeys are the query fields a refused heading edit comes back with.
+  const draftKeys = ['edit_group', 'edit_subgroup', 'draft_name', 'draft_note'];
+
+  // landing is the control to focus for the element a committed post
+  // returned to (its fragment): a heading's … menu, a row's ⋯.
+  function landing(doc, hash) {
+    let id = '';
+    try { id = decodeURIComponent((hash || '').slice(1)); } catch (_) { return null; }
+    const el = id.startsWith('bl') ? doc.getElementById(id) : null;
+    if (!el) return null;
+    if (el.classList.contains('bl-group')) return el.querySelector('.bl-menu > summary');
+    if (el.classList.contains('bl-row')) return el.querySelector('[data-bl-move]');
+    return null;
+  }
+
+  // install wires the document; win (the window) carries the address a
+  // committed post landed on and the history a cancelled draft leaves.
+  function install(doc, win) {
     let drag = null;
     const section = () => doc.getElementById('docket');
     const rows = () => Array.from(doc.querySelectorAll('.docket-row'));
@@ -87,6 +111,11 @@
       clear();
     };
     // fresh is whether the page still holds what the drag started from.
+    // docketHash is the revision the Docket section rendered. A gesture
+    // that reads or changes the Docket (a heading dropped there, an entry
+    // returned from it) carries it, not #backlog's copy: the two sections
+    // swap independently.
+    const docketHash = () => { const h = doc.querySelector('#docket-move input[name="hash"]'); return h ? h.value : ''; };
     const fresh = d => d.src.isConnected !== false && section() === d.docket && doc.getElementById('backlog') === d.backlog;
 
     // docketDrop resolves a pointer over the Docket to its post, or null.
@@ -102,7 +131,11 @@
       if (before === null) return { mark: null };
       const mark = all.length === 0 ? { el: section(), cls: 'drop-target' }
         : before === '' ? { el: all[all.length - 1], cls: 'drop-after' } : { el: all.find(r => r.dataset.ref === before), cls: 'drop-before' };
-      if (drag.kind === 'heading') return { mark, post: () => submitBacklog(doc, { action: 'docket-group', group: drag.group, subgroup: drag.sub, members: drag.members, before }) };
+      if (drag.kind === 'heading') {
+        const docket = docketHash();
+        if (!docket) return null;
+        return { mark, post: () => submitBacklog(doc, { action: 'docket-group', group: drag.group, subgroup: drag.sub, members: drag.members, before, docket }) };
+      }
       return { mark, post: () => submitDrop(doc, add ? 'add' : 'move', drag.ref, before) };
     };
 
@@ -111,6 +144,9 @@
       if (!near(el, '#backlog') || !doc.getElementById('backlog-op')) return null;
       if (drag.kind === 'heading') return headingDrop(el, y);
       if (drag.kind === 'entry' && !drag.returnable) return null;
+      // A running or asking row (data-docket-add, no data-bl-ref) is not in
+      // the Backlog and keeps its placement.
+      if (drag.kind === 'run' && !drag.blRow) return null;
       let list = near(el, '.bl-rows');
       let onHead = null;
       if (!list) {
@@ -130,6 +166,7 @@
       const mark = onHead ? { el: onHead, cls: 'drop-target' } : items.length === 0 ? { el: list, cls: 'drop-target' }
         : before === '' ? { el: items[items.length - 1], cls: 'drop-after' } : { el: items.find(r => r.dataset.blRef === before), cls: 'drop-before' };
       const fields = { action: drag.kind === 'entry' ? 'return' : 'move-run', ref: drag.ref, to_group: list.dataset.blToGroup, to_subgroup: list.dataset.blToSub, before };
+      if (drag.kind === 'entry') fields.docket = docketHash();
       return { mark, post: () => submitBacklog(doc, fields) };
     };
 
@@ -159,7 +196,7 @@
 
     doc.addEventListener('dragstart', ev => {
       end();
-      const head = near(ev.target, '.bl-head[draggable="true"]');
+      const head = near(ev.target, '.bl-drag[draggable="true"]');
       const src = head ? near(head, '.bl-group') : near(ev.target, '.docket-row, [data-docket-add], .bl-row[draggable="true"]');
       if (!src) return;
       const base = { src, docket: section(), backlog: doc.getElementById('backlog') };
@@ -168,7 +205,7 @@
       } else if (src.dataset.ref) {
         drag = { ...base, kind: 'entry', ref: src.dataset.ref, returnable: src.dataset.returnable !== undefined };
       } else {
-        drag = { ...base, kind: 'run', ref: src.dataset.docketAdd || src.dataset.blRef, add: !!src.dataset.docketAdd };
+        drag = { ...base, kind: 'run', ref: src.dataset.docketAdd || src.dataset.blRef, add: !!src.dataset.docketAdd, blRow: !!src.dataset.blRef };
       }
       src.classList.add('dragging');
       if (ev.dataTransfer) {
@@ -201,13 +238,29 @@
 
     // The Move… picker, the heading editor and their Cancel and Escape.
     let opener = null;
+    const dropDraft = () => {
+      if (!win || !win.location || !win.history) return;
+      const params = new URLSearchParams(win.location.search);
+      if (!draftKeys.some(k => params.has(k))) return;
+      draftKeys.forEach(k => params.delete(k));
+      const q = params.toString();
+      win.history.replaceState(win.history.state, '', win.location.pathname + (q ? '?' + q : '') + (win.location.hash || ''));
+    };
     const close = form => {
       if (!form) return;
       if (form.classList.contains('bl-edit')) {
-        form.querySelector('input[name="name"]').value = form.dataset.name;
-        form.querySelector('input[name="note"]').value = form.dataset.note;
+        // A refused save rendered the draft as the fields' defaults; the
+        // saved name and note become the defaults again, and the draft
+        // leaves the address so no later refresh brings it back.
+        for (const name of ['name', 'note']) {
+          const input = form.querySelector('input[name="' + name + '"]');
+          input.defaultValue = form.dataset[name];
+          input.value = form.dataset[name];
+        }
         form.hidden = true;
+        dropDraft();
       } else if (form.id === 'bl-pick') {
+        form.reset();
         form.hidden = true;
       } else {
         form.reset();
@@ -249,8 +302,22 @@
       const form = near(ev.target, '.bl-form');
       if (form) { ev.preventDefault(); close(form); }
     });
+    // A Backlog menu closed without submitting drops what was chosen in it
+    // (a heading's Move… select, a half-typed New subgroup). toggle does
+    // not bubble, so this listens in the capture phase.
+    doc.addEventListener('toggle', ev => {
+      const d = ev.target;
+      if (!d || d.open || !near(d, '#backlog')) return;
+      d.querySelectorAll('form').forEach(f => f.reset());
+    }, true);
+    // A committed post lands on the run or heading it changed: focus the
+    // control a keyboard user would take next.
+    if (win && win.location) {
+      const target = landing(doc, win.location.hash);
+      if (target) target.focus({ preventScroll: true });
+    }
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { dropBefore, moveTarget, dropTarget, submitDrop, submitBacklog, install };
-  if (root.document) install(root.document);
+  if (typeof module !== 'undefined' && module.exports) module.exports = { dropBefore, moveTarget, dropTarget, submitDrop, submitBacklog, landing, install };
+  if (root.document) install(root.document, root);
 })(globalThis);

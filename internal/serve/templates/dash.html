@@ -58,7 +58,7 @@
      layout that does not parse). docket.js drives the drags and the Move…
      picker through #backlog-op and #bl-pick. */}}
 {{define "backlogsection"}}<section id="backlog" data-live>
-  <div class="section-head"><h2>Backlog{{if .Count}}<span class="n">{{.Count}}</span>{{end}}</h2>{{if .Hash}}<details class="bl-new"><summary class="btn small">New group</summary>{{template "blform" (dict "S" . "Action" "new-group" "Label" "New group")}}</details>{{end}}</div>
+  <div class="section-head"><h2>Backlog{{if .Count}}<span class="n">{{.Count}}</span>{{end}}</h2>{{if .Hash}}<details class="bl-new" id="bl-new"><summary class="btn small">New group</summary>{{template "blform" (dict "S" . "Action" "new-group" "Label" "New group")}}</details>{{end}}</div>
   {{with .Notice}}<p class="docket-notice" role="status">{{.}}</p>{{end}}
   {{with .Failed}}<p class="docket-notice failed" role="alert">{{.}}</p>{{end}}
   {{with .Error}}<p class="docket-notice failed" role="alert">{{.}}</p>{{end}}
@@ -67,21 +67,21 @@
   {{range .Groups}}{{template "blgroup" (dict "H" . "S" $)}}{{end}}
   {{if .Hash}}<form id="backlog-op" method="post" action="/backlog" hidden>{{range $f := list "action" "ref" "group" "subgroup" "to_group" "to_subgroup" "before" "members"}}<input type="hidden" name="{{$f}}" value="">{{end}}<input type="hidden" name="layout" value="{{.Hash}}"><input type="hidden" name="docket" value="{{.Docket}}"><input type="hidden" name="ungrouped" value="{{.Ungrouped.Digest}}"></form>
   <form id="bl-pick" class="bl-form" method="post" action="/backlog" hidden><input type="hidden" name="layout" value="{{.Hash}}"><input type="hidden" name="ungrouped" value="{{.Ungrouped.Digest}}"><input type="hidden" name="action" value="move-run"><input type="hidden" name="ref" value="">
-    <label>Move <span data-bl-pick-ref></span> to <select name="dest">{{range .Dests}}<option value="{{destq .}}">{{.Label}}</option>{{end}}</select></label>
+    <label>Move <span data-bl-pick-ref></span> to <select name="dest">{{range $i, $d := .Dests}}<option value="{{destq $d}}"{{if not $i}} selected{{end}}>{{$d.Label}}</option>{{end}}</select></label>
     <button class="btn small primary" type="submit">Move</button> <button class="btn small" type="button" data-bl-cancel>Cancel</button></form>{{end}}
 </section>{{end}}
 {{define "bllist"}}<ul class="rows bl-rows" data-bl-to-group="{{.L.Group}}" data-bl-to-sub="{{.L.Subgroup}}" aria-label="{{.L.Label}}">{{range .L.Rows}}{{template "blrow" (dict "R" . "S" $.S)}}{{end}}</ul>{{end}}
-{{define "blrow"}}{{with .R}}<li class="row bl-row"{{if or .DocketHash $.S.Hash}} draggable="true"{{end}}{{with .DocketHash}} data-docket-add="{{$.R.Project}}/{{$.R.Run}}"{{end}} data-bl-ref="{{.Project}}/{{.Run}}">
+{{define "blrow"}}{{with .R}}<li class="row bl-row"{{if or .DocketHash $.S.Hash}} draggable="true"{{end}}{{with .DocketHash}} data-docket-add="{{$.R.Project}}/{{$.R.Run}}"{{end}} id="blr-{{.Project}}/{{.Run}}" data-bl-ref="{{.Project}}/{{.Run}}">
   <span class="row-name"><a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>{{template "copyslug" (print .Project "/" .Run)}}{{if $.S.Hash}}<button class="bl-mv" type="button" data-bl-move aria-label="Move {{.Project}}/{{.Run}}…">⋯</button>{{end}}</span>
   {{template "rowbody" .}}
 </li>{{end}}{{end}}
-{{define "blgroup"}}{{$S := .S}}{{with .H}}<div class="bl-group{{if .Subgroup}} bl-sub{{end}}" data-bl-group="{{.Group}}" data-bl-sub="{{.Subgroup}}"{{if and .Count $S.Docket}} data-bl-members="{{.Members}}"{{end}}>
-  <div class="bl-head"{{if $S.Hash}} draggable="true"{{end}}>{{if $S.Hash}}<span class="bl-grip" aria-hidden="true">⠿</span>{{end}}<span class="bl-name">{{.Name}}</span><span class="n">{{.Count}}</span>
-  {{if $S.Hash}}<details class="bl-menu"><summary aria-label="Actions for {{.Name}}">…</summary><div class="bl-pop">
+{{define "blgroup"}}{{$S := .S}}{{with .H}}<div class="bl-group{{if .Subgroup}} bl-sub{{end}}" id="{{.ID}}" data-bl-group="{{.Group}}" data-bl-sub="{{.Subgroup}}"{{if and .Count $S.Docket}} data-bl-members="{{.Members}}"{{end}}>
+  <div class="bl-head"><span class="bl-drag"{{if $S.Hash}} draggable="true"{{end}}>{{if $S.Hash}}<span class="bl-grip" aria-hidden="true">⠿</span>{{end}}<span class="bl-name">{{.Name}}</span><span class="n">{{.Count}}</span></span>
+  {{if $S.Hash}}<details class="bl-menu" id="{{.ID}}-m"><summary aria-label="Actions for {{.Name}}">…</summary><div class="bl-pop">
     {{if and .Count $S.Docket}}<form method="post" action="/backlog"><input type="hidden" name="action" value="docket-group"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="subgroup" value="{{.Subgroup}}"><input type="hidden" name="layout" value="{{$S.Hash}}"><input type="hidden" name="docket" value="{{$S.Docket}}"><input type="hidden" name="members" value="{{.Members}}"><button type="submit">Add {{.Count}} to Docket</button></form>{{end}}
     <button type="button" data-bl-edit>Edit heading</button>
-    {{if not .Subgroup}}<details><summary>New subgroup</summary>{{template "blform" (dict "S" $S "Action" "new-subgroup" "Group" .Group "Label" "New subgroup")}}</details>{{end}}
-    {{if .Moves}}<form method="post" action="/backlog"><input type="hidden" name="action" value="move-heading"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="subgroup" value="{{.Subgroup}}"><input type="hidden" name="layout" value="{{$S.Hash}}"><label>Move… <select name="dest">{{range .Moves}}<option value="{{destq .}}">{{.Label}}</option>{{end}}</select></label><button type="submit">Move</button></form>{{end}}
+    {{if not .Subgroup}}<details id="{{.ID}}-n"><summary>New subgroup</summary>{{template "blform" (dict "S" $S "Action" "new-subgroup" "Group" .Group "Label" "New subgroup")}}</details>{{end}}
+    {{if .Moves}}<form method="post" action="/backlog"><input type="hidden" name="action" value="move-heading"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="subgroup" value="{{.Subgroup}}"><input type="hidden" name="layout" value="{{$S.Hash}}"><label>Move… <select name="dest">{{range $i, $d := .Moves}}<option value="{{destq $d}}"{{if not $i}} selected{{end}}>{{$d.Label}}</option>{{end}}</select></label><button type="submit">Move</button></form>{{end}}
     <form method="post" action="/backlog"><input type="hidden" name="action" value="remove-heading"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="subgroup" value="{{.Subgroup}}"><input type="hidden" name="layout" value="{{$S.Hash}}">{{if .Note}}<input type="hidden" name="drop_note" value="1"><button type="submit">Remove heading and note</button>{{else}}<button type="submit">Remove heading</button>{{end}}</form>
   </div></details>{{end}}</div>
   {{with .Note}}<p class="bl-note">{{.}}</p>{{end}}

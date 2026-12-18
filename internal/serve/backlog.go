@@ -82,6 +82,9 @@ type backlogListVM struct {
 // (subgroups included) and the digest of exactly those runs, which
 // admitting it carries.
 type backlogHeadingVM struct {
+	// ID is the heading's element id (headingID): stable across renders,
+	// so a live swap reopens its menu and a committed edit returns focus.
+	ID              string
 	Group, Subgroup string
 	Name, Note      string
 	Count           int
@@ -154,10 +157,10 @@ func newBacklogSectionVM(rows []dashRowVM, l *BacklogLayout, q url.Values) *back
 		}
 	}
 	for _, g := range l.View.Groups {
-		h := backlogHeadingVM{Group: g.Name, Name: g.Name, Note: g.Note, Count: g.Count, Members: backlog.Digest(g.Keys()), List: list(g.Name, "", g.Runs)}
+		h := backlogHeadingVM{ID: headingID(g.Name, ""), Group: g.Name, Name: g.Name, Note: g.Note, Count: g.Count, Members: backlog.Digest(g.Keys()), List: list(g.Name, "", g.Runs)}
 		draft(&h)
 		for _, s := range g.Subgroups {
-			sh := backlogHeadingVM{Group: g.Name, Subgroup: s.Name, Name: s.Name, Note: s.Note, Count: s.Count, Members: backlog.Digest(s.Keys()), List: list(g.Name, s.Name, s.Runs)}
+			sh := backlogHeadingVM{ID: headingID(g.Name, s.Name), Group: g.Name, Subgroup: s.Name, Name: s.Name, Note: s.Note, Count: s.Count, Members: backlog.Digest(s.Keys()), List: list(g.Name, s.Name, s.Runs)}
 			draft(&sh)
 			h.Subgroups = append(h.Subgroups, sh)
 		}
@@ -264,7 +267,7 @@ func (s *server) handleBacklog(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		s.logf("backlog %s %s%s", op.Action, op.Group, op.Ref)
 		s.staleSnapshot()
-		http.Redirect(w, r, "/"+frag, http.StatusSeeOther)
+		http.Redirect(w, r, (&url.URL{Path: "/", Fragment: backlogLanding(op)}).String(), http.StatusSeeOther)
 		return
 	}
 	s.logf("backlog %s %s%s: %v", op.Action, op.Group, op.Ref, err)
@@ -288,6 +291,51 @@ func (s *server) handleBacklog(w http.ResponseWriter, r *http.Request) {
 		q.Set("draft_note", r.FormValue("note"))
 	}
 	http.Redirect(w, r, "/?"+q.Encode()+frag, http.StatusSeeOther)
+}
+
+// headingID is a heading's element id. Names may hold any text, so the id
+// is a digest of the heading's address.
+func headingID(group, sub string) string {
+	return "blh-" + backlog.Digest([]string{group, sub})
+}
+
+// rowID is a Backlog row's element id.
+func rowID(ref string) string { return "blr-" + ref }
+
+// backlogLanding is the element a committed post returns to, which
+// docket.js focuses on load: the run moved, or the heading made, edited or
+// moved (under its new name or parent). Removing a subgroup returns to its
+// parent, removing a group to the section, and an admission to the Docket
+// its runs joined.
+func backlogLanding(op BacklogOp) string {
+	switch op.Action {
+	case "move-run", "return":
+		return rowID(op.Ref)
+	case "new-group":
+		return headingID(op.Name, "")
+	case "new-subgroup":
+		return headingID(op.Group, op.Name)
+	case "edit-heading":
+		if op.Subgroup == "" {
+			return headingID(op.Name, "")
+		}
+		return headingID(op.Group, op.Name)
+	case "move-heading":
+		if op.Subgroup == "" {
+			return headingID(op.Group, "")
+		}
+		if op.ToGroup == "" {
+			return headingID(op.Group, op.Subgroup)
+		}
+		return headingID(op.ToGroup, op.Subgroup)
+	case "remove-heading":
+		if op.Subgroup != "" {
+			return headingID(op.Group, "")
+		}
+	case "docket-group":
+		return "docket"
+	}
+	return "backlog"
 }
 
 // backlogSection builds the Board's Backlog from the snapshot, wiring the

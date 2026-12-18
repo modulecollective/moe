@@ -34,7 +34,9 @@
 .bl-group { margin-top: .9rem; }
 .bl-sub { margin-left: 1.25rem; margin-top: .6rem; }
 .bl-head { display: flex; align-items: center; gap: .5rem; font-size: .9rem; font-weight: 600; color: var(--muted); padding: .15rem 0; }
-.bl-head[draggable="true"] { cursor: grab; }
+/* Only the grip, name and count drag, so the menu's fields take a caret. */
+.bl-drag { display: inline-flex; align-items: center; gap: .5rem; min-width: 0; }
+.bl-drag[draggable="true"] { cursor: grab; }
 .bl-head .n { font-weight: 400; }
 .bl-root { margin-top: .4rem; }
 .bl-grip { font-weight: 400; opacity: .6; }
@@ -59,3 +61,6 @@
 .bl-mv { font: inherit; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 0 .3rem; opacity: 0; }
 .bl-row:hover .bl-mv, .bl-row:focus-within .bl-mv, .bl-mv:focus-visible { opacity: 1; }
 @media (hover: none) { .bl-mv { opacity: 1; } }
+/* A grouped row reserves the actions column as every Board row does
+   (style.css's rule reaches only rows directly under a section). */
+@media (min-width: 48rem) { .bl-group .rows > .row > .row-meta { margin-right: calc(var(--actions-w) + .75rem); } }
