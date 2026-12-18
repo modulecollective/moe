@@ -93,6 +93,16 @@ func TestBacklogLayoutOrdersEveryReadSurface(t *testing.T) {
 	if got := backlogKeys(hub.Rows); !slices.Equal(got, []string{"beta/d", "beta/c"}) {
 		t.Fatalf("beta hub backlog %v", got)
 	}
+	// The hub page labels only its own runs' headings, as read-only context.
+	srv, err := serve.New(serveOptions(root, io.Discard, io.Discard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hubPage := getServeBody(t, srv.Handler(), "/projects/beta")
+	hubBacklog := sectionOf(hubPage, "Backlog")
+	if strings.Count(hubBacklog, `class="bl-ctx"`) != 1 || !strings.Contains(hubBacklog, `</li><li class="bl-ctx">Release</li><li class="row">`) || strings.Contains(hubPage, `action="/backlog"`) {
+		t.Fatalf("hub heading context:\n%s", hubBacklog)
+	}
 	page, err := conversationReadState(t.Context(), root, stateRequest{Limit: 100})
 	if err != nil {
 		t.Fatal(err)

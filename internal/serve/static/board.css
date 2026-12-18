@@ -59,4 +59,3 @@
 .bl-mv { font: inherit; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 0 .3rem; opacity: 0; }
 .bl-row:hover .bl-mv, .bl-row:focus-within .bl-mv, .bl-mv:focus-visible { opacity: 1; }
 @media (hover: none) { .bl-mv { opacity: 1; } }
-.bl-ctx { list-style: none; font-size: .8rem; font-weight: 600; color: var(--muted); padding: .5rem 0 .1rem; }

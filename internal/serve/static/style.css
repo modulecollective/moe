@@ -503,3 +503,4 @@ a.canvas-card-file:hover { background: var(--hover); }
 .canvas-card-file { display: inline-flex; gap: .3rem; align-items: baseline; font-size: .8rem; color: var(--muted); }
 .canvas-card-lede { margin: .35rem 0 0; color: var(--fg); font-size: .92rem; line-height: 1.45; overflow-wrap: anywhere; }
 .canvas-card-meta { margin: .35rem 0 0; font-size: .82rem; color: var(--muted); }
+.bl-ctx { list-style: none; font-size: .8rem; font-weight: 600; color: var(--muted); padding: .5rem 0 .1rem; }
