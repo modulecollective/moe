@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/md"
 	"github.com/modulecollective/moe/internal/run"
 )
 
@@ -552,5 +554,38 @@ func writeStageCanvas(t *testing.T, root string, md *run.Metadata, stage, body s
 	}
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// stageGateLines names the fence parseStageGate reads, as the canvas
+// renders that block's data-lines: the first Gate section's first closed
+// JSON fence, markers included.
+func TestStageGateLinesNameTheParsedFence(t *testing.T) {
+	long := "{\n  \"status\": \"ready\",\n  \"review_files\": [\n    {\"path\": \"a.go\", \"reason\": \"r\"}\n  ]\n}\n"
+	for _, tc := range []struct {
+		name       string
+		body       string
+		start, end int
+		ok         bool
+	}{
+		{"plain", "# T\n\n## Gate\n\n```json\n" + long + "```\n\n## After\n", 5, 12, true},
+		{"prose and an earlier fence elsewhere", "# T\n\n```json\n{}\n```\n\n## Gate\n\nSays why.\n\n```json\n" + long + "```\n\n```json\n{}\n```\n", 11, 18, true},
+		{"first Gate heading wins", "## Gate\n```json\n{\"status\":\"ready\"}\n```\n## Gate\n```json\n" + long + "```\n", 2, 4, true},
+		{"no gate", "# T\n\n## Problem\n\n```json\n{}\n```\n", 0, 0, false},
+		{"unclosed in its section", "## Gate\n```json\n{}\n## Next\n```\n", 0, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start, end, ok := stageGateLines(tc.body)
+			if start != tc.start || end != tc.end || ok != tc.ok {
+				t.Fatalf("stageGateLines = (%d, %d, %v), want (%d, %d, %v)", start, end, ok, tc.start, tc.end, tc.ok)
+			}
+			if !ok {
+				return
+			}
+			html := md.RenderWith(tc.body, md.Options{Anchored: true})
+			if want := fmt.Sprintf(`<pre data-lines="%d-%d"`, start, end); !strings.Contains(html, want) {
+				t.Errorf("the canvas renders no %s:\n%s", want, html)
+			}
+		})
 	}
 }

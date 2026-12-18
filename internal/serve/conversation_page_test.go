@@ -188,16 +188,20 @@ func TestChatSheetLeavesShellIconButtonsAlone(t *testing.T) {
 func TestCopyButtonStylesAreShared(t *testing.T) {
 	shell := cssRules(t, "style.css")
 	for sel, want := range map[string]string{
-		".icon-btn.done":        "var(--live)",
-		".icon-btn.failed":      "var(--warn)",
-		".code-copy":            "position: absolute",
-		".prose pre":            "position: relative",
-		".title-copy":           "display: flex",
-		"[data-copy] .icon-btn": "width: 1.9rem",
+		".icon-btn.done":   "var(--live)",
+		".icon-btn.failed": "var(--warn)",
+		".code-copy":       "position: absolute",
+		".prose pre":       "position: relative",
+		".title-copy":      "display: flex",
+		".icon-btn":        "width: 2.25rem",
 	} {
 		if r, ok := hasSelector(shell, sel); !ok || !strings.Contains(r.Body, want) {
 			t.Errorf("style.css %s lacks %q: %+v", sel, want, r)
 		}
+	}
+	// Copy keeps the one shared size: no rule shrinks it beside a slug.
+	if r, ok := hasSelector(shell, "[data-copy] .icon-btn"); ok {
+		t.Errorf("style.css still sizes Copy on its own: %+v", r)
 	}
 	chat := cssRules(t, "moe.css")
 	for _, sel := range []string{".code-copy", ".icon-btn.done"} {

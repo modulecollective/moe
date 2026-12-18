@@ -33,7 +33,7 @@ func init() {
 	g.Default = "list"
 	g.Register(&command{Shared: []sharedOperation{docketListOperation}, Name: "list", Summary: "list docket entries with each one's state", Run: runDocketList})
 	g.Register(&command{Shared: []sharedOperation{docketAddOperation}, Name: "add", Summary: "append or place an entry (add <project>/<slug> [--before <ref>])", Run: runDocketAdd})
-	g.Register(&command{Shared: []sharedOperation{docketRmOperation}, Name: "rm", Summary: "remove an entry (rm <project>/<slug> [--group <name> [--subgroup <name>] [--before <ref>]])", Run: runDocketRm})
+	g.Register(&command{Shared: []sharedOperation{docketRmOperation}, Name: "rm", Summary: "remove an entry (rm <project>/<slug> [--group <name> [--before <ref>]])", Run: runDocketRm})
 	g.Register(&command{CLIOnly: true, Name: "edit", Summary: "edit the docket in $EDITOR and apply it as one write", Run: runDocketEdit})
 	g.Register(&command{CLIOnly: true, Name: "ride", Summary: "refresh the journal, walk the docket once and ride the pick", Run: runDocketRide})
 	registerGroup(g)
@@ -155,20 +155,19 @@ var docketAddOperation = runOperation(runArgument{fields: runRef.fields, also: [
 	}))
 
 type docketRmRequest struct {
-	Project  string `json:"project"`
-	Run      string `json:"run"`
-	Group    string `json:"group,omitempty"`
-	Subgroup string `json:"subgroup,omitempty"`
-	Before   string `json:"before,omitempty"`
+	Project string `json:"project"`
+	Run     string `json:"run"`
+	Group   string `json:"group,omitempty"`
+	Before  string `json:"before,omitempty"`
 }
 
-var docketRmOperation = runOperation(runArgument{fields: runRef.fields, also: []string{"before"}}, sharedMutation("", "Remove an exact entry from the docket on an explicit request. A ride in flight keeps going; a run nothing runs and that asks nothing goes back to the backlog, to its saved position. group (Ungrouped for the list under no heading), with optional subgroup and before (a run in that list), instead places it there in the same write; that needs a run that would land in the Backlog now.",
-	properties{"group": textProperty, "subgroup": textProperty, "before": textProperty}, nil,
+var docketRmOperation = runOperation(runArgument{fields: runRef.fields, also: []string{"before"}}, sharedMutation("", "Remove an exact entry from the docket on an explicit request. A ride in flight keeps going; a run nothing runs and that asks nothing goes back to the backlog, to its saved position. group (Ungrouped for the list under no heading), with optional before (a run in that list), instead places it there in the same write; that needs a run that would land in the Backlog now.",
+	properties{"group": textProperty, "before": textProperty}, nil,
 	func(q docketRmRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
 	func(_ context.Context, root string, q docketRmRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 		if q.Group == "" {
-			if q.Subgroup != "" || q.Before != "" {
-				return conversation.ActionResult{}, refusal.Mark(errors.New("docket: subgroup and before need group"))
+			if q.Before != "" {
+				return conversation.ActionResult{}, refusal.Mark(errors.New("docket: before needs group"))
 			}
 			return conversationDocketWrite(root, "rm", docketEntryRequest{Project: q.Project, Run: q.Run}, a, origin, recovering)
 		}
@@ -185,7 +184,7 @@ var docketRmOperation = runOperation(runArgument{fields: runRef.fields, also: []
 		if recovering {
 			return recoverOrigin(root, "docket", bound, a.Target)
 		}
-		if err := returnToBacklog(root, docketReturnOp(a.Target, q.Group, q.Subgroup, q.Before), bound); err != nil {
+		if err := returnToBacklog(root, docketReturnOp(a.Target, q.Group, q.Before), bound); err != nil {
 			return conversation.ActionResult{}, err
 		}
 		return conversation.ActionResult{State: "recorded", Reference: a.Target, Detail: "Undocketed and placed in the Backlog; nothing was started."}, nil
@@ -193,8 +192,8 @@ var docketRmOperation = runOperation(runArgument{fields: runRef.fields, also: []
 
 // docketReturnOp is the directed return the CLI and conversation ask for,
 // against the current revisions.
-func docketReturnOp(ref, group, subgroup, before string) backlogOp {
-	return backlogOp{Action: "return", Ref: ref, To: backlog.Place{Group: strings.TrimSpace(group), Subgroup: strings.TrimSpace(subgroup)}, Before: strings.TrimSpace(before)}
+func docketReturnOp(ref, group, before string) backlogOp {
+	return backlogOp{Action: "return", Ref: ref, To: backlog.Place{Group: strings.TrimSpace(group)}, Before: strings.TrimSpace(before)}
 }
 
 func conversationDocketWrite(root, verb string, q docketEntryRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
@@ -344,10 +343,9 @@ func runDocketRm(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("docket rm", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	group := fs.String("group", "", "place the run in this Backlog group (Ungrouped for none)")
-	sub := fs.String("subgroup", "", "with --group: place it in this subgroup")
 	before := fs.String("before", "", "with --group: place it before this run in the destination")
 	fs.Usage = func() {
-		moePrintln(stderr, "usage: moe docket rm <project>/<slug> [--group <name> [--subgroup <name>] [--before <project>/<slug>]]")
+		moePrintln(stderr, "usage: moe docket rm <project>/<slug> [--group <name> [--before <project>/<slug>]]")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Removes an entry. The run returns to its saved Backlog position; --group")
 		moePrintln(stderr, "places it in that group instead, in the same write.")
@@ -356,7 +354,7 @@ func runDocketRm(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return 2
 	}
-	if fs.NArg() != 1 || *group == "" && (*sub != "" || *before != "") {
+	if fs.NArg() != 1 || *group == "" && *before != "" {
 		fs.Usage()
 		return 2
 	}
@@ -371,11 +369,11 @@ func runDocketRm(args []string, stdout, stderr io.Writer) int {
 	}
 	key := p + "/" + s
 	if *group != "" {
-		if err := returnToBacklog(root, docketReturnOp(key, *group, *sub, *before), trailers.Block{}); err != nil {
+		if err := returnToBacklog(root, docketReturnOp(key, *group, *before), trailers.Block{}); err != nil {
 			moePrintf(stderr, "docket rm: %v\n", err)
 			return 1
 		}
-		moePrintf(stdout, "docket: removed %s to %s\n", key, backlog.Place{Group: *group, Subgroup: *sub})
+		moePrintf(stdout, "docket: removed %s to %s\n", key, backlog.Place{Group: *group})
 		return 0
 	}
 	if _, err := docketWrite(root, "", "Docket: remove "+key, trailers.Block{}, func(cur []docket.Entry) ([]docket.Entry, error) {

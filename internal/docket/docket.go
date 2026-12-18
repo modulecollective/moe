@@ -100,11 +100,10 @@ func SplitRef(ref string) (projectID, slug string, err error) {
 type Kind int
 
 const (
-	KindBlank    Kind = iota
-	KindBullet        // "- <project>/<slug>"
-	KindGroup         // "# Name"
-	KindSubgroup      // "## Name"
-	KindNote          // "> text"
+	KindBlank  Kind = iota
+	KindBullet      // "- <project>/<slug>"
+	KindGroup       // "# Name"
+	KindNote        // "> text"
 )
 
 // Line is one classified line of a list file.
@@ -117,8 +116,8 @@ type Line struct {
 }
 
 // ClassifyLine reads one line of the shared list grammar: a blank line, an
-// unindented bullet holding exactly one reference, a "# " or "## " heading,
-// or a "> " note. Anything else (indentation, a bare reference, words after
+// unindented bullet holding exactly one reference, a "# " heading, or a
+// "> " note. Anything else (indentation, a bare reference, words after
 // the reference, a deeper heading, prose) is a refusal naming the line.
 // Whether headings and notes are allowed, and where, is the file's own rule.
 func ClassifyLine(file string, n int, raw string) (Line, error) {
@@ -151,13 +150,8 @@ func ClassifyLine(file string, n int, raw string) (Line, error) {
 		}
 		l.Kind, l.Entry = KindBullet, Entry{Project: p, Slug: s, Line: n}
 		l.Text = l.Entry.Key()
-	case strings.HasPrefix(raw, "### ") || strings.HasPrefix(raw, "###"):
-		return bad("only # groups and ## subgroups are allowed")
-	case strings.HasPrefix(raw, "## ") || raw == "##":
-		l.Kind, l.Value = KindSubgroup, strings.TrimSpace(strings.TrimPrefix(raw, "##"))
-		if l.Value == "" {
-			return bad("heading has no name")
-		}
+	case strings.HasPrefix(raw, "##"):
+		return bad("only # groups are allowed; groups do not nest (make this a # group with its own name)")
 	case strings.HasPrefix(raw, "# ") || raw == "#":
 		l.Kind, l.Value = KindGroup, strings.TrimSpace(strings.TrimPrefix(raw, "#"))
 		if l.Value == "" {
@@ -194,7 +188,7 @@ func Parse(body []byte) ([]Entry, error) {
 		switch l.Kind {
 		case KindBlank:
 			continue
-		case KindGroup, KindSubgroup, KindNote:
+		case KindGroup, KindNote:
 			return nil, LineRefusal("docket", l.N, l.Text, "the docket is a flat list of - <project>/<slug> bullets; headings and notes belong in the Backlog")
 		}
 		if first, dup := seen[l.Entry.Key()]; dup {

@@ -24,6 +24,10 @@ import (
 type CanvasGate struct {
 	Status      string
 	ReviewFiles []rundiff.ReviewFile
+	// Start and End are the gate's JSON fence in the canvas source,
+	// 1-based and inclusive of its markers, as the rendered block's
+	// data-lines reads; zero when the gate is missing or malformed.
+	Start, End int
 }
 
 type diffNomination struct{ Stage, Path, Reason string }

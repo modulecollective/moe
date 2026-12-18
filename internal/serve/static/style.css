@@ -221,7 +221,6 @@ code, pre, kbd, .slug, .mono { font-family: var(--mono); }
 .title-copy { display: flex; align-items: center; gap: .3rem; }
 .title-copy h1 { min-width: 0; }
 [data-copy] { flex: none; display: inline-flex; }
-[data-copy] .icon-btn { width: 1.9rem; height: 1.9rem; }
 .status-line { margin: .3rem 0 0; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 .action-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .action-bar > form, .action-bar > details { margin: 0; }
@@ -287,35 +286,32 @@ section { margin-top: 1.75rem; }
 .rows { list-style: none; margin: 0; padding: 0; }
 .row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .75rem; padding: .6rem 0; border-bottom: 1px solid var(--hairline); }
 .row:last-child { border-bottom: 0; }
-.row .slug { font-size: .86rem; color: var(--fg); overflow-wrap: anywhere; }
+.row .slug, .run-card .slug { font-size: .86rem; color: var(--fg); overflow-wrap: anywhere; }
 .row .note { color: var(--muted); font-size: .88rem; flex-basis: 100%; order: 5; min-width: 0; overflow-wrap: anywhere; }
-.row .note a { color: inherit; text-decoration: underline; text-decoration-color: var(--hairline); }
-/* A row's status block is a fixed-width column, its dot, words, stage and
-   age in fixed slots: under the slug on a phone, on a wide screen against
-   the column every board row reserves for the Docket's ×, so the dots line
-   up across the Board's tables. A row's note takes its own line below. */
-:root { --meta-w: 24rem; --actions-w: 1.75rem; }
-.row .slug, .row-name { flex-basis: 100%; min-width: 0; }
-.row [data-copy] { vertical-align: middle; margin: -.3rem 0; }
-.row [data-copy] .icon-btn { width: 1.5rem; height: 1.5rem; }
-.row .row-meta { margin-left: auto; display: flex; gap: .6rem; align-items: baseline; color: var(--muted); font-size: .8rem; flex: 1 1 0; min-width: 0; }
-.row .row-meta .status-parts { display: flex; flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
-.row .row-meta .status { flex: 1 1 auto; min-width: 0; }
-.row .row-meta .run-stage { flex: none; width: 13ch; overflow-wrap: anywhere; }
-/* Badges sit outside the meta column, so its dots line up whatever a row
-   carries: under the meta on a phone, just left of it when wide. */
-.row .row-badges { display: inline-flex; flex-wrap: wrap; gap: .3rem; flex-basis: 100%; order: 4; }
+.row .note a, .run-card .note a { color: inherit; text-decoration: underline; text-decoration-color: var(--hairline); }
+.row .row-meta { margin-left: auto; color: var(--muted); font-size: .8rem; }
 .row .status-label { white-space: nowrap; }
-.row .row-meta time { flex: none; min-width: 3.5ch; text-align: right; }
 .row time { color: var(--muted); font-size: .8rem; white-space: nowrap; }
-@media (min-width: 48rem) {
-  .row .slug, .row-name { flex-basis: auto; }
-  .row .row-meta { order: 3; flex: 0 0 var(--meta-w); }
-  .row .row-badges { order: 3; flex-basis: auto; margin-left: auto; align-self: center; }
-  .row .row-badges + .row-meta { margin-left: 0; }
-  section > .rows > .row > .row-meta { margin-right: calc(var(--actions-w) + .75rem); }
-  .row .row-meta .run-stage { width: 19ch; }
-}
+/* Run cards: one vertical stack of framed cards, as the run page's stage
+   cards are. Rank or dash, then the body: project/slug with Copy and ⋯
+   held together, the age at the far edge; the note; a wrapping status
+   line. A ranked card ends in its ×. Neutral in every state: the border
+   stays a hairline, the slug --fg, focus the shared ring. */
+.run-cards, .canvas-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.run-card, .canvas-card { position: relative; padding: .7rem .9rem; border: 1px solid var(--hairline); border-radius: var(--r-md); }
+.run-card { display: flex; align-items: baseline; gap: .75rem; }
+.run-card-main { flex: 1; min-width: 0; }
+.run-card-head, .canvas-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .7rem; }
+.run-card-head { flex-wrap: nowrap; }
+.run-card-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.run-card-acts { display: inline-flex; vertical-align: middle; margin: -.5rem 0 -.5rem .3rem; white-space: nowrap; }
+.run-card-head time, .canvas-card-head time { margin-left: auto; font-size: .82rem; color: var(--muted); white-space: nowrap; }
+.run-card .note, .canvas-card-lede { margin: .35rem 0 0; color: var(--fg); font-size: .92rem; line-height: 1.45; overflow-wrap: anywhere; }
+.run-card-line, .canvas-card-meta { margin: .35rem 0 0; font-size: .82rem; color: var(--muted); }
+.run-card-line { display: flex; }
+.run-card-pos { flex: none; min-width: 1em; color: var(--muted); }
+.run-card > form { margin: -.5rem -.4rem -.5rem 0; }
+.row .run-card-line { flex-basis: 100%; order: 6; margin: 0; }
 /* Stacked rows (lore): a sentence-long title on its own line, the note full
    width under it at every width. */
 .rows-stacked .row { display: block; }
@@ -481,14 +477,11 @@ form.stack button[type=submit] { justify-self: start; }
 .input-earlier > summary:hover { color: var(--accent); }
 .input-earlier[open] > summary { border-bottom: 1px solid var(--hairline); }
 /* run page canvases: one card per stage; the canvas reads on its own page */
-.canvas-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
-.canvas-card { position: relative; padding: .7rem .9rem; border: 1px solid var(--hairline); border-radius: var(--r-md); }
 /* The card itself is not a link: the stage name opens the stage, and
    each file chip, and the diff chip, opens its own view. */
 a.canvas-card-file { text-decoration: none; padding: .05rem .4rem; margin: -.05rem -.1rem; border-radius: var(--r-sm); }
 a.canvas-card-file:hover { background: var(--hover); }
 .canvas-card.is-current { border-color: color-mix(in srgb, var(--accent) 40%, var(--hairline)); }
-.canvas-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .7rem; }
 .canvas-card-head .stage { font-weight: 600; }
 .canvas-card .diff-plus { color: var(--live); }
 .canvas-card .diff-minus { color: var(--warn); }
@@ -499,8 +492,5 @@ a.canvas-card-file:hover { background: var(--hover); }
 .stage-tab:hover { color: var(--fg); background: var(--hover); }
 .stage-tab.is-current { color: var(--fg); font-weight: 600; border-color: var(--hairline); border-bottom-color: var(--bg); background: var(--bg); }
 .badge-ready { color: var(--live); background: color-mix(in srgb, var(--live) 10%, transparent); }
-.canvas-card-head time { margin-left: auto; font-size: .82rem; color: var(--muted); }
 .canvas-card-file { display: inline-flex; gap: .3rem; align-items: baseline; font-size: .8rem; color: var(--muted); }
-.canvas-card-lede { margin: .35rem 0 0; color: var(--fg); font-size: .92rem; line-height: 1.45; overflow-wrap: anywhere; }
-.canvas-card-meta { margin: .35rem 0 0; font-size: .82rem; color: var(--muted); }
 .bl-ctx { list-style: none; font-size: .8rem; font-weight: 600; color: var(--muted); padding: .5rem 0 .1rem; }

@@ -140,11 +140,11 @@ func TestServeRendersDocketAndIntentWorkAsBoardRows(t *testing.T) {
 	if strings.Count(sec, "waits behind") != strings.Count(sec, `title="waits behind`) || !strings.Contains(sec, `title="waits behind moe/a"`) {
 		t.Errorf("the walk's reason should be a hover title, not text:\n%s", sec)
 	}
-	entries := between(sec, `<ol class="rows docket-rows"`, "</ol>")
-	if n := strings.Count(entries, `<span class="status-parts">`); n != 3 {
+	entries := between(sec, `<ol class="run-cards docket-rows"`, "</ol>")
+	if n := strings.Count(entries, `<p class="status-parts run-card-line">`); n != 3 {
 		t.Errorf("docket entries: %d status lines, want one per entry:\n%s", n, entries)
 	}
-	others := between(sec, `<ul class="rows docket-rows docket-others">`, "</ul>")
+	others := between(sec, `<ul class="run-cards docket-others">`, "</ul>")
 	for _, ref := range []string{"beta/c", "beta/d"} {
 		if !strings.Contains(others, `href="/run/`+ref+`"`) {
 			t.Errorf("undocketed active run %s is not above the entries:\n%s", ref, others)

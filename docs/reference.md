@@ -128,14 +128,14 @@ journal activity in that project and workflow.
   the project. See [Ship Route](#ship-route).
 - `moe docket [list]`, `moe docket add <project>/<slug> [--before
   <project>/<slug>]`, `moe docket rm <project>/<slug> [--group <name>
-  [--subgroup <name>] [--before <project>/<slug>]]` and `moe docket edit` read
-  and change the [docket](workflows.md#docket), `docket.md`, the one list of
-  what the machine may start, worked strictly from the top. `moe docket ride`
-  walks it once and rides the pick, the heartbeat's step by hand.
+  [--before <project>/<slug>]]` and `moe docket edit` read and change the
+  [docket](workflows.md#docket), `docket.md`, the one list of what the machine
+  may start, worked strictly from the top. `moe docket ride` walks it once and
+  rides the pick, the heartbeat's step by hand.
 - `moe backlog [list]`, `moe backlog edit` and `moe backlog docket <group>
-  [--subgroup <name>] [--before <project>/<slug>]` read and arrange the
-  Backlog's [groups](workflows.md#groups) in `backlog.md`, and put a group's
-  shown runs on the docket in one write.
+  [--before <project>/<slug>]` read and arrange the Backlog's
+  [groups](workflows.md#groups) in `backlog.md`, and put a group's runs on the
+  docket in one write.
 - `moe project remove <id>` unregisters a project when no named workspaces
   remain and its `runs/` directory is empty.
 - `moe lore` and `moe knowledge` each offer `list`, `search`, `read`, `add` and
@@ -1196,6 +1196,15 @@ A run opened bare before the upgrade keeps working; its run page links the empty
 Design canvas under **Stages**, where **Edit brief** writes its first brief.
 Closed and merged rows no longer end in `· reopen?`; the run page's **Reopen**
 is the action, and `moe sdlc reopen` is unchanged.
+
+Backlog groups no longer nest. A `backlog.md` with a `## Subgroup` heading
+reads as malformed: the Board and `moe backlog` show its line error and the
+flat list, and nothing arranges it until `moe backlog edit` opens the file as
+written for you to make each subgroup a `#` group or fold its runs into one.
+`--subgroup` on `moe backlog docket` and `moe docket rm` is gone, and the
+conversation's matching `subgroup` fields are refused. A Board page loaded
+before the upgrade that posts a subgroup action is refused with nothing
+written; reload it.
 
 `moe ui` is gone, with no alias: use the web UI (`moe serve`). A
 `.moe/ui-drafts/` directory left by its chat drafts is safe to delete.

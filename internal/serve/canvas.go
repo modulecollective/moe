@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,7 +32,11 @@ type canvasVM struct {
 	ReviewURL   string
 	ReviewCount int
 	Gate        string // the file's gate status, as its card shows it; empty for none
-	Path        string // absolute path; surfaced in the empty-state message
+	// GateLines is a longer valid gate's JSON fence as data-lines reads
+	// it ("12-20"), which canvas.js folds to a preview; empty for a gate
+	// short enough to show whole, or none.
+	GateLines string
+	Path      string // absolute path; surfaced in the empty-state message
 	// Comments is the comment rail; nil leaves the page read-only.
 	Comments *commentsVM
 	// EditURL is the Edit brief link beside the heading (briefEditURL):
@@ -107,6 +112,7 @@ func (s *server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 		if s.opts.CanvasGate != nil {
 			gate := s.opts.CanvasGate(stage, file, raw)
 			vm.Gate = gate.Status
+			vm.GateLines = gatePreviewLines(gate)
 			if vm.ReviewURL = s.diffURL(projectID, slug); vm.ReviewURL != "" {
 				vm.ReviewCount = reviewPathCount(gate.ReviewFiles)
 			}
@@ -131,6 +137,23 @@ func (s *server) handleCanvas(w http.ResponseWriter, r *http.Request) {
 	}
 	s.renderPage(w, r, "canvas.html", canvasMeta(vm), vm)
 }
+
+// gatePreviewLines is the fence range of a valid gate whose payload runs
+// past gatePreviewRows lines, for canvas.js to fold; "" otherwise.
+func gatePreviewLines(g CanvasGate) string {
+	switch g.Status {
+	case "ready", "blocked", "close":
+	default:
+		return ""
+	}
+	if g.Start <= 0 || g.End-g.Start-1 <= gatePreviewRows {
+		return ""
+	}
+	return strconv.Itoa(g.Start) + "-" + strconv.Itoa(g.End)
+}
+
+// gatePreviewRows is how many payload lines a folded gate shows.
+const gatePreviewRows = 4
 
 func canvasMeta(vm canvasVM) pageMeta {
 	tab := ""

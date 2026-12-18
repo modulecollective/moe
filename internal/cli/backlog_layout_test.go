@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
@@ -29,7 +30,7 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-const groupedLayout = "# Release\n> Ship it.\n\n- beta/c\n\n## Search\n- moe/a\n- moe/b\n\n# Later\n"
+const groupedLayout = "# Release\n> Ship it.\n\n- beta/c\n\n# Search\n- moe/a\n- moe/b\n\n# Later\n"
 
 func layoutBoard(t *testing.T) string {
 	t.Helper()
@@ -40,9 +41,9 @@ func layoutBoard(t *testing.T) string {
 }
 
 // landing is the Location a committed Board post redirects to: the
-// heading (by serve's headingID) or row it changed, which docket.js focuses.
-func landing(group, sub string) string {
-	return "/#blh-" + backlog.Digest([]string{group, sub})
+// group (by serve's headingID) or row it changed, which docket.js focuses.
+func landing(group string) string {
+	return "/#blh-" + backlog.Digest([]string{group, ""})
 }
 
 func backlogKeys(rows []dash.Row) []string {
@@ -80,18 +81,23 @@ func TestBacklogLayoutOrdersEveryReadSurface(t *testing.T) {
 	for _, r := range snap.Rows {
 		switch r.Project + "/" + r.Run {
 		case "beta/c":
-			if r.Group != "Release" || r.Subgroup != "" {
-				t.Errorf("beta/c heading %q/%q", r.Group, r.Subgroup)
+			if r.Group != "Release" {
+				t.Errorf("beta/c group %q", r.Group)
 			}
 		case "moe/a":
-			if r.Group != "Release" || r.Subgroup != "Search" {
-				t.Errorf("moe/a heading %q/%q", r.Group, r.Subgroup)
+			if r.Group != "Search" {
+				t.Errorf("moe/a group %q", r.Group)
 			}
 		}
 	}
 	rel, _ := snap.Backlog.View.Heading(backlog.Place{Group: "Release"})
-	if rel.Count != 2 || !slices.Equal(rel.Keys(), []string{"beta/c", "moe/a"}) {
-		t.Fatalf("Release counts %d %v", rel.Count, rel.Keys())
+	if rel.Count != 1 || !slices.Equal(rel.Runs, []string{"beta/c"}) {
+		t.Fatalf("Release counts %d %v", rel.Count, rel.Runs)
+	}
+	// Search's count is its own shown runs: the docketed moe/b slot is
+	// hidden and counts nowhere.
+	if search, _ := snap.Backlog.View.Heading(backlog.Place{Group: "Search"}); search.Count != 1 {
+		t.Fatalf("Search counts %d %v", search.Count, search.Runs)
 	}
 	rows, err := listRuns(t.Context(), root, runListRequest{Backlog: true})
 	if err != nil || !slices.Equal(backlogKeys(rows), want) {
@@ -109,7 +115,7 @@ func TestBacklogLayoutOrdersEveryReadSurface(t *testing.T) {
 	}
 	hubPage := getServeBody(t, srv.Handler(), "/projects/beta")
 	hubBacklog := sectionOf(hubPage, "Backlog")
-	if strings.Count(hubBacklog, `class="bl-ctx"`) != 1 || !strings.Contains(hubBacklog, `</li><li class="bl-ctx">Release</li><li class="row">`) || strings.Contains(hubPage, `action="/backlog"`) {
+	if strings.Count(hubBacklog, `class="bl-ctx"`) != 1 || !strings.Contains(hubBacklog, `</li><li class="bl-ctx">Release</li><li class="run-card">`) || strings.Contains(hubPage, `action="/backlog"`) {
 		t.Fatalf("hub heading context:\n%s", hubBacklog)
 	}
 	page, err := conversationReadState(t.Context(), root, stateRequest{Limit: 100})
@@ -130,7 +136,7 @@ func TestBacklogLayoutOrdersEveryReadSurface(t *testing.T) {
 	if code := runBacklogList(nil, &out, &errb); code != 0 {
 		t.Fatalf("backlog list: %s", &errb)
 	}
-	if got := out.String(); got != "- beta/d\n\n# Release\n> Ship it.\n\n- beta/c\n\n## Search\n- moe/a\n\n# Later\n" {
+	if got := out.String(); got != "- beta/d\n\n# Release\n> Ship it.\n\n- beta/c\n\n# Search\n- moe/a\n\n# Later\n" {
 		t.Fatalf("backlog list:\n%s", got)
 	}
 	if gittest.HeadSHA(t, root) != head {
@@ -143,9 +149,10 @@ func TestBacklogLayoutOrdersEveryReadSurface(t *testing.T) {
 		t.Fatalf("the walk's pick moved: %+v", w.Picked())
 	}
 
-	// A malformed layout falls back to recency order and says so, on every
-	// surface.
-	gittest.WriteAndCommit(t, root, backlog.FileName, "# Release\n### too deep\n", "break the layout")
+	// A legacy nested layout is malformed now: it falls back to recency
+	// order and says so, naming the line, on every surface.
+	legacy := "# Release\n> Ship it.\n\n- beta/c\n\n## Search\n- moe/a\n"
+	gittest.WriteAndCommit(t, root, backlog.FileName, legacy, "a layout from before groups stopped nesting")
 	snap = gatherBoard(t, root, dashFilter{})
 	if snap.Backlog.Err == nil || len(backlogKeys(snap.Rows)) != 3 {
 		t.Fatalf("malformed layout: %v %v", snap.Backlog.Err, backlogKeys(snap.Rows))
@@ -156,7 +163,7 @@ func TestBacklogLayoutOrdersEveryReadSurface(t *testing.T) {
 	}
 	errb.Reset()
 	out.Reset()
-	if code := runBacklogList(nil, &out, &errb); code != 0 || !strings.Contains(errb.String(), "backlog line 2") || !strings.Contains(errb.String(), "moe backlog edit") {
+	if code := runBacklogList(nil, &out, &errb); code != 0 || !strings.Contains(errb.String(), "backlog line 6 (## Search): only # groups are allowed") || !strings.Contains(errb.String(), "moe backlog edit") {
 		t.Fatalf("list with a malformed layout: %d %s", code, &errb)
 	}
 	// Layout-dependent writes refuse; single-run docket actions go on.
@@ -166,6 +173,10 @@ func TestBacklogLayoutOrdersEveryReadSurface(t *testing.T) {
 	d, _ := docket.Read(root)
 	if err := editServeDocket(root, d.Hash, serve.DocketOp{Action: "add", Ref: "beta/c"}); err != nil {
 		t.Fatalf("docket add with a malformed layout: %v", err)
+	}
+	// Nothing rewrote the legacy file.
+	if got := readLayout(t, root); got != legacy {
+		t.Fatalf("legacy layout rewritten: %q", got)
 	}
 }
 
@@ -219,26 +230,55 @@ func TestBoardLayoutGesturesWriteOneCommitEach(t *testing.T) {
 			t.Fatalf("layout commit carries trailers:\n%s", msg)
 		}
 	}
-	step(url.Values{"action": {"new-group"}, "name": {"Soon"}, "note": {"<b>not markup</b>"}}, landing("Soon", ""),
+	renamed := strings.Replace(groupedLayout, "# Release\n> Ship it.", "# Release prep\n> Small fixes.", 1)
+	step(url.Values{"action": {"new-group"}, "name": {"Soon"}, "note": {"<b>not markup</b>"}}, landing("Soon"),
 		groupedLayout+"\n# Soon\n> <b>not markup</b>\n")
-	step(url.Values{"action": {"new-subgroup"}, "group": {"Soon"}, "name": {"Web"}}, landing("Soon", "Web"),
-		groupedLayout+"\n# Soon\n> <b>not markup</b>\n\n## Web\n")
-	step(url.Values{"action": {"edit-heading"}, "group": {"Release"}, "name": {"Release prep"}, "note": {"Small fixes."}}, landing("Release prep", ""),
-		strings.Replace(groupedLayout, "# Release\n> Ship it.", "# Release prep\n> Small fixes.", 1)+"\n# Soon\n> <b>not markup</b>\n\n## Web\n")
-	step(url.Values{"action": {"move-run"}, "ref": {"beta/d"}, "dest": {"g=Soon&s=Web&b="}}, "/#blr-beta/d",
-		strings.Replace(groupedLayout, "# Release\n> Ship it.", "# Release prep\n> Small fixes.", 1)+"\n# Soon\n> <b>not markup</b>\n\n## Web\n- beta/d\n")
-	step(url.Values{"action": {"move-heading"}, "group": {"Release prep"}, "subgroup": {"Search"}, "to_group": {"Later"}}, landing("Later", "Search"),
-		"# Release prep\n> Small fixes.\n\n- beta/c\n\n# Later\n\n## Search\n- moe/a\n- moe/b\n\n# Soon\n> <b>not markup</b>\n\n## Web\n- beta/d\n")
-	step(url.Values{"action": {"move-heading"}, "group": {"Soon"}, "before": {"Release prep"}}, landing("Soon", ""),
-		"# Soon\n> <b>not markup</b>\n\n## Web\n- beta/d\n\n# Release prep\n> Small fixes.\n\n- beta/c\n\n# Later\n\n## Search\n- moe/a\n- moe/b\n")
-	// Removing a noted heading needs its explicit form; subgroups promote.
+	step(url.Values{"action": {"new-group"}, "name": {"Web"}}, landing("Web"),
+		groupedLayout+"\n# Soon\n> <b>not markup</b>\n\n# Web\n")
+	step(url.Values{"action": {"edit-heading"}, "group": {"Release"}, "name": {"Release prep"}, "note": {"Small fixes."}}, landing("Release prep"),
+		renamed+"\n# Soon\n> <b>not markup</b>\n\n# Web\n")
+	step(url.Values{"action": {"move-run"}, "ref": {"beta/d"}, "dest": {"g=Web&b="}}, "/#blr-beta/d",
+		renamed+"\n# Soon\n> <b>not markup</b>\n\n# Web\n- beta/d\n")
+	step(url.Values{"action": {"move-heading"}, "group": {"Web"}, "before": {"Release prep"}}, landing("Web"),
+		"# Web\n- beta/d\n\n"+renamed+"\n# Soon\n> <b>not markup</b>\n")
+	// Removing a noted group needs its explicit form; its runs (none here)
+	// join Ungrouped.
 	head := gittest.HeadSHA(t, root)
 	rec := postBacklog(t, h, url.Values{"action": {"remove-heading"}, "group": {"Soon"}, "layout": {backlog.Read(root).Hash}})
 	if loc := rec.Header().Get("Location"); !strings.Contains(loc, "has+a+note") || gittest.HeadSHA(t, root) != head {
 		t.Fatalf("removed a noted heading without its note: %s", loc)
 	}
 	step(url.Values{"action": {"remove-heading"}, "group": {"Soon"}, "drop_note": {"1"}}, "/#backlog",
-		"# Web\n- beta/d\n\n# Release prep\n> Small fixes.\n\n- beta/c\n\n# Later\n\n## Search\n- moe/a\n- moe/b\n")
+		"# Web\n- beta/d\n\n"+renamed)
+	// Every subgroup request an older page can still send is refused before
+	// anything is written, never applied to the parent group.
+	head = gittest.HeadSHA(t, root)
+	before := readLayout(t, root)
+	ungrouped := backlog.Digest(gatherBoard(t, root, dashFilter{}).Backlog.View.Ungrouped())
+	for _, old := range []url.Values{
+		{"action": {"new-subgroup"}, "group": {"Web"}, "name": {"Sub"}},
+		{"action": {"edit-heading"}, "group": {"Release prep"}, "subgroup": {"Search"}, "name": {"Renamed"}},
+		{"action": {"remove-heading"}, "group": {"Release prep"}, "subgroup": {"Search"}, "drop_note": {"1"}},
+		{"action": {"move-heading"}, "group": {"Release prep"}, "subgroup": {"Search"}, "to_group": {"Later"}},
+		{"action": {"move-heading"}, "group": {"Later"}, "to_group": {"Web"}},
+		{"action": {"move-run"}, "ref": {"beta/d"}, "to_group": {"Later"}, "to_subgroup": {"Search"}},
+		{"action": {"move-run"}, "ref": {"beta/d"}, "dest": {"g=Later&s=Search&b="}},
+		{"action": {"docket-group"}, "group": {"Release prep"}, "subgroup": {"Search"}, "members": {"x"}},
+	} {
+		old.Set("layout", backlog.Read(root).Hash)
+		old.Set("ungrouped", ungrouped)
+		rec := postBacklog(t, h, old)
+		loc := rec.Header().Get("Location")
+		if rec.Code != http.StatusSeeOther || !strings.Contains(loc, "=nested") {
+			t.Errorf("%v: %d %s", old, rec.Code, loc)
+		}
+	}
+	if gittest.HeadSHA(t, root) != head || readLayout(t, root) != before {
+		t.Fatal("a subgroup request wrote")
+	}
+	if body := getServeBody(t, h, "/?backlog=nested"); !strings.Contains(body, "Groups no longer nest") {
+		t.Fatal("the nested notice does not render")
+	}
 	// The docketed moe/b keeps its hidden slot through the moves; a move
 	// of it now is refused, since it is not in the Backlog.
 	rec = postBacklog(t, h, url.Values{"action": {"move-run"}, "ref": {"moe/b"}, "to_group": {"Web"}, "layout": {backlog.Read(root).Hash},
@@ -320,12 +360,12 @@ func TestMoveBetweenUnlistedRowsMaterializesUngrouped(t *testing.T) {
 func TestGroupAdmissionIsOneCheckedCommit(t *testing.T) {
 	root := walkBoard(t)
 	docketRuns(t, root, "beta/d")
-	gittest.WriteAndCommit(t, root, backlog.FileName, "# Release\n> Ship it.\n- moe/b\n## Search\n- beta/c\n- moe/a\n", "layout")
+	gittest.WriteAndCommit(t, root, backlog.FileName, "# Release\n> Ship it.\n- moe/b\n- beta/c\n- moe/a\n\n# Search\n- beta/e\n", "layout")
 	members := func() (string, string, string) {
 		snap := gatherBoard(t, root, dashFilter{})
 		h, _ := snap.Backlog.View.Heading(backlog.Place{Group: "Release"})
 		d, _ := docket.Read(root)
-		return backlog.Digest(h.Keys()), snap.Backlog.Hash, d.Hash
+		return backlog.Digest(h.Runs), snap.Backlog.Hash, d.Hash
 	}
 	// moe/a is owned when the page renders: only moe/b and beta/c show.
 	owner, err := runowner.Acquire(root, "moe", "a")
@@ -375,14 +415,14 @@ func TestGroupAdmissionIsOneCheckedCommit(t *testing.T) {
 	onlyChanged(t, root, "HEAD", docket.FileName)
 	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: moe/b")
 	_ = owner.Release()
-	// A subgroup admits only its own runs, appended at the end.
-	_, layout3, docket3 := members()
+	// The group's one remaining visible run is admitted at the end; the
+	// Search group's hidden slot is untouched.
+	digest3, layout3, docket3 := members()
 	snap := gatherBoard(t, root, dashFilter{})
-	search, _ := snap.Backlog.View.Heading(backlog.Place{Group: "Release", Subgroup: "Search"})
-	if !slices.Equal(search.Keys(), []string{"moe/a"}) {
-		t.Fatalf("Search shows %v", search.Keys())
+	if rel, _ := snap.Backlog.View.Heading(backlog.Place{Group: "Release"}); !slices.Equal(rel.Runs, []string{"moe/a"}) || rel.Count != 1 {
+		t.Fatalf("Release shows %v (%d)", rel.Runs, rel.Count)
 	}
-	if err := editServeBacklog(root, serve.BacklogOp{Action: "docket-group", Group: "Release", Subgroup: "Search", Layout: layout3, Docket: docket3, Members: backlog.Digest(search.Keys())}); err != nil {
+	if err := editServeBacklog(root, serve.BacklogOp{Action: "docket-group", Group: "Release", Layout: layout3, Docket: docket3, Members: digest3}); err != nil {
 		t.Fatal(err)
 	}
 	if d, _ := docket.Read(root); string(d.Body) != "- moe/b\n- beta/d\n- moe/a\n" {
@@ -481,8 +521,14 @@ func TestDirectedReturnIsOneCommit(t *testing.T) {
 	if code := runDocketRm([]string{"moe/b", "--group", "Release", "--before", "beta/c"}, &out, &errb); code == 0 || !strings.Contains(errb.String(), "would not land in the Backlog") {
 		t.Fatalf("returned an owned run: %d %s", code, &errb)
 	}
-	if code := runDocketRm([]string{"moe/b", "--subgroup", "Search"}, &out, &errb); code != 2 {
-		t.Fatalf("--subgroup without --group: %d", code)
+	// The retired --subgroup flag is a usage error, with or without --group.
+	for _, args := range [][]string{{"moe/b", "--subgroup", "Search"}, {"moe/b", "--group", "Release", "--subgroup", "Search"}} {
+		if code := runDocketRm(args, &out, &errb); code != 2 {
+			t.Fatalf("docket rm %v: %d", args, code)
+		}
+	}
+	if code := runDocketRm([]string{"moe/b", "--before", "beta/c"}, &out, &errb); code != 2 {
+		t.Fatalf("--before without --group: %d", code)
 	}
 	// Plain rm still works and keeps the saved position.
 	if code := runDocketRm([]string{"moe/b"}, &out, &errb); code != 0 {
@@ -644,7 +690,8 @@ func TestBacklogEditBuffer(t *testing.T) {
 		t.Fatalf("layout %q", got)
 	}
 	for body, want := range map[string]string{
-		"# G\n## S\n### T\n":   "backlog line 3",
+		"# G\n## S\n":          "backlog line 2 (## S): only # groups are allowed",
+		"# G\n### T\n":         "backlog line 2 (### T): only # groups are allowed",
 		"- moe/nothing-here\n": "names no run",
 		"- moe/a\n- moe/a\n":   "duplicate of line 1",
 	} {
@@ -654,11 +701,35 @@ func TestBacklogEditBuffer(t *testing.T) {
 			t.Errorf("edit %q: %d %s", body, code, &errb)
 		}
 	}
-	// A malformed committed layout opens for repair.
-	gittest.WriteAndCommit(t, root, backlog.FileName, "### broken\n", "break")
-	rewriteEditor(t, "# Fixed\n")
+	// A malformed committed layout (here a legacy nested one) opens for
+	// repair as it was committed, with no fallback rows prepended, so an
+	// operator can turn ## headings into uniquely named # groups.
+	legacy := "# G\n> kept note\n\n- moe/a\n\n## S\n> sub note\n\n- beta/c\n"
+	gittest.WriteAndCommit(t, root, backlog.FileName, legacy, "legacy")
+	opened := filepath.Join(t.TempDir(), "opened")
+	peek := filepath.Join(t.TempDir(), "peek.sh")
+	if err := os.WriteFile(peek, []byte("#!/bin/sh\ncp \"$1\" '"+opened+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EDITOR", peek)
 	errb.Reset()
-	if code := runBacklogEdit(nil, &out, &errb); code != 0 || readLayout(t, root) != "# Fixed\n" {
+	out.Reset()
+	if code := runBacklogEdit(nil, &out, &errb); code != 0 || !strings.Contains(errb.String(), "opening it for repair") || !strings.Contains(out.String(), "unchanged") {
+		t.Fatalf("open for repair: %d %s %s", code, &out, &errb)
+	}
+	got, err := os.ReadFile(opened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := string(got); !strings.HasSuffix(body, "\n"+legacy) || strings.Count(body, "- moe/a") != 1 || strings.Count(body, "- beta/c") != 1 || strings.Contains(body, "- beta/d") {
+		t.Fatalf("repair buffer:\n%s", got)
+	}
+	if readLayout(t, root) != legacy {
+		t.Fatal("opening for repair rewrote the layout")
+	}
+	rewriteEditor(t, "# G\n> kept note\n\n- moe/a\n\n# S\n> sub note\n\n- beta/c\n")
+	errb.Reset()
+	if code := runBacklogEdit(nil, &out, &errb); code != 0 || readLayout(t, root) != "# G\n> kept note\n\n- moe/a\n\n# S\n> sub note\n\n- beta/c\n" {
 		t.Fatalf("repair: %d %s %q", code, &errb, readLayout(t, root))
 	}
 }
@@ -688,6 +759,21 @@ func TestBacklogOperationsInConversation(t *testing.T) {
 	}
 	if got := gittest.Output(t, root, "show", "-s", "--format=%(trailers:key=MoE-Conversation-Action,valueonly)", "HEAD"); got != "t/edit" {
 		t.Fatalf("origin %q", got)
+	}
+	// An older caller's subgroup field is refused before anything is written.
+	head = gittest.HeadSHA(t, root)
+	for kind, raw := range map[string]string{
+		"backlog_docket": `{"group":"Next","subgroup":"Soon"}`,
+		"docket_rm":      `{"project":"beta","run":"c","group":"Next","subgroup":"Soon"}`,
+	} {
+		old := conversation.Action{Kind: kind, Target: "x", Arguments: json.RawMessage(raw)}
+		res, err := testTool(catalog, kind).Apply(t.Context(), old, &actionorigin.Origin{Conversation: "c", Turn: "t-old", Message: "m", Action: kind})
+		if err != nil || res.State != "refused" || !strings.Contains(res.Detail, `unknown field "subgroup"`) {
+			t.Fatalf("%s with a subgroup: %+v %v", kind, res, err)
+		}
+		if gittest.HeadSHA(t, root) != head {
+			t.Fatalf("%s with a subgroup wrote", kind)
+		}
 	}
 	origin = &actionorigin.Origin{Conversation: "c", Turn: "t2", Message: "m", Action: "dock"}
 	action = conversation.Action{Kind: "backlog_docket", Target: "backlog-group/Next", Arguments: contextRequest(t, backlogDocketRequest{Group: "Next"})}
@@ -763,7 +849,7 @@ func TestBacklogWriteRefusalsLeaveNoTrace(t *testing.T) {
 		t.Fatalf("a refused commit left the tree dirty:\n%s", st)
 	}
 	gittest.Run(t, root, "config", "--unset", "core.hooksPath")
-	if rec := postBacklog(t, h, form); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != landing("Soon", "") {
+	if rec := postBacklog(t, h, form); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != landing("Soon") {
 		t.Fatalf("retry: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 	if readLayout(t, root) != groupedLayout+"\n# Soon\n" {
@@ -790,7 +876,7 @@ func TestNoteSaveSurvivesADocketReorder(t *testing.T) {
 		t.Fatalf("reorder: %s", &errb)
 	}
 	rec := postBacklog(t, h, url.Values{"action": {"edit-heading"}, "group": {"Release"}, "name": {"Release"}, "note": {"Only the note."}, "layout": {shown}})
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != landing("Release", "") {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != landing("Release") {
 		t.Fatalf("note save after a docket reorder: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 	if d, _ := docket.Read(root); string(d.Body) != "- beta/d\n- moe/b\n" {
@@ -853,12 +939,12 @@ func TestCloseOffTheDocketRetiresThePosition(t *testing.T) {
 // Every Backlog control renders at its default state, in the full page and
 // the live refresh alike: live.js skips a region holding a field off its
 // default, so a select with no option marked selected would keep the
-// section from ever refreshing. The one select is the run picker's, one
-// destination per list however many runs there are, and no heading menu
-// carries a Move form. Headings, menus and rows carry stable ids for
-// live.js's reopened menus and docket.js's landing focus, each list a fold
-// toggle hidden until the script shows it, and a heading's draggable part
-// holds no field.
+// section from ever refreshing. The one select is the Move form's, one
+// destination per list however many runs there are, and no group menu
+// carries a Move form. Groups, menus and cards carry stable ids for
+// live.js's reopened menus and docket.js's landing focus; each list's
+// header is one fold button, visible without script, beside a separate
+// grip and menu.
 func TestBoardBacklogControlsRestAtTheirDefaults(t *testing.T) {
 	root := layoutBoard(t)
 	for i := range 6 {
@@ -872,24 +958,32 @@ func TestBoardBacklogControlsRestAtTheirDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := srv.Handler()
-	wantLabels := []string{"Ungrouped", "Release", "Release › Search", "Later"}
-	wantDests := []string{"b=&g=&s=", "b=&g=Release&s=", "b=&g=Release&s=Search", "b=&g=Later&s="}
+	wantLabels := []string{"Ungrouped", "Release", "Search", "Later"}
+	wantDests := []string{"b=&g=", "b=&g=Release", "b=&g=Search", "b=&g=Later"}
 	for _, path := range []string{"/", "/?live=1"} {
 		sec := sectionOf(getServeBody(t, h, path), `<section id="backlog"`)
 		if sec == "" {
 			t.Fatalf("%s: no Backlog section", path)
 		}
 		if n := strings.Count(sec, "<select"); n != 1 {
-			t.Fatalf("%s: %d selects, want the run picker's alone:\n%s", path, n, sec)
+			t.Fatalf("%s: %d selects, want the Move form's alone:\n%s", path, n, sec)
 		}
 		labels, dests := pickerChoices(t, sec)
 		if !slices.Equal(labels, wantLabels) || !slices.Equal(dests, wantDests) {
 			t.Fatalf("%s: picker offers %q -> %q, want %q -> %q", path, labels, dests, wantLabels, wantDests)
 		}
-		for _, m := range regexp.MustCompile(`(?s)<details class="bl-menu".*?</div></details>`).FindAllString(sec, -1) {
-			if strings.Contains(m, "<select") || strings.Contains(m, `value="move-heading"`) || strings.Contains(m, ">Move") {
-				t.Fatalf("%s: a heading menu carries a Move form: %s", path, m)
+		for _, m := range regexp.MustCompile(`(?s)<details class="bl-menu".*?</details>`).FindAllString(sec, -1) {
+			if strings.Contains(m, "<select") || strings.Contains(m, `value="move-heading"`) || strings.Contains(m, ">Move") || strings.Contains(m, "subgroup") {
+				t.Fatalf("%s: a group menu carries a Move or subgroup form: %s", path, m)
 			}
+			for _, want := range []string{`<summary class="icon-btn" aria-label="Actions for group `, ">Edit group<", ">Remove group"} {
+				if !strings.Contains(m, want) {
+					t.Fatalf("%s: a group menu lacks %q: %s", path, want, m)
+				}
+			}
+		}
+		if !strings.Contains(sec, ">Remove group and note</button>") || strings.Contains(sec, "heading<") || strings.Contains(sec, "New subgroup") {
+			t.Fatalf("%s: group wording:\n%s", path, sec)
 		}
 		ids := map[string]bool{}
 		for _, m := range regexp.MustCompile(`<details[^>]*>`).FindAllString(sec, -1) {
@@ -899,35 +993,48 @@ func TestBoardBacklogControlsRestAtTheirDefaults(t *testing.T) {
 			}
 			ids[id[1]] = true
 		}
-		toggles := regexp.MustCompile(`<button class="bl-tog"[^>]*>`).FindAllString(sec, -1)
-		if len(toggles) != 4 {
-			t.Fatalf("%s: %d fold toggles, want Ungrouped, Release, Search and Later:\n%s", path, len(toggles), sec)
+		folds := regexp.MustCompile(`<button class="bl-fold"[^>]*>`).FindAllString(sec, -1)
+		if len(folds) != 4 || strings.Contains(sec, `class="bl-tog"`) || strings.Contains(sec, "▾") {
+			t.Fatalf("%s: %d fold buttons, want Ungrouped, Release, Search and Later and no triangles:\n%s", path, len(folds), sec)
 		}
-		for _, tg := range toggles {
-			body := regexp.MustCompile(`aria-controls="([^"]+)"`).FindStringSubmatch(tg)
-			if body == nil || !strings.Contains(tg, ` hidden>`) || !strings.Contains(tg, `aria-expanded="true"`) || !strings.Contains(tg, `aria-label="`) {
-				t.Fatalf("%s: a toggle not hidden, unnamed or controlling nothing: %s", path, tg)
+		for _, f := range folds {
+			body := regexp.MustCompile(`aria-controls="([^"]+)"`).FindStringSubmatch(f)
+			if body == nil || strings.Contains(f, "hidden") || !strings.Contains(f, `aria-expanded="true"`) || !strings.Contains(f, `type="button"`) {
+				t.Fatalf("%s: a fold button hidden or controlling nothing: %s", path, f)
 			}
 			if !strings.Contains(sec, `<div class="bl-body" id="`+body[1]+`">`) {
-				t.Fatalf("%s: %s controls no shown body", path, tg)
+				t.Fatalf("%s: %s controls no shown body", path, f)
 			}
 		}
+		// The grip is the group's only drag source, beside the fold button.
+		for _, g := range regexp.MustCompile(`<span class="bl-grip"[^>]*>[^<]*</span>`).FindAllString(sec, -1) {
+			if !strings.Contains(g, `draggable="true"`) {
+				t.Fatalf("%s: a grip that does not drag: %s", path, g)
+			}
+		}
+		if strings.Contains(sec, `class="bl-head" draggable`) || strings.Contains(sec, "bl-drag") {
+			t.Fatalf("%s: more than the grip drags", path)
+		}
+		// Every editable card offers ⋯, and the section one run menu.
+		cards := regexp.MustCompile(`<li class="run-card bl-row"[^>]*>`).FindAllString(sec, -1)
+		if len(cards) == 0 || strings.Count(sec, `data-run-menu aria-haspopup`) != len(cards) || strings.Count(sec, "data-run-menu-panel") != 1 {
+			t.Fatalf("%s: %d cards, menus:\n%s", path, len(cards), sec)
+		}
+		if !strings.Contains(sec, `aria-label="Actions for beta/c">⋯</button>`) {
+			t.Fatalf("%s: a run menu without its target's name:\n%s", path, sec)
+		}
+		// The empty-Ungrouped drop target waits, hidden, in the header.
+		if !strings.Contains(sec, `<span class="bl-ung-drop" data-bl-drop hidden>Ungrouped</span>`) {
+			t.Fatalf("%s: no header Ungrouped target:\n%s", path, sec)
+		}
 		for _, want := range []string{
-			`id="` + strings.TrimPrefix(landing("Release", ""), "/#") + `"`,
-			`id="` + strings.TrimPrefix(landing("Release", "Search"), "/#") + `"`,
+			`id="` + strings.TrimPrefix(landing("Release"), "/#") + `"`,
+			`id="` + strings.TrimPrefix(landing("Search"), "/#") + `"`,
 			`id="blr-beta/c"`,
 			`id="bl-ung"`,
 		} {
 			if !strings.Contains(sec, want) {
 				t.Fatalf("%s: Backlog lacks %s:\n%s", path, want, sec)
-			}
-		}
-		if strings.Contains(sec, `class="bl-head" draggable`) {
-			t.Fatalf("%s: the whole heading drags, fields included", path)
-		}
-		for _, m := range regexp.MustCompile(`(?s)<span class="bl-drag"[^>]*>(.*?)</span></span>`).FindAllStringSubmatch(sec, -1) {
-			if strings.Contains(m[1], "<input") || strings.Contains(m[1], "<select") || strings.Contains(m[1], "<details") || strings.Contains(m[1], "bl-tog") {
-				t.Fatalf("%s: a field inside the draggable heading: %s", path, m[0])
 			}
 		}
 	}
@@ -966,10 +1073,10 @@ func TestBoardBacklogControlsRestAtTheirDefaults(t *testing.T) {
 		}
 		onlyChanged(t, root, "HEAD", backlog.FileName)
 	}
-	pick("beta/e2", "Release", "# Release\n> Ship it.\n\n- beta/c\n- beta/e2\n\n## Search\n- moe/a\n- moe/b\n\n# Later\n")
-	pick("beta/e4", "Release › Search", "# Release\n> Ship it.\n\n- beta/c\n- beta/e2\n\n## Search\n- moe/a\n- moe/b\n- beta/e4\n\n# Later\n")
-	pick("beta/c", "Later", "# Release\n> Ship it.\n\n- beta/e2\n\n## Search\n- moe/a\n- moe/b\n- beta/e4\n\n# Later\n- beta/c\n")
-	pick("moe/a", "Ungrouped", "- moe/a\n\n# Release\n> Ship it.\n\n- beta/e2\n\n## Search\n- moe/b\n- beta/e4\n\n# Later\n- beta/c\n")
+	pick("beta/e2", "Release", "# Release\n> Ship it.\n\n- beta/c\n- beta/e2\n\n# Search\n- moe/a\n- moe/b\n\n# Later\n")
+	pick("beta/e4", "Search", "# Release\n> Ship it.\n\n- beta/c\n- beta/e2\n\n# Search\n- moe/a\n- moe/b\n- beta/e4\n\n# Later\n")
+	pick("beta/c", "Later", "# Release\n> Ship it.\n\n- beta/e2\n\n# Search\n- moe/a\n- moe/b\n- beta/e4\n\n# Later\n- beta/c\n")
+	pick("moe/a", "Ungrouped", "- moe/a\n\n# Release\n> Ship it.\n\n- beta/e2\n\n# Search\n- moe/b\n- beta/e4\n\n# Later\n- beta/c\n")
 	// Ungrouping appended a saved root bullet after the unlisted runs,
 	// which keep their recency order.
 	var rest []string
@@ -992,11 +1099,31 @@ func TestBoardBacklogControlsRestAtTheirDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	sec := sectionOf(getServeBody(t, fs.Handler(), "/"), `<section id="backlog"`)
-	if labels, dests := pickerChoices(t, sec); !slices.Equal(labels, []string{"Ungrouped"}) || !slices.Equal(dests, []string{"b=&g=&s="}) {
+	if labels, dests := pickerChoices(t, sec); !slices.Equal(labels, []string{"Ungrouped"}) || !slices.Equal(dests, []string{"b=&g="}) {
 		t.Fatalf("flat picker %q %q", labels, dests)
 	}
-	if strings.Contains(sec, "bl-tog") || strings.Contains(sec, "bl-body") {
+	if strings.Contains(sec, "bl-fold") || strings.Contains(sec, "bl-body") || strings.Contains(sec, "bl-ung-drop") {
 		t.Fatalf("a flat Backlog folds:\n%s", sec)
+	}
+
+	// A grouped Backlog with nothing in Ungrouped hides it (no list, no
+	// tab stop) but still offers it in the picker and as the drag target.
+	empty := walkBoard(t)
+	gittest.WriteAndCommit(t, empty, backlog.FileName, "# G\n- moe/a\n- moe/b\n- beta/c\n- beta/d\n\n# Empty\n", "layout")
+	es, err := serve.New(serveOptions(empty, io.Discard, io.Discard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec = sectionOf(getServeBody(t, es.Handler(), "/"), `<section id="backlog"`)
+	if labels, _ := pickerChoices(t, sec); !slices.Equal(labels, []string{"Ungrouped", "G", "Empty"}) {
+		t.Fatalf("picker with an empty Ungrouped %q", labels)
+	}
+	if strings.Contains(sec, `id="bl-ung"`) || strings.Count(sec, `class="bl-fold"`) != 2 || !strings.Contains(sec, `data-bl-drop hidden>Ungrouped<`) {
+		t.Fatalf("an empty Ungrouped shows:\n%s", sec)
+	}
+	// An empty named group stays, editable, with a zero count.
+	if !strings.Contains(sec, `<span class="bl-name">Empty</span><span class="n">0</span>`) || !strings.Contains(sec, `aria-label="Actions for group Empty"`) {
+		t.Fatalf("an empty named group hides:\n%s", sec)
 	}
 }
 

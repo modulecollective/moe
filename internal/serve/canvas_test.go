@@ -470,3 +470,37 @@ func stripLineAnchors(s string) string {
 }
 
 var lineAnchorRE = regexp.MustCompile(` data-lines="[0-9]+-[0-9]+"| id="user-content-[^"]*"`)
+
+// A longer valid gate names its JSON fence on the canvas body, full page
+// and live, for canvas.js to fold to a preview; a gate of four payload
+// lines or fewer, a malformed one or none leaves the body unmarked.
+func TestCanvasBodyNamesALongerGateFence(t *testing.T) {
+	root := t.TempDir()
+	seedRun(t, root, "alpha", "fix-it", "sdlc")
+	var gate CanvasGate
+	s := newTestServer(t, Options{
+		Addr: "127.0.0.1:0", Root: root,
+		CanvasCheckout: func(_, _, _ string) (string, error) { return root, nil },
+		CanvasGate:     func(_, _, _ string) CanvasGate { return gate },
+	})
+	writeCanvas(t, root, "alpha", "fix-it", "design", "# D\n\n## Gate\n\n```json\n{\n\"status\": \"ready\"\n}\n```\n")
+	for _, tc := range []struct {
+		gate CanvasGate
+		want string
+	}{
+		{CanvasGate{Status: "ready", Start: 5, End: 11}, ` data-gate-lines="5-11"`},
+		{CanvasGate{Status: "blocked", Start: 5, End: 11}, ` data-gate-lines="5-11"`},
+		{CanvasGate{Status: "close", Start: 5, End: 11}, ` data-gate-lines="5-11"`},
+		{CanvasGate{Status: "ready", Start: 5, End: 10}, ""},
+		{CanvasGate{Status: "malformed", Start: 5, End: 11}, ""},
+		{CanvasGate{}, ""},
+	} {
+		gate = tc.gate
+		for _, path := range []string{"/run/alpha/fix-it/canvas/design", "/run/alpha/fix-it/canvas/design?live=1"} {
+			body := getBody(t, s, path)
+			if got := htmlSection(t, body, `<article class="prose canvas-body" id="canvas-body" data-live`, ">"); got != tc.want {
+				t.Errorf("%s with %+v: body attributes %q, want %q", path, tc.gate, got, tc.want)
+			}
+		}
+	}
+}

@@ -15,7 +15,7 @@ const sample = `- moe/shortcuts
 
 - moe/release-notes
 
-## Search
+# Search
 - moe/search-by-title
 - web/mobile-search
 
@@ -33,15 +33,15 @@ func mustParse(t *testing.T, body string) *Layout {
 
 func TestParseAndCanonicalRoundTrip(t *testing.T) {
 	l := mustParse(t, sample)
-	if !slices.Equal(l.Root, []string{"moe/shortcuts"}) || len(l.Groups) != 2 {
+	if !slices.Equal(l.Root, []string{"moe/shortcuts"}) || len(l.Groups) != 3 {
 		t.Fatalf("layout %+v", l)
 	}
 	rp := l.Groups[0]
 	if rp.Name != "Release prep" || rp.Note != "Small fixes from the phone walkthrough." || !slices.Equal(rp.Runs, []string{"moe/release-notes"}) {
 		t.Fatalf("group %+v", rp)
 	}
-	if len(rp.Subgroups) != 1 || rp.Subgroups[0].Name != "Search" || !slices.Equal(rp.Subgroups[0].Runs, []string{"moe/search-by-title", "web/mobile-search"}) {
-		t.Fatalf("subgroup %+v", rp.Subgroups)
+	if sg := l.Groups[1]; sg.Name != "Search" || sg.Note != "" || !slices.Equal(sg.Runs, []string{"moe/search-by-title", "web/mobile-search"}) {
+		t.Fatalf("group %+v", sg)
 	}
 	if got := string(l.Format()); got != sample {
 		t.Fatalf("canonical form:\n%s\nwant:\n%s", got, sample)
@@ -59,11 +59,12 @@ func TestParseAndCanonicalRoundTrip(t *testing.T) {
 func TestParseRefusalsNameTheLine(t *testing.T) {
 	for _, tc := range []struct{ body, want string }{
 		{"- moe/a\n# G\n- moe/a\n", "backlog line 3 (moe/a): duplicate of line 1"},
-		{"### Deep\n", "backlog line 1 (### Deep): only # groups and ## subgroups"},
-		{"## Orphan\n", "backlog line 1 (## Orphan): a ## subgroup needs a # group above it"},
+		{"### Deep\n", "backlog line 1 (### Deep): only # groups are allowed; groups do not nest"},
+		{"## Orphan\n", "backlog line 1 (## Orphan): only # groups are allowed"},
+		{"# G\n- moe/a\n## S\n- moe/s\n", "backlog line 3 (## S): only # groups are allowed"},
+		{"##\n", "backlog line 1 (##): only # groups are allowed"},
 		{"# \n", "backlog line 1 (#): heading has no name"},
 		{"# G\n# G\n", "backlog line 2 (# G): duplicate of the group on line 1"},
-		{"# G\n## S\n## S\n", "backlog line 3 (## S): duplicate of the subgroup on line 2"},
 		{"# Ungrouped\n", "Ungrouped is the implicit list"},
 		{"# G\n> one\n> two\n", "backlog line 3 (> two): a > note is one line"},
 		{"# G\n- moe/a\n> late\n", "backlog line 3 (> late): a > note is one line"},
@@ -79,9 +80,8 @@ func TestParseRefusalsNameTheLine(t *testing.T) {
 			t.Errorf("Parse(%q) = %v, want refusal containing %q", tc.body, err, tc.want)
 		}
 	}
-	// A subgroup of the same name under another group is fine; so is an
-	// empty layout and a heading whose note is its only line.
-	for _, ok := range []string{"", "\n\n", "# A\n## S\n# B\n## S\n", "# A\n> note\n"} {
+	// An empty layout and a heading whose note is its only line are fine.
+	for _, ok := range []string{"", "\n\n", "# A\n# B\n", "# A\n> note\n"} {
 		if _, err := Parse([]byte(ok)); err != nil {
 			t.Errorf("Parse(%q) = %v", ok, err)
 		}
@@ -95,7 +95,7 @@ func TestNoteIsLiteralAndTravelsWithItsHeading(t *testing.T) {
 	if len(l.Keys()) != 1 || l.Groups[0].Note != "see - web/mobile-search and <b>this</b>" {
 		t.Fatalf("note parsed as %+v keys %v", l.Groups[0], l.Keys())
 	}
-	if err := l.MoveHeading(Place{Group: "A"}, "", ""); err != nil {
+	if err := l.MoveHeading(Place{Group: "A"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.EditHeading(Place{Group: "A"}, "A2", l.Groups[1].Note); err != nil {
@@ -128,7 +128,7 @@ func TestNoteIsLiteralAndTravelsWithItsHeading(t *testing.T) {
 	}
 }
 
-func TestRemoveHeadingLiftsRunsAndPromotesSubgroups(t *testing.T) {
+func TestRemoveHeadingLiftsRunsToUngrouped(t *testing.T) {
 	l := mustParse(t, sample)
 	if err := l.RemoveHeading(Place{Group: "Release prep"}, false); err == nil || !strings.Contains(err.Error(), "has a note") {
 		t.Fatalf("removed a noted heading without consent: %v", err)
@@ -140,27 +140,19 @@ func TestRemoveHeadingLiftsRunsAndPromotesSubgroups(t *testing.T) {
 	if got := string(l.Format()); got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
-	// A subgroup lifts its runs to the end of its parent's direct list.
-	l = mustParse(t, "# A\n- moe/a\n## S\n> sub note\n- moe/s\n## T\n- moe/t\n")
-	if err := l.RemoveHeading(Place{Group: "A", Subgroup: "S"}, true); err != nil {
+	// A group without a note needs no consent; its runs join the end of
+	// Ungrouped and the other groups keep their order.
+	if err := l.RemoveHeading(Place{Group: "Search"}, false); err != nil {
 		t.Fatal(err)
 	}
-	if got := string(l.Format()); got != "# A\n- moe/a\n- moe/s\n\n## T\n- moe/t\n" {
+	if got := string(l.Format()); got != "- moe/shortcuts\n- moe/release-notes\n- moe/search-by-title\n- web/mobile-search\n\n# Later\n" {
 		t.Fatalf("got %q", got)
 	}
-	// Promotion keeps a subgroup's note, and a name clash asks for a rename.
-	l = mustParse(t, "# A\n## S\n> kept\n- moe/s\n# S\n")
-	if err := l.RemoveHeading(Place{Group: "A"}, false); err == nil || !strings.Contains(err.Error(), "rename it first") {
-		t.Fatalf("promotion clash: %v", err)
+	if err := l.RemoveHeading(Place{}, true); err == nil {
+		t.Fatal("removed Ungrouped")
 	}
-	if err := l.EditHeading(Place{Group: "A", Subgroup: "S"}, "S2", "kept"); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.RemoveHeading(Place{Group: "A"}, false); err != nil {
-		t.Fatal(err)
-	}
-	if got := string(l.Format()); got != "# S2\n> kept\n\n- moe/s\n\n# S\n" {
-		t.Fatalf("got %q", got)
+	if err := l.RemoveHeading(Place{Group: "Nope"}, true); err == nil {
+		t.Fatal("removed a missing group")
 	}
 }
 
@@ -174,8 +166,8 @@ func TestMovesKeepHiddenSiblingsAndRefuseNonsense(t *testing.T) {
 	if !slices.Equal(l.Groups[0].Runs, []string{"moe/shortcuts", "moe/release-notes", "web/hidden"}) || len(l.Root) != 0 {
 		t.Fatalf("after move %+v root %v", l.Groups[0].Runs, l.Root)
 	}
-	if err := l.MoveRun("moe/new", Place{Group: "Later"}, ""); err != nil || !slices.Equal(l.Groups[1].Runs, []string{"moe/new"}) {
-		t.Fatalf("append to an empty group: %v %+v", err, l.Groups[1])
+	if err := l.MoveRun("moe/new", Place{Group: "Later"}, ""); err != nil || !slices.Equal(l.Groups[2].Runs, []string{"moe/new"}) {
+		t.Fatalf("append to an empty group: %v %+v", err, l.Groups[2])
 	}
 	if err := l.MoveRun("moe/new", Place{}, "moe/nowhere"); err == nil {
 		t.Fatal("moved before a run not in the list")
@@ -183,17 +175,20 @@ func TestMovesKeepHiddenSiblingsAndRefuseNonsense(t *testing.T) {
 	if err := l.MoveRun("moe/new", Place{Group: "Nope"}, ""); err == nil {
 		t.Fatal("moved into a missing group")
 	}
-	if err := l.MoveHeading(Place{Group: "Release prep", Subgroup: "Search"}, "Later", ""); err != nil {
-		t.Fatal(err)
-	}
-	if len(l.Groups[0].Subgroups) != 0 || l.Groups[1].Subgroups[0].Name != "Search" {
-		t.Fatalf("subgroup did not reparent: %+v", l.Groups)
-	}
-	if err := l.MoveHeading(Place{Group: "Later"}, "", "Release prep"); err != nil || l.Groups[0].Name != "Later" {
+	if err := l.MoveHeading(Place{Group: "Later"}, "Release prep"); err != nil || l.Groups[0].Name != "Later" {
 		t.Fatalf("group reorder: %v %+v", err, l.Groups)
 	}
-	if err := l.AddSubgroup("Later", "Search", ""); err == nil {
-		t.Fatal("duplicate subgroup name accepted")
+	if err := l.MoveHeading(Place{Group: "Later"}, ""); err != nil || l.Groups[2].Name != "Later" {
+		t.Fatalf("group to the end: %v %+v", err, l.Groups)
+	}
+	before := string(l.Format())
+	for _, bad := range []string{"Later", "Nope"} {
+		if err := l.MoveHeading(Place{Group: "Later"}, bad); err == nil {
+			t.Errorf("moved before %q", bad)
+		}
+	}
+	if got := string(l.Format()); got != before {
+		t.Fatalf("a refused move changed the layout:\n%s", got)
 	}
 	if err := l.AddGroup("Release prep", ""); err == nil {
 		t.Fatal("duplicate group name accepted")
@@ -210,11 +205,13 @@ func TestProjectPlacesEveryShownRowOnce(t *testing.T) {
 		t.Fatalf("ungrouped %v %v", v.Unlisted, v.Root)
 	}
 	rp, ok := v.Heading(Place{Group: "Release prep"})
-	if !ok || rp.Count != 2 || !slices.Equal(rp.Keys(), []string{"moe/release-notes", "web/mobile-search"}) {
+	if !ok || rp.Count != 1 || !slices.Equal(rp.Runs, []string{"moe/release-notes"}) {
 		t.Fatalf("Release prep %+v", rp)
 	}
-	search, _ := v.Heading(Place{Group: "Release prep", Subgroup: "Search"})
-	if search.Count != 1 || !slices.Equal(search.Keys(), []string{"web/mobile-search"}) {
+	// The count is the group's own placed runs that show; the hidden
+	// moe/search-by-title slot counts nowhere.
+	search, _ := v.Heading(Place{Group: "Search"})
+	if search.Count != 1 || !slices.Equal(search.Runs, []string{"web/mobile-search"}) {
 		t.Fatalf("Search %+v", search)
 	}
 	later, ok := v.Heading(Place{Group: "Later"})

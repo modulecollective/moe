@@ -163,11 +163,9 @@
 {{define "status"}}{{if .Label}}<span class="status"{{with .Title}} title="{{.}}"{{end}}><span class="dot {{.Dot}}"></span><span class="status-label">{{.Label}}</span>{{with .Detail}}<span class="status-detail">{{.}}</span>{{end}}</span>{{end}}{{end}}
 
 {{/* A run's status line: dot, state word and who runs it, badges,
-     workflow:stage, one age. Every board row and the run page header share it. */}}
+     workflow:stage, one age. The run page header prints it whole; a run
+     card prints it without the age, which leads the card instead. */}}
 {{define "statusparts"}}<span class="status-parts">{{template "statusword" .}}{{template "statusbadges" .}}{{template "statustail" .}}</span>{{end}}
-{{/* A board row's meta column: the same parts without the badges, which
-     the row sets just left of the column so the columns stay aligned. */}}
-{{define "rowparts"}}<span class="status-parts">{{template "statusword" .}}{{template "statustail" .}}</span>{{end}}
 {{define "statusword"}}<span class="status"{{with .Status.Title}} title="{{.}}"{{end}}>{{with .Status.Dot}}<span class="dot {{.}}"></span>{{end}}{{with .Status.Label}}<span class="status-label">{{.}}</span>{{end}}{{with .Who}}<span class="status-who" title="{{if eq . "serve"}}Serve launched this turn headless{{else}}The operator started this turn{{end}}">by {{.}}</span>{{end}}{{with .Status.Detail}}<span class="status-detail">{{.}}</span>{{end}}</span>{{end}}
 {{define "statusbadges"}}{{if .Blocked}}<span class="badge badge-fail">Blocked</span>{{end}}{{range .Marks}}<span class="badge badge-mark">{{.}}</span>{{end}}{{end}}
 {{define "statustail"}}{{with .Stage}}<span class="run-stage">{{.}}</span>{{end}}{{if .WhenText}}<time title="{{.WhenTitle}}">{{.WhenText}}</time>{{end}}{{end}}
@@ -186,27 +184,34 @@
     <button class="btn primary" type="submit" title="{{tip "input"}}">Send input</button>
   </form>{{end}}
 
-{{/* A Board Backlog row carries DocketHash: it drags onto the Docket. */}}
-{{define "runrow"}}{{with .HeadingBreak}}<li class="bl-ctx">{{.}}</li>{{end}}<li class="row"{{with .DocketHash}} draggable="true" data-docket-add="{{$.Project}}/{{$.Run}}"{{end}}>
-  {{if .Copy}}<span class="row-name">{{end}}<a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>{{if .Copy}}{{template "copyslug" (print .Project "/" .Run)}}</span>{{end}}
-  {{template "rowbody" .}}
+{{/* A run listing's card (runCardVM): rank or dash, then the linked
+     project/slug, Copy, the ⋯ actions and any Docket PR, the age at the far
+     edge and the ×; the note and the status line below, each only when
+     present. data-* make it a drag source and say where it can go
+     (docket.js). A hub's Backlog card may follow its group's label. */}}
+{{define "runcard"}}{{$r := .Row}}{{with .HeadingBreak}}<li class="bl-ctx">{{.}}</li>{{end}}<li class="run-card{{with .Class}} {{.}}{{end}}"{{with .ID}} id="{{.}}"{{end}}{{if .Drag}} draggable="true"{{end}}{{with .Add}} data-docket-add="{{.}}"{{end}}{{with .BlRef}} data-bl-ref="{{.}}"{{end}}{{with .Ref}} data-ref="{{.}}"{{end}}{{if .Returnable}} data-returnable{{end}}>
+  {{with .Pos}}<span class="run-card-pos"{{with $.PosTitle}} title="{{.}}"{{end}}>{{.}}</span>{{end}}<div class="run-card-main"><div class="run-card-head"><span class="run-card-name"><a class="slug" href="{{.URL}}">{{.Name}}</a>{{if or .Copy .Menu}}<span class="run-card-acts">{{if .Copy}}{{template "copyslug" .Name}}{{end}}{{if .Menu}}<button class="icon-btn" type="button" data-run-menu aria-haspopup="true" aria-expanded="false" aria-label="Actions for {{.Name}}">⋯</button>{{end}}</span>{{end}}{{template "docketpr" .PR}}</span>{{with $r}}{{with .Parts.WhenText}}<time title="{{$r.Parts.WhenTitle}}">{{.}}</time>{{end}}{{end}}</div>
+  {{with $r}}{{with .Note}}<p class="note">{{.}}</p>{{end}}{{template "cardline" .Parts}}{{end}}</div>
+  {{if .Undocket}}<form method="post" action="/docket"><input type="hidden" name="hash" value="{{.Hash}}"><input type="hidden" name="action" value="rm"><input type="hidden" name="ref" value="{{.Name}}"><button class="icon-btn docket-x" type="submit" title="{{tip "undocket"}}" aria-label="Undocket {{.Name}}">×</button></form>{{end}}
 </li>{{end}}
+{{define "cardline"}}{{if .HasLine}}<p class="status-parts run-card-line">{{template "statusword" .}}{{template "statusbadges" .}}{{with .Stage}}<span class="run-stage">{{.}}</span>{{end}}</p>{{end}}{{end}}
+{{define "runrow"}}{{template "runcard" (card .)}}{{end}}
+{{/* A Docket card's PR number, a sibling of its slug on the same line. */}}
+{{define "docketpr"}}{{with .}}<a class="docket-pr" href="{{.URL}}"{{linkattrs .URL}}>{{.Text}}</a>{{end}}{{end}}
 
 {{/* A run slug's copy button: copy.js fills the marker and copies its
      value, the displayed project/slug. */}}
 {{define "copyslug"}}<span data-copy="{{.}}" data-copy-label="Copy run slug"></span>{{end}}
 
-{{/* A board row's note and meta, after its slug: the bucket rows and the
-     Docket section's entries render it alike. */}}
-{{define "rowbody"}}{{with .Note}}<span class="note">{{.}}</span>{{end}}
-  {{if or .Parts.Blocked .Parts.Marks}}<span class="row-badges">{{template "statusbadges" .Parts}}</span>{{end}}
-  {{if .Parts.HasMeta}}<span class="row-meta">{{template "rowparts" .Parts}}</span>{{end}}
-  {{end}}
+{{/* A row that is not a run listing (a hub's chore registrations): its
+     link, note and status line, with the age after it. */}}
+{{define "plainrow"}}<li class="row"><a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>{{with .Note}}<span class="note">{{.}}</span>{{end}}{{template "cardline" .Parts}}{{with .Parts.WhenText}}<time title="{{$.Parts.WhenTitle}}">{{.}}</time>{{end}}</li>{{end}}
 
-{{/* A board section: id, title, rows, empty text, optional action link. */}}
+{{/* A board section: id, title, rows, empty text, optional action link.
+     Run listings are cards; Plain keeps a registration list's rows. */}}
 {{define "rowsection"}}<section id="{{.ID}}" data-live>
   <div class="section-head"><h2>{{.Title}}{{if .Rows}}<span class="n">{{len .Rows}}</span>{{end}}</h2>{{with .Action}}<a class="btn small" href="{{.Href}}" title="{{.Title}}">{{.Label}}</a>{{end}}</div>
-  {{if .Rows}}<ul class="rows">{{range .Rows}}{{template "runrow" .}}{{end}}</ul>
+  {{if .Rows}}{{if .Plain}}<ul class="rows">{{range .Rows}}{{template "plainrow" .}}{{end}}</ul>{{else}}<ul class="run-cards">{{range .Rows}}{{template "runrow" .}}{{end}}</ul>{{end}}
   {{else}}<p class="empty">{{.Empty}}</p>{{end}}
 </section>{{end}}
 
@@ -215,7 +220,7 @@
 {{define "completedsection"}}<section id="completed" data-live>
   <div class="section-head"><h2>Closed{{if .Total}}<span class="n" id="completed-count">{{if lt (len .Rows) .Total}}{{len .Rows}} of {{.Total}}{{else}}{{.Total}}{{end}}</span>{{end}}</h2></div>
   {{if .Rows}}
-  <ul class="rows" id="completed-rows">{{template "completedrows" .Rows}}</ul>
+  <ul class="run-cards" id="completed-rows">{{template "completedrows" .Rows}}</ul>
   {{if .Next}}<p class="show-more"><a class="btn small" id="completed-more" href="{{.More}}" data-next="{{.Next}}">Show more</a></p>{{end}}
   {{else}}<p class="empty">Nothing closed yet</p>{{end}}
 </section>{{end}}

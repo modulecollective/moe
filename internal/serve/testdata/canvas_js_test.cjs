@@ -136,3 +136,106 @@ test('placeLines numbers a blank line below a comment card, not across it', () =
   assert.ok(m3.top >= 174 && m3.top + m3.h <= 198, `line 3 at ${m3.top} is beside the card, not the gap`);
   assert.equal(marks.find(m => m.n === 4).top, 198);
 });
+
+test('placeLines numbers only the shown rows of a folded gate and still counts past it', () => {
+  // The gate fence on lines 70-82: 11 payload lines, 4 shown. The next
+  // paragraph starts at line 84.
+  const pre = { start: 70, end: 82, top: 1000, bottom: 1000 + 13 + 4 * 20 + 13, padTop: 13, padBottom: 13, lh: 20, rows: true, drawn: false, below: null, shown: 4 };
+  const marks = canvas.placeLines([para(1, 68, 0, 68 * 13), pre, para(84, 84, 1140, 1167)]);
+  assert.deepEqual(between(marks, 70, 82).map(m => m.n), [70, 71, 72, 73, 74]);
+  for (const m of between(marks, 71, 74)) assert.ok(m.top + m.h <= pre.bottom, `line ${m.n} leaves the clipped block`);
+  assert.equal(marks.find(m => m.n === 84).top, 1140, 'the count advances past the whole fence');
+  // Opened, every row and the closing fence are numbered again.
+  const all = canvas.placeLines([{ ...pre, bottom: 1000 + 13 + 11 * 20 + 13, shown: undefined }]);
+  assert.deepEqual(between(all, 70, 82).map(m => m.n), [70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82]);
+});
+
+// A small element tree for the gate preview: enough of the DOM for
+// gateBlock and installGate.
+function node(tag, attrs = {}, ...kids) {
+  const classes = new Set((attrs.class || '').split(/\s+/).filter(Boolean));
+  const listeners = {};
+  const n = {
+    tagName: tag.toUpperCase(), attrs: { ...attrs }, children: [], parentElement: null, style: {}, textContent: '', offsetHeight: 20,
+    dataset: Object.fromEntries(Object.entries(attrs).filter(([k]) => k.startsWith('data-')).map(([k, v]) => [k.slice(5).replace(/-(\w)/g, (_, x) => x.toUpperCase()), v])),
+    get id() { return this.attrs.id || ''; }, set id(v) { this.attrs.id = v; },
+    get className() { return Array.from(classes).join(' '); }, set className(v) { classes.clear(); v.split(' ').forEach(c => classes.add(c)); },
+    classList: { add: c => classes.add(c), contains: c => classes.has(c), toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) },
+    setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    appendChild(c) { c.parentElement = this; this.children.push(c); return c; },
+    before(c) { const p = this.parentElement; c.parentElement = p; p.children.splice(p.children.indexOf(this), 0, c); },
+    get previousElementSibling() { const p = this.parentElement; const i = p ? p.children.indexOf(this) : -1; return i > 0 ? p.children[i - 1] : null; },
+    closest(sel) { const k = sel.slice(1, -1); for (let a = this; a; a = a.parentElement) if (k in a.attrs) return a; return null; },
+    querySelectorAll(sel) { const out = []; const walk = e => e.children.forEach(c => { if (sel === 'pre[data-lines]' ? c.tagName === 'PRE' && 'data-lines' in c.attrs : sel === '.gate-toggle' && c.classList.contains('gate-toggle')) out.push(c); walk(c); }); walk(this); return out; },
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+    getBoundingClientRect() { return attrs.rect || { top: 0, bottom: 0 }; },
+    addEventListener(t, fn) { (listeners[t] ||= []).push(fn); },
+    click() { (listeners.click || []).forEach(fn => fn({})); },
+  };
+  kids.forEach(k => n.appendChild(k));
+  return n;
+}
+function gatePage(range, pres) {
+  const file = node('div', { 'data-canvas-file': '' }, node('h2', { rect: { top: 100, bottom: 130 } }), ...pres);
+  const body = node('article', { id: 'canvas-body', ...(range ? { 'data-gate-lines': range } : {}) }, file);
+  const listeners = {};
+  const doc = {
+    getElementById: id => (id === 'canvas-body' ? body : [body, ...walkAll(body)].find(e => e.id === id) || null),
+    createElement: t => node(t),
+    addEventListener: (t, fn) => { (listeners[t] ||= []).push(fn); },
+  };
+  const style = { lineHeight: '20px', fontSize: '13px', paddingTop: '12px', paddingBottom: '12px', borderTopWidth: '1px', borderBottomWidth: '1px' };
+  const win = { getComputedStyle: () => style, addEventListener() {} };
+  return { body, file, doc, win, swapped: () => (listeners['moe:swapped'] || []).forEach(fn => fn()) };
+}
+function walkAll(e) { return e.children.flatMap(c => [c, ...walkAll(c)]); }
+const pre = lines => node('pre', { 'data-lines': lines });
+
+test('gateBlock takes only the one code block whose lines are exactly the named range', () => {
+  assert.ok(canvas.gateBlock(gatePage('5-11', [pre('5-11')]).body));
+  assert.equal(canvas.gateBlock(gatePage('', [pre('5-11')]).body), null, 'no range, no fold');
+  assert.equal(canvas.gateBlock(gatePage('5-11', [pre('5-12')]).body), null, 'a different block stays whole');
+  assert.equal(canvas.gateBlock(gatePage('5-11', [pre('5-11'), pre('5-11')]).body), null, 'an ambiguous range folds nothing');
+  assert.equal(canvas.gateBlock(gatePage('junk', [pre('5-11')]).body), null);
+});
+
+test('the gate folds to four rows behind a Show all button and opens, keeps its state across a swap, and unfolds for a comment', () => {
+  const g = gatePage('5-17', [pre('5-17')]);
+  const api = canvas.installGate(g.doc, g.win);
+  let block = g.file.children[2];
+  const bar = g.file.children[1];
+  const btn = bar.children[0];
+  assert.ok(bar.classList.contains('gate-bar') && bar.classList.contains('on-heading'), 'the button sits outside the block, on the heading row');
+  assert.equal(btn.attrs['aria-controls'], 'gate-json');
+  assert.equal(block.id, 'gate-json');
+  assert.equal(btn.attrs['aria-expanded'], 'false');
+  assert.equal(btn.textContent, 'Show all 11 lines');
+  assert.ok(block.classList.contains('gate-folded'));
+  assert.equal(block.style.maxHeight, (12 + 1 + 1 + 4 * 20) + 'px', 'top padding, borders and four rows: the bottom padding drops while folded');
+  assert.equal(block.dataset.rowsShown, '4');
+  let moved = 0;
+  api.onToggle(() => { moved++; });
+  btn.click();
+  assert.equal(btn.attrs['aria-expanded'], 'true');
+  assert.equal(btn.textContent, 'Show less');
+  assert.equal(block.style.maxHeight, '');
+  assert.equal(block.dataset.rowsShown, undefined);
+  assert.equal(moved, 1, 'the rail and gutter move with the block');
+  // A live swap renders the block anew; it stays open.
+  const fresh = pre('5-17');
+  g.file.children.splice(1, 2, fresh); fresh.parentElement = g.file;
+  g.swapped();
+  assert.ok(!fresh.classList.contains('gate-folded'));
+  assert.equal(g.file.children[1].children[0].textContent, 'Show less');
+  g.swapped();
+  assert.equal(g.file.children.filter(c => c.classList.contains('gate-bar')).length, 1, 'one button however many swaps');
+  // Folded again, a comment shown on it opens it; another block does not.
+  g.file.children[1].children[0].click();
+  block = g.file.children[2];
+  assert.ok(block.classList.contains('gate-folded'));
+  api.unfold(g.file.children[0]);
+  assert.ok(block.classList.contains('gate-folded'));
+  api.unfold(block);
+  assert.ok(!block.classList.contains('gate-folded'));
+  assert.equal(moved, 3);
+});

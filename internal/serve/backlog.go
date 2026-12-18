@@ -13,7 +13,7 @@ import (
 )
 
 // BacklogLayout is the saved Backlog layout joined to the Board's rows by
-// the gatherer (cli's arrangeBacklog): the heading tree over the Backlog
+// the gatherer (cli's arrangeBacklog): the groups over the Backlog
 // rows the snapshot holds, the revision a post carries back, and the
 // read or parse error that sends the Backlog back to recency order.
 type BacklogLayout struct {
@@ -23,21 +23,20 @@ type BacklogLayout struct {
 }
 
 // BacklogOp is one web post against the Backlog. Action is new-group,
-// new-subgroup, edit-heading, remove-heading, move-heading, move-run,
-// docket-group (a heading's visible runs onto the docket) or return (a
-// docket entry undocketed into a chosen Backlog position).
+// edit-heading, remove-heading, move-heading, move-run, docket-group (a
+// group's visible runs onto the docket) or return (a docket entry
+// undocketed into a chosen Backlog position).
 type BacklogOp struct {
 	Action string
-	// Group and Subgroup name the heading acted on.
-	Group, Subgroup string
-	Name, Note      string
-	DropNote        bool
+	// Group names the group acted on.
+	Group      string
+	Name, Note string
+	DropNote   bool
 	// Ref is the run a move-run or return acts on.
 	Ref string
-	// ToGroup and ToSubgroup are a move's destination list (ToGroup is a
-	// subgroup's new parent for move-heading); Before is the run, or the
-	// sibling heading, it lands before, "" for the end.
-	ToGroup, ToSubgroup, Before string
+	// ToGroup is a run move's destination list; Before is the run, or for
+	// move-heading the group, it lands before, "" for the end.
+	ToGroup, Before string
 	// Ungrouped is the digest of the Ungrouped list as shown, carried by a
 	// move landing between unlisted rows.
 	Ungrouped string
@@ -47,8 +46,8 @@ type BacklogOp struct {
 }
 
 // backlogSectionVM is the Board's Backlog: an Ungrouped list, then each
-// group with its note and subgroups. With no headings it is today's flat
-// list with a New group action.
+// group with its note. With no groups it is a flat list with a New group
+// action.
 type backlogSectionVM struct {
 	// Hash is the layout revision posts carry; empty when the layout is
 	// unwritable from here (unread, or no writer), which hides every
@@ -70,27 +69,25 @@ type backlogSectionVM struct {
 
 // backlogListVM is one run list: its address and the rows it shows.
 type backlogListVM struct {
-	Group, Subgroup string
-	Label           string
-	Rows            []dashRowVM
+	Group string
+	Label string
+	Rows  []dashRowVM
 	// Digest is the Ungrouped list's identity, which a move landing
 	// between its unlisted rows carries.
 	Digest string
 }
 
-// backlogHeadingVM is one heading: its name, note, count of visible runs
-// (subgroups included) and the digest of exactly those runs, which
-// admitting it carries.
+// backlogHeadingVM is one group: its name, note, count of visible runs
+// and the digest of exactly those runs, which admitting it carries.
 type backlogHeadingVM struct {
-	// ID is the heading's element id (headingID): stable across renders,
-	// so a live swap reopens its menu and a committed edit returns focus.
-	ID              string
-	Group, Subgroup string
-	Name, Note      string
-	Count           int
-	Members         string
-	List            backlogListVM
-	Subgroups       []backlogHeadingVM
+	// ID is the group's element id (headingID): stable across renders, so
+	// a live swap keeps its fold and a committed edit returns focus.
+	ID         string
+	Group      string
+	Name, Note string
+	Count      int
+	Members    string
+	List       backlogListVM
 	// Draft is an edit that could not be saved, returned with the stale
 	// notice so the typed text survives.
 	Draft *backlogDraftVM
@@ -99,16 +96,17 @@ type backlogHeadingVM struct {
 // backlogDestVM is one picker option: a list and the run to land before
 // ("" for its end).
 type backlogDestVM struct {
-	Label               string
-	ToGroup, ToSubgroup string
-	Before              string
+	Label   string
+	ToGroup string
+	Before  string
 }
 
 type backlogDraftVM struct{ Name, Note string }
 
 // backlogNotices are the fixed outcomes a post redirects back with.
 var backlogNotices = map[string]string{
-	"stale": "The Backlog changed since this page loaded, so nothing was written. This is the current Backlog.",
+	"stale":  "The Backlog changed since this page loaded, so nothing was written. This is the current Backlog.",
+	"nested": "Groups no longer nest, so that request from an older page was refused and nothing was written. This is the current Backlog.",
 }
 
 // newBacklogSectionVM lays rows (the Board's Backlog rows, in the
@@ -134,8 +132,8 @@ func newBacklogSectionVM(rows []dashRowVM, l *BacklogLayout, q url.Values) *back
 	}
 	vm.Hash = l.Hash
 	placed := map[string]bool{}
-	list := func(group, sub string, keys []string) backlogListVM {
-		out := backlogListVM{Group: group, Subgroup: sub, Label: backlog.Place{Group: group, Subgroup: sub}.String()}
+	list := func(group string, keys []string) backlogListVM {
+		out := backlogListVM{Group: group, Label: backlog.Place{Group: group}.String()}
 		for _, k := range keys {
 			if r, ok := byKey[k]; ok && !placed[k] {
 				placed[k] = true
@@ -144,21 +142,12 @@ func newBacklogSectionVM(rows []dashRowVM, l *BacklogLayout, q url.Values) *back
 		}
 		return out
 	}
-	vm.Ungrouped = list("", "", l.View.Ungrouped())
+	vm.Ungrouped = list("", l.View.Ungrouped())
 	vm.Ungrouped.Digest = backlog.Digest(l.View.Ungrouped())
-	draftAt := backlog.Place{Group: q.Get("edit_group"), Subgroup: q.Get("edit_subgroup")}
-	draft := func(h *backlogHeadingVM) {
-		if q.Get("edit_group") != "" && draftAt == (backlog.Place{Group: h.Group, Subgroup: h.Subgroup}) {
-			h.Draft = &backlogDraftVM{Name: q.Get("draft_name"), Note: q.Get("draft_note")}
-		}
-	}
 	for _, g := range l.View.Groups {
-		h := backlogHeadingVM{ID: headingID(g.Name, ""), Group: g.Name, Name: g.Name, Note: g.Note, Count: g.Count, Members: backlog.Digest(g.Keys()), List: list(g.Name, "", g.Runs)}
-		draft(&h)
-		for _, s := range g.Subgroups {
-			sh := backlogHeadingVM{ID: headingID(g.Name, s.Name), Group: g.Name, Subgroup: s.Name, Name: s.Name, Note: s.Note, Count: s.Count, Members: backlog.Digest(s.Keys()), List: list(g.Name, s.Name, s.Runs)}
-			draft(&sh)
-			h.Subgroups = append(h.Subgroups, sh)
+		h := backlogHeadingVM{ID: headingID(g.Name), Group: g.Name, Name: g.Name, Note: g.Note, Count: g.Count, Members: backlog.Digest(g.Runs), List: list(g.Name, g.Runs)}
+		if eg := q.Get("edit_group"); eg != "" && eg == g.Name {
+			h.Draft = &backlogDraftVM{Name: q.Get("draft_name"), Note: q.Get("draft_note")}
 		}
 		vm.Groups = append(vm.Groups, h)
 	}
@@ -175,21 +164,26 @@ func newBacklogSectionVM(rows []dashRowVM, l *BacklogLayout, q url.Values) *back
 }
 
 // backlogDests are the run picker's destinations: one per list, in Board
-// order (Ungrouped, then each group followed by its subgroups), each the
-// end of that list. Empty and current lists are included; a flat Backlog
-// has Ungrouped alone.
+// order (Ungrouped, then each group), each the end of that list. Empty and
+// current lists are included, Ungrouped always; a flat Backlog has
+// Ungrouped alone.
 func backlogDests(vm *backlogSectionVM) []backlogDestVM {
-	add := func(out []backlogDestVM, l backlogListVM) []backlogDestVM {
-		return append(out, backlogDestVM{Label: l.Label, ToGroup: l.Group, ToSubgroup: l.Subgroup})
-	}
-	out := add(nil, vm.Ungrouped)
+	out := []backlogDestVM{{Label: vm.Ungrouped.Label}}
 	for _, g := range vm.Groups {
-		out = add(out, g.List)
-		for _, s := range g.Subgroups {
-			out = add(out, s.List)
-		}
+		out = append(out, backlogDestVM{Label: g.List.Label, ToGroup: g.List.Group})
 	}
 	return out
+}
+
+// nestedRequest is whether a post addresses a subgroup, which an older
+// page can still send. It is refused before anything is written, never
+// reinterpreted as its parent group.
+func nestedRequest(r *http.Request, dest url.Values) bool {
+	if r.FormValue("action") == "new-subgroup" || r.FormValue("subgroup") != "" ||
+		r.FormValue("to_subgroup") != "" || dest.Get("s") != "" {
+		return true
+	}
+	return r.FormValue("action") == "move-heading" && r.FormValue("to_group") != ""
 }
 
 // handleBacklog applies one post. The form carries the revisions the page
@@ -202,22 +196,30 @@ func (s *server) handleBacklog(w http.ResponseWriter, r *http.Request) {
 	}
 	f := func(name string) string { return strings.TrimSpace(r.FormValue(name)) }
 	op := BacklogOp{
-		Action: f("action"), Group: f("group"), Subgroup: f("subgroup"),
+		Action: f("action"), Group: f("group"),
 		Name: f("name"), Note: f("note"), DropNote: f("drop_note") != "",
-		Ref: f("ref"), ToGroup: f("to_group"), ToSubgroup: f("to_subgroup"), Before: f("before"),
+		Ref: f("ref"), ToGroup: f("to_group"), Before: f("before"),
 		Ungrouped: f("ungrouped"), Layout: f("layout"), Docket: f("docket"), Members: f("members"),
 	}
-	if dest := r.FormValue("dest"); dest != "" {
-		v, err := url.ParseQuery(dest)
+	var dest url.Values
+	if raw := r.FormValue("dest"); raw != "" {
+		v, err := url.ParseQuery(raw)
 		if err != nil {
 			http.Error(w, "bad destination", http.StatusBadRequest)
 			return
 		}
-		op.ToGroup, op.ToSubgroup, op.Before = v.Get("g"), v.Get("s"), v.Get("b")
+		dest = v
+		op.ToGroup, op.Before = v.Get("g"), v.Get("b")
 	}
 	frag := "#backlog"
 	if op.Action == "docket-group" {
 		frag = "#docket"
+	}
+	if nestedRequest(r, dest) {
+		s.logf("backlog %s %s%s: refused a subgroup request", op.Action, op.Group, op.Ref)
+		section := strings.TrimPrefix(frag, "#")
+		http.Redirect(w, r, "/?"+url.Values{section: {"nested"}}.Encode()+frag, http.StatusSeeOther)
+		return
 	}
 	err := s.opts.EditBacklog(op)
 	if err == nil {
@@ -240,54 +242,34 @@ func (s *server) handleBacklog(w http.ResponseWriter, r *http.Request) {
 	}
 	if op.Action == "edit-heading" {
 		q.Set("edit_group", op.Group)
-		if op.Subgroup != "" {
-			q.Set("edit_subgroup", op.Subgroup)
-		}
 		q.Set("draft_name", r.FormValue("name"))
 		q.Set("draft_note", r.FormValue("note"))
 	}
 	http.Redirect(w, r, "/?"+q.Encode()+frag, http.StatusSeeOther)
 }
 
-// headingID is a heading's element id. Names may hold any text, so the id
-// is a digest of the heading's address.
-func headingID(group, sub string) string {
-	return "blh-" + backlog.Digest([]string{group, sub})
+// headingID is a group's element id. Names may hold any text, so the id
+// is a digest of the name. (The empty second part keeps ids, and the fold
+// state a browser remembers by them, from before groups stopped nesting.)
+func headingID(group string) string {
+	return "blh-" + backlog.Digest([]string{group, ""})
 }
 
 // rowID is a Backlog row's element id.
 func rowID(ref string) string { return "blr-" + ref }
 
 // backlogLanding is the element a committed post returns to, which
-// docket.js focuses on load: the run moved, or the heading made, edited or
-// moved (under its new name or parent). Removing a subgroup returns to its
-// parent, removing a group to the section, and an admission to the Docket
-// its runs joined.
+// docket.js focuses on load: the run moved, or the group made, edited (under
+// its new name) or moved. Removing a group returns to the section, and an
+// admission to the Docket its runs joined.
 func backlogLanding(op BacklogOp) string {
 	switch op.Action {
 	case "move-run", "return":
 		return rowID(op.Ref)
-	case "new-group":
-		return headingID(op.Name, "")
-	case "new-subgroup":
-		return headingID(op.Group, op.Name)
-	case "edit-heading":
-		if op.Subgroup == "" {
-			return headingID(op.Name, "")
-		}
-		return headingID(op.Group, op.Name)
+	case "new-group", "edit-heading":
+		return headingID(op.Name)
 	case "move-heading":
-		if op.Subgroup == "" {
-			return headingID(op.Group, "")
-		}
-		if op.ToGroup == "" {
-			return headingID(op.Group, op.Subgroup)
-		}
-		return headingID(op.ToGroup, op.Subgroup)
-	case "remove-heading":
-		if op.Subgroup != "" {
-			return headingID(op.Group, "")
-		}
+		return headingID(op.Group)
 	case "docket-group":
 		return "docket"
 	}
@@ -318,7 +300,7 @@ func headingBreaks(rows []dash.Row, vms []dashRowVM) {
 		}
 		label := ""
 		if r.Group != "" {
-			label = backlog.Place{Group: r.Group, Subgroup: r.Subgroup}.String()
+			label = r.Group
 		}
 		if label != prev && label != "" && j < len(vms) {
 			vms[j].HeadingBreak = label
@@ -333,7 +315,6 @@ func headingBreaks(rows []dash.Row, vms []dashRowVM) {
 func destQuery(d backlogDestVM) string {
 	v := url.Values{}
 	v.Set("g", d.ToGroup)
-	v.Set("s", d.ToSubgroup)
 	v.Set("b", d.Before)
 	return v.Encode()
 }

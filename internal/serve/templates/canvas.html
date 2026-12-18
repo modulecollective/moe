@@ -27,7 +27,7 @@
      the link. */}}
 {{define "canvas_edit"}}<div class="canvas-edit" id="canvas-edit" data-live>{{with .EditURL}}<a class="btn small" href="{{.}}" title="{{$.EditTitle}}">Edit brief</a>{{end}}</div>{{end}}
 
-{{define "canvas_body"}}<article class="prose canvas-body" id="canvas-body" data-live>{{.Body}}</article>{{end}}
+{{define "canvas_body"}}<article class="prose canvas-body" id="canvas-body" data-live{{with .GateLines}} data-gate-lines="{{.}}"{{end}}>{{.Body}}</article>{{end}}
 
 
 {{define "canvas_status"}}<p class="status-line" id="canvas-status" data-live>{{with .Gate}}<span class="badge{{if eq . "ready"}} badge-ready{{else if eq . "blocked"}} badge-mark{{end}}">{{.}}</span>{{end}}{{if .ModTime}}{{if .Gate}} · {{end}}Modified <time title="{{.ModTitle}}">{{.ModTime}}</time>{{end}}{{if .ReviewCount}} · <a href="{{.ReviewURL}}">Review {{.ReviewCount}} {{if eq .ReviewCount 1}}file{{else}}files{{end}}</a>{{end}}</p>{{end}}

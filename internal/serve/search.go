@@ -47,6 +47,12 @@ type searchGroupVM struct {
 	Hits []searchHit
 }
 
+// Runs is whether the group lists runs (runs and intents), which draw as
+// run cards; chore registrations and every other kind stay plain rows.
+func (g searchGroupVM) Runs() bool {
+	return len(g.Hits) > 0 && g.Hits[0].Row != nil && g.Hits[0].board.Bucket != dash.BucketChores
+}
+
 type searchVM struct {
 	Query  string
 	Groups []searchGroupVM

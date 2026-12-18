@@ -72,7 +72,8 @@ type docketEntryVM struct {
 
 // docketNotices are the fixed outcomes a post redirects back with.
 var docketNotices = map[string]string{
-	"stale": "The docket changed since this page loaded, so nothing was written. This is the current docket.",
+	"stale":  "The docket changed since this page loaded, so nothing was written. This is the current docket.",
+	"nested": "Groups no longer nest, so that request from an older page was refused and nothing was written. This is the current docket.",
 }
 
 // newDocketSectionVM builds the section from the cli's view. notice is the

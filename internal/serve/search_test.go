@@ -127,7 +127,7 @@ func TestSearchRunHitsRenderAsBoardRows(t *testing.T) {
 			t.Errorf("search still carries %s:\n%s", gone, body)
 		}
 	}
-	assertInOrder(t, "active hit", htmlSection(t, body, `href="/run/alpha/fix-login"`, "</li>"), `<span class="status-parts">`, `<span class="dot dot-idle"></span>`)
+	assertInOrder(t, "active hit", htmlSection(t, body, `href="/run/alpha/fix-login"`, "</li>"), `<p class="status-parts run-card-line">`, `<span class="dot dot-idle"></span>`)
 	assertInOrder(t, "completed hit", htmlSection(t, body, `href="/run/alpha/old-fix-login"`, "</li>"), `<span class="dot dot-done"></span>`)
 	lore := htmlSection(t, getBody(t, s, "/search?q=rebase"), `<main class="main" id="main">`, "</main>")
 	if want := `<li class="row"><a class="slug" href="/lore/git-quirk">git-quirk</a><span class="note">Git rebase refuses on dirty files</span></li>`; !strings.Contains(lore, want) {

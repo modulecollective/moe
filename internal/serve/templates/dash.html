@@ -22,81 +22,60 @@
 {{template "completedsection" .Completed}}{{end}}
 {{define "dash.html:live"}}{{with .Page}}{{template "board_status" .}}
 {{template "board_sections" .}}{{end}}{{end}}
-{{/* A Docket row's PR number, a sibling of its slug on the same line. */}}
-{{define "docketpr"}}{{with .}}<a class="docket-pr" href="{{.URL}}"{{linkattrs .URL}}>{{.Text}}</a>{{end}}{{end}}
 {{define "docketsection"}}<section id="docket" data-live>
   <div class="section-head"><h2>Docket{{if .Entries}}<span class="n">{{len .Entries}}</span>{{end}}</h2></div>
   {{with .Notice}}<p class="docket-notice" role="status">{{.}}</p>{{end}}
   {{with .Error}}<p class="docket-notice failed" role="alert">{{.}}</p>{{end}}
-  {{if .Others}}<ul class="rows docket-rows docket-others">{{range $row := .Others}}
-    <li class="row docket-other"{{with .DocketHash}} draggable="true" data-docket-add="{{$row.Project}}/{{$row.Run}}"{{end}}>
-      <span class="docket-pos" title="Not on the docket: drag it onto the list to docket it">–</span>
-      <div class="docket-main">
-        <span class="docket-name"><a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>{{template "copyslug" (print .Project "/" .Run)}}{{template "docketpr" .PR}}</span>
-        {{template "rowbody" .}}
-      </div>
-    </li>{{end}}
-  </ul>{{end}}
-  {{if .Entries}}<ol class="rows docket-rows">{{range .Entries}}
-    <li class="row docket-row" draggable="true"{{if .Returnable}} data-returnable{{end}} data-ref="{{.Ref}}">
-      <span class="docket-pos">{{.Pos}}</span>
-      <div class="docket-main">
-        <span class="docket-name"><a class="slug" href="{{.URL}}">{{.Ref}}</a>{{template "copyslug" .Ref}}{{with .Row}}{{template "docketpr" .PR}}{{end}}</span>
-        {{with .Row}}{{template "rowbody" .}}{{end}}
-      </div>
-      <span class="docket-actions">
-        <form method="post" action="/docket"><input type="hidden" name="hash" value="{{$.Hash}}"><input type="hidden" name="action" value="rm"><input type="hidden" name="ref" value="{{.Ref}}"><button class="docket-x" type="submit" title="{{tip "undocket"}}" aria-label="Undocket {{.Ref}}">×</button></form>
-      </span>
-    </li>{{end}}
-  </ol>
+  {{if .Others}}<ul class="run-cards docket-others">{{range .Others}}{{template "runcard" ((card .).Other)}}{{end}}</ul>{{end}}
+  {{if .Entries}}<ol class="run-cards docket-rows">{{range .Entries}}{{template "runcard" (rankcard . $.Hash)}}{{end}}</ol>
   {{else}}<p class="empty">The docket is empty — the machine starts nothing.</p>{{end}}
-  {{with .Hash}}<form id="docket-move" method="post" action="/docket" hidden><input type="hidden" name="hash" value="{{.}}"><input type="hidden" name="action" value="move"><input type="hidden" name="ref" value=""><input type="hidden" name="before" value=""></form>{{end}}
+  {{with .Hash}}<form id="docket-move" method="post" action="/docket" hidden><input type="hidden" name="hash" value="{{.}}"><input type="hidden" name="action" value="move"><input type="hidden" name="ref" value=""><input type="hidden" name="before" value=""></form>{{if $.Others}}{{template "runmenu"}}{{end}}{{end}}
 </section>{{end}}
 
-{{/* The Backlog: Ungrouped, then each group with its note, runs and
-     subgroups. Hash empty hides every layout control (no writer, or a
-     layout that does not parse). docket.js drives the drags and the run
-     picker through #backlog-op and #bl-pick, and folds each list's body
-     (bltoggle, hidden until the script shows it). */}}
+{{/* The Backlog: Ungrouped (hidden when grouped and empty), then each
+     group with its note and runs. Hash empty hides every layout control
+     (no writer, or a layout that does not parse). docket.js drives the
+     drags, the menus and the Move form through #backlog-op, #bl-pick and
+     the section's run menu, and folds each list from its header button.
+     While a run drags, the header's Ungrouped target stands in for New
+     group. */}}
 {{define "backlogsection"}}<section id="backlog" data-live>
-  <div class="section-head"><h2>Backlog{{if .Count}}<span class="n">{{.Count}}</span>{{end}}</h2>{{if .Hash}}<details class="bl-new" id="bl-new"><summary class="btn small">New group</summary>{{template "blform" (dict "S" . "Action" "new-group" "Label" "New group")}}</details>{{end}}</div>
+  <div class="section-head"><h2>Backlog{{if .Count}}<span class="n">{{.Count}}</span>{{end}}</h2>{{if .Hash}}{{if .Grouped}}<span class="bl-ung-drop" data-bl-drop hidden>Ungrouped</span>{{end}}<details class="bl-new" id="bl-new"><summary class="btn small">New group</summary><div class="bl-pop">{{template "blform" (dict "S" . "Action" "new-group" "Label" "New group")}}</div></details>{{end}}</div>
   {{with .Notice}}<p class="docket-notice" role="status">{{.}}</p>{{end}}
   {{with .Failed}}<p class="docket-notice failed" role="alert">{{.}}</p>{{end}}
   {{with .Error}}<p class="docket-notice failed" role="alert">{{.}}</p>{{end}}
-  {{if .Grouped}}<div class="bl-ung" id="bl-ung" data-bl-fold>
-  <div class="bl-head bl-root">{{template "bltoggle" (dict "ID" "bl-ung" "Label" .Ungrouped.Label)}}<span class="bl-name">{{.Ungrouped.Label}}</span><span class="n">{{len .Ungrouped.Rows}}</span></div>
-  <div class="bl-body" id="bl-ung-b">{{template "bllist" (dict "L" .Ungrouped "S" .)}}</div></div>
+  {{if .Grouped}}{{if .Ungrouped.Rows}}<div class="bl-group bl-ung" id="bl-ung" data-bl-fold>
+  <div class="bl-head">{{template "blfold" (dict "ID" "bl-ung" "Name" .Ungrouped.Label "Count" (len .Ungrouped.Rows))}}</div>
+  <div class="bl-body" id="bl-ung-b">{{template "bllist" (dict "L" .Ungrouped "S" .)}}</div></div>{{end}}
   {{else if .Count}}{{template "bllist" (dict "L" .Ungrouped "S" .)}}{{else}}<p class="empty">Nothing waiting</p>{{end}}
   {{range .Groups}}{{template "blgroup" (dict "H" . "S" $)}}{{end}}
-  {{if .Hash}}<form id="backlog-op" method="post" action="/backlog" hidden>{{range $f := list "action" "ref" "group" "subgroup" "to_group" "to_subgroup" "before" "members"}}<input type="hidden" name="{{$f}}" value="">{{end}}<input type="hidden" name="layout" value="{{.Hash}}"><input type="hidden" name="docket" value="{{.Docket}}"><input type="hidden" name="ungrouped" value="{{.Ungrouped.Digest}}"></form>
-  <form id="bl-pick" class="bl-form" method="post" action="/backlog" hidden><input type="hidden" name="layout" value="{{.Hash}}"><input type="hidden" name="ungrouped" value="{{.Ungrouped.Digest}}"><input type="hidden" name="action" value="move-run"><input type="hidden" name="ref" value="">
-    <label>Move <span data-bl-pick-ref></span> to the end of <select name="dest">{{range $i, $d := .Dests}}<option value="{{destq $d}}"{{if not $i}} selected{{end}}>{{$d.Label}}</option>{{end}}</select></label>
+  {{if .Hash}}<form id="backlog-op" method="post" action="/backlog" hidden>{{range $f := list "action" "ref" "group" "to_group" "before" "members"}}<input type="hidden" name="{{$f}}" value="">{{end}}<input type="hidden" name="layout" value="{{.Hash}}"><input type="hidden" name="docket" value="{{.Docket}}"><input type="hidden" name="ungrouped" value="{{.Ungrouped.Digest}}"></form>
+  <form id="bl-pick" class="bl-pop bl-form" method="post" action="/backlog" hidden><input type="hidden" name="layout" value="{{.Hash}}"><input type="hidden" name="ungrouped" value="{{.Ungrouped.Digest}}"><input type="hidden" name="action" value="move-run"><input type="hidden" name="ref" value="">
+    <label><span>Move<span class="sr-only" data-bl-pick-ref></span> to</span> <select name="dest">{{range $i, $d := .Dests}}<option value="{{destq $d}}"{{if not $i}} selected{{end}}>{{$d.Label}}</option>{{end}}</select></label>
     <button class="btn small primary" type="submit">Move</button> <button class="btn small" type="button" data-bl-cancel>Cancel</button></form>{{end}}
+  {{if .Count}}{{template "runmenu"}}{{end}}
 </section>{{end}}
-{{define "bllist"}}<ul class="rows bl-rows" data-bl-to-group="{{.L.Group}}" data-bl-to-sub="{{.L.Subgroup}}" aria-label="{{.L.Label}}">{{range .L.Rows}}{{template "blrow" (dict "R" . "S" $.S)}}{{end}}</ul>{{end}}
-{{define "blrow"}}{{with .R}}<li class="row bl-row"{{if or .DocketHash $.S.Hash}} draggable="true"{{end}}{{with .DocketHash}} data-docket-add="{{$.R.Project}}/{{$.R.Run}}"{{end}} id="blr-{{.Project}}/{{.Run}}" data-bl-ref="{{.Project}}/{{.Run}}">
-  <span class="row-name"><a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>{{template "copyslug" (print .Project "/" .Run)}}{{if $.S.Hash}}<button class="bl-mv" type="button" data-bl-move aria-label="Move {{.Project}}/{{.Run}}…">⋯</button>{{end}}</span>
-  {{template "rowbody" .}}
-</li>{{end}}{{end}}
-{{define "blgroup"}}{{$S := .S}}{{with .H}}<div class="bl-group{{if .Subgroup}} bl-sub{{end}}" id="{{.ID}}" data-bl-fold data-bl-group="{{.Group}}" data-bl-sub="{{.Subgroup}}"{{if and .Count $S.Docket}} data-bl-members="{{.Members}}"{{end}}>
-  <div class="bl-head">{{template "bltoggle" (dict "ID" .ID "Label" .List.Label)}}<span class="bl-drag"{{if $S.Hash}} draggable="true"{{end}}>{{if $S.Hash}}<span class="bl-grip" aria-hidden="true">⠿</span>{{end}}<span class="bl-name">{{.Name}}</span><span class="n">{{.Count}}</span></span>
-  {{if $S.Hash}}<details class="bl-menu" id="{{.ID}}-m"><summary aria-label="Actions for {{.Name}}">…</summary><div class="bl-pop">
-    {{if and .Count $S.Docket}}<form method="post" action="/backlog"><input type="hidden" name="action" value="docket-group"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="subgroup" value="{{.Subgroup}}"><input type="hidden" name="layout" value="{{$S.Hash}}"><input type="hidden" name="docket" value="{{$S.Docket}}"><input type="hidden" name="members" value="{{.Members}}"><button type="submit">Add {{.Count}} to Docket</button></form>{{end}}
-    <button type="button" data-bl-edit>Edit heading</button>
-    {{if not .Subgroup}}<details id="{{.ID}}-n"><summary>New subgroup</summary>{{template "blform" (dict "S" $S "Action" "new-subgroup" "Group" .Group "Label" "New subgroup")}}</details>{{end}}
-    <form method="post" action="/backlog"><input type="hidden" name="action" value="remove-heading"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="subgroup" value="{{.Subgroup}}"><input type="hidden" name="layout" value="{{$S.Hash}}">{{if .Note}}<input type="hidden" name="drop_note" value="1"><button type="submit">Remove heading and note</button>{{else}}<button type="submit">Remove heading</button>{{end}}</form>
-  </div></details>{{end}}</div>
-  {{if $S.Hash}}<form class="bl-form bl-edit" method="post" action="/backlog" data-name="{{.Name}}" data-note="{{.Note}}"{{if not .Draft}} hidden{{end}}><input type="hidden" name="action" value="edit-heading"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="subgroup" value="{{.Subgroup}}"><input type="hidden" name="layout" value="{{$S.Hash}}">
+{{/* A section's one run menu, which docket.js opens at a card's ⋯ with
+     the actions that card offers. */}}
+{{define "runmenu"}}<div class="bl-pop run-menu" data-run-menu-panel hidden><button type="button" data-bl-move>Move to…</button><button type="button" data-bl-add>Add to Docket</button></div>{{end}}
+{{define "bllist"}}<ul class="run-cards bl-rows" data-bl-to-group="{{.L.Group}}" aria-label="{{.L.Label}}">{{range .L.Rows}}{{template "runcard" ((card .).InBacklog $.S.Hash)}}{{end}}</ul>{{end}}
+{{define "blgroup"}}{{$S := .S}}{{with .H}}<div class="bl-group" id="{{.ID}}" data-bl-fold data-bl-group="{{.Group}}"{{if and .Count $S.Docket}} data-bl-members="{{.Members}}"{{end}}>
+  <div class="bl-head">{{if $S.Hash}}<span class="bl-grip" draggable="true" title="Drag to reorder the group, or onto the Docket">⠿</span>{{end}}{{template "blfold" (dict "ID" .ID "Name" .Name "Count" .Count)}}
+  {{if $S.Hash}}<details class="bl-menu" id="{{.ID}}-m"{{if .Draft}} open{{end}}><summary class="icon-btn" aria-label="Actions for group {{.Name}}">⋯</summary><div class="bl-pop">
+    <div class="bl-acts"{{if .Draft}} hidden{{end}}>{{if and .Count $S.Docket}}<form method="post" action="/backlog"><input type="hidden" name="action" value="docket-group"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="layout" value="{{$S.Hash}}"><input type="hidden" name="docket" value="{{$S.Docket}}"><input type="hidden" name="members" value="{{.Members}}"><button type="submit">Add {{.Count}} to Docket</button></form>{{end}}
+    <button type="button" data-bl-edit>Edit group</button>
+    <form method="post" action="/backlog"><input type="hidden" name="action" value="remove-heading"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="layout" value="{{$S.Hash}}">{{if .Note}}<input type="hidden" name="drop_note" value="1"><button type="submit">Remove group and note</button>{{else}}<button type="submit">Remove group</button>{{end}}</form></div>
+    <form class="bl-form bl-edit" method="post" action="/backlog" data-name="{{.Name}}" data-note="{{.Note}}"{{if not .Draft}} hidden{{end}}><input type="hidden" name="action" value="edit-heading"><input type="hidden" name="group" value="{{.Group}}"><input type="hidden" name="layout" value="{{$S.Hash}}">
     <label>Name <input name="name" required value="{{with .Draft}}{{.Name}}{{else}}{{$.H.Name}}{{end}}"></label> <label>Note (optional) <input name="note" value="{{with .Draft}}{{.Note}}{{else}}{{$.H.Note}}{{end}}"></label>
-    <button class="btn small primary" type="submit">Save</button> <button class="btn small" type="button" data-bl-cancel>Cancel</button></form>{{end}}
+    <button class="btn small primary" type="submit">Save</button> <button class="btn small" type="button" data-bl-cancel>Cancel</button></form>
+  </div></details>{{end}}</div>
   <div class="bl-body" id="{{.ID}}-b">{{with .Note}}<p class="bl-note">{{.}}</p>{{end}}
-  {{template "bllist" (dict "L" .List "S" $S)}}
-  {{range .Subgroups}}{{template "blgroup" (dict "H" . "S" $S)}}{{end}}
-</div></div>{{end}}{{end}}
-{{/* A list's fold control. Hidden as rendered, so a page without script
-     shows every list and no dead control; docket.js shows it and keeps
-     aria-expanded on the body it controls (ID-b). */}}
-{{define "bltoggle"}}<button class="bl-tog" type="button" data-bl-toggle aria-controls="{{.ID}}-b" aria-expanded="true" aria-label="{{.Label}}" hidden><span aria-hidden="true">▾</span></button>{{end}}
+  {{template "bllist" (dict "L" .List "S" $S)}}</div>
+</div>{{end}}{{end}}
+{{/* A list's header button: its name and visible count, the whole header
+     beside the grip and the menu. docket.js folds the body (ID-b) from it
+     and keeps aria-expanded; without script every list stays open. */}}
+{{define "blfold"}}<button class="bl-fold" type="button" data-bl-toggle aria-controls="{{.ID}}-b" aria-expanded="true"><span class="bl-name">{{.Name}}</span><span class="n">{{.Count}}</span></button>{{end}}
 {{define "blform"}}<form class="bl-form" method="post" action="/backlog"><input type="hidden" name="action" value="{{.Action}}"><input type="hidden" name="layout" value="{{.S.Hash}}">{{with .Group}}<input type="hidden" name="group" value="{{.}}">{{end}}
   <label>Name <input name="name" required></label> <label>Note (optional) <input name="note"></label>
   <button class="btn small primary" type="submit">{{.Label}}</button> <button class="btn small" type="button" data-bl-cancel>Cancel</button></form>{{end}}

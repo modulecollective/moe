@@ -613,8 +613,10 @@ func TestBaseReviewIndexGroupsCommentsByOldThenNewPath(t *testing.T) {
 	}
 }
 
-// readMarks maps each Files row's Read box label (its path) to its
-// revision id, from a page or live response.
+// readMarks maps each Files row's read mark (its box's label, the path)
+// to its revision id, from a page or live response: the visually hidden
+// box, then the slashed eye titled Mark as read and the open eye titled
+// Mark as unread, with no visible Read text.
 func readMarks(t *testing.T, page string) map[string]string {
 	t.Helper()
 	_, index, ok := strings.Cut(page, `id="diff-index-rows"`)
@@ -624,7 +626,7 @@ func readMarks(t *testing.T, page string) map[string]string {
 	index, _, _ = strings.Cut(index, "</ol>")
 	out := map[string]string{}
 	rows := strings.Count(index, "<li")
-	for _, m := range regexp.MustCompile(`<label class="diff-read" hidden><input type="checkbox" autocomplete="off" data-read="([0-9a-f]{32})" aria-label="Read ([^"]*)">Read</label>`).FindAllStringSubmatch(index, -1) {
+	for _, m := range regexp.MustCompile(`<label class="diff-read" hidden><input class="sr-only" type="checkbox" autocomplete="off" data-read="([0-9a-f]{32})" aria-label="Read ([^"]*)"><span class="eye eye-unread" title="Mark as read" aria-hidden="true"><svg [^>]*>.*?</svg></span><span class="eye eye-read" title="Mark as unread" aria-hidden="true"><svg [^>]*>.*?</svg></span></label>`).FindAllStringSubmatch(index, -1) {
 		out[html.UnescapeString(m[2])] = m[1]
 	}
 	if len(out) != rows || strings.Contains(index, "checked") {
@@ -689,5 +691,23 @@ func TestDiffFilesReadMarkIdentity(t *testing.T) {
 	gittest.Run(t, src.Dir, "update-ref", "refs/remotes/origin/main", newBase)
 	if moved := readMarks(t, getOK(t, s, diffPage)); moved["wide.txt"] == "" || moved["wide.txt"] == empty["wide.txt"] {
 		t.Errorf("a new base kept the base-only key: %v", moved)
+	}
+}
+
+// The read mark's state is the hidden box's: diff.css shows the slashed
+// eye until it is checked and the open eye after, and rings the whole
+// eye when the box has keyboard focus.
+func TestDiffReadEyeFollowsTheBox(t *testing.T) {
+	rules := cssScopes(t, "diff.css")[""]
+	for sel, want := range map[string]string{
+		".diff-read input:checked ~ .eye-read":   "display: block",
+		".diff-read input:checked ~ .eye-unread": "display: none",
+		".diff-read .eye-read":                   "display: none",
+		".diff-read:has(input:focus-visible)":    "outline: 2px solid",
+		".diff-read":                             "width: 2.25rem",
+	} {
+		if r, ok := hasSelector(rules, sel); !ok || !strings.Contains(r.Body, want) {
+			t.Errorf("diff.css %s lacks %q: %+v", sel, want, r)
+		}
 	}
 }

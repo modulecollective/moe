@@ -436,7 +436,7 @@ moe sdlc design <project>/<slug>
 moe run list --backlog [--project <id>]
 moe backlog [list]
 moe backlog edit
-moe backlog docket <group> [--subgroup <name>] [--before <project>/<slug>]
+moe backlog docket <group> [--before <project>/<slug>]
 moe run move <project>/<slug> <to-project>
 moe sdlc close <project>/<slug>
 moe sdlc reopen <project>/<slug>
@@ -459,8 +459,8 @@ top as running.
 ### Groups
 
 The Backlog keeps an order you choose in `backlog.md` at the bureaucracy root:
-`- <project>/<slug>` bullets, `# Group` headings, `## Subgroup` headings one
-level under a group, and one optional `> note` line directly under a heading:
+`- <project>/<slug>` bullets, `# Group` headings and one optional `> note`
+line directly under a heading. Groups do not nest:
 
 ```markdown
 - moe/shortcuts
@@ -470,74 +470,77 @@ level under a group, and one optional `> note` line directly under a heading:
 
 - moe/release-notes
 
-## Search
+# Search
 - moe/search-by-title
 - web/mobile-search
 
 # Later
 ```
 
-Root bullets come before the first heading, and a group's own bullets before its
-subgroups. The file only orders and labels: which runs are in the Backlog is
-still the rule above, so arranging it never puts work on the docket, and a
-heading never starts anything. Runs with no saved position, new captures among
-them, come first under **Ungrouped**, newest first, then the saved root bullets,
-then each group in file order. **Ungrouped** is that implicit root list, not a
-heading, so `# Ungrouped` is refused. A run that is docketed, running or asking
-keeps its slot while hidden, and comes back to it when it is in the Backlog
-again. A run that closes or merges leaves the Backlog at once, and its close or
-merge commit usually drops its bullet too. A malformed layout survives the close
-as written; once the layout is well formed, the next successful layout write
-drops the finished run's bullet. A heading stays, note and all, until you remove
-it. A missing `backlog.md` is today's flat list. A malformed one shows its line
-error and falls back to that list; arranging waits until `moe backlog edit`
-repairs it. The Board, the project hub, `moe run list`, `moe backlog` and the
-[MoE conversation](#moe-conversation) read the same order.
+Root bullets come before the first heading. The file only orders and labels:
+which runs are in the Backlog is still the rule above, so arranging it never
+puts work on the docket, and a heading never starts anything. Runs with no
+saved position, new captures among them, come first under **Ungrouped**,
+newest first, then the saved root bullets, then each group in file order.
+**Ungrouped** is that implicit root list, not a heading, so `# Ungrouped` is
+refused, and so is a `##` or deeper heading, with its line. A run that is
+docketed, running or asking keeps its slot while hidden, and comes back to it
+when it is in the Backlog again. A run that closes or merges leaves the Backlog
+at once, and its close or merge commit usually drops its bullet too. A
+malformed layout survives the close as written; once the layout is well formed,
+the next successful layout write drops the finished run's bullet. A heading
+stays, note and all, until you remove it. A missing `backlog.md` is today's
+flat list. A malformed one shows its line error and falls back to that list;
+arranging waits until `moe backlog edit` repairs it. The Board, the project
+hub, `moe run list`, `moe backlog` and the [MoE
+conversation](#moe-conversation) read the same order.
 
-On the Board, a heading shows a fold chevron, a grip, a count of the runs it
-shows (a group's includes its subgroups', folded or not), and a **…** menu:
-**Add N to Docket**, **Edit heading**, **New subgroup** on a group, and **Remove
-heading** (**Remove heading and note** when it has one). **New group** sits
-beside the Backlog title. Edit heading turns the name and note into fields in
-place; Save or Enter writes both, Cancel or Escape puts them back, and the text
-you typed survives a live refresh or a stale save. A note is plain text, shown
-as written. Removing a heading lifts its runs to the end of the parent's list,
-or to Ungrouped, and its subgroups become groups in place; it never closes,
-starts or drops a run. Drag a run between rows, onto a heading to append to that
-heading's own list, or into an empty list. Drag a heading by its grip or name
-among its siblings, and a subgroup into another group; on the Board that is the
-only way to reorder or reparent a heading, and `moe backlog edit` does both too.
-Each run's **⋯** opens a picker, for keyboard and touch, that moves the run to
-the end of a list: **Ungrouped**, a group, or a subgroup as **Group ›
-Subgroup**. Moving a run among the Ungrouped rows saves them all as root bullets
-first, so the order you see is the order that stays; moving one to the end of
+On the Board every run is a card: its slug, **Copy**, a **⋯** menu when it has
+an action, and any PR on the first line with its age at the far edge, then its
+note, then a status line. A group's header is a grip, one wide button with its
+name and the count of runs placed in it, and a **⋯** menu: **Add N to
+Docket**, **Edit group** and **Remove group** (**Remove group and note** when
+it has one). **New group** sits beside the Backlog title. **Ungrouped** shows
+only while it holds a run once there are groups. Edit group replaces the menu
+with the name and note fields; Save or Enter writes both, Cancel or Escape puts
+them back, and the text you typed survives a live refresh or a stale save. A
+note is plain text, shown as written. Removing a group lifts its runs to the
+end of Ungrouped; it never closes, starts or drops a run.
+
+Drag a run card between cards, onto a group's header to append it there, into
+an empty list, or, while Ungrouped is hidden, onto the **Ungrouped** target
+that stands in for New group during the drag. A press on the card's link,
+Copy, **⋯** or a form never starts a drag. Drag a group by its grip among the
+groups; `moe backlog edit` reorders them too. A run's **⋯** offers **Move
+to…**, for keyboard and touch, which moves the run to the end of a list, and
+**Add to Docket**, which appends it to the docket as dropping it there would.
+Moving a run among the Ungrouped cards saves them all as root bullets first,
+so the order you see is the order that stays; moving one to the end of
 Ungrouped saves it as the last root bullet and leaves the unlisted runs newest
-first. Each change is one journal commit of `backlog.md` alone, checked against
-the revision the page showed; a stale page is refused and reloads. After a
-change the page returns to the run or heading it changed; a change made with
-**⋯** or the **…** menu puts focus back on that control, and a drag leaves focus
-alone so the Backlog keeps refreshing.
+first. Each change is one journal commit of `backlog.md` alone, checked
+against the revision the page showed; a stale page is refused and reloads.
+After a change the page returns to the run or group it changed and tints a
+moved run where it landed for a moment; a change made from a menu puts focus
+back on its **⋯**, and a drag leaves focus alone so the Backlog keeps
+refreshing. One menu or form is open at a time, and Escape, Cancel, a second
+press or a click elsewhere closes it without saving.
 
-The chevron folds a list: its note, runs and subgroups hide, and the heading
-stays, still a drag source and still taking a dropped run at the end of its own
-list, or a dropped subgroup after its subgroups. **Ungrouped** folds too once
-there are headings. Opening a group again shows each subgroup as you left it.
-Folding is this browser's alone: it is kept in local storage by heading name
-and parent, so a renamed or moved heading starts open, and it writes nothing to
-the journal. A list stays folded after you file a run into it; the page returns
-to its heading instead. A heading editor or a half-typed form keeps its list
-open until you save or cancel it.
+A group's header button folds it: its note and runs hide, and the header
+stays, still a drag source and still taking a dropped run at the end of its
+list. **Ungrouped** folds too. Folding is this browser's alone: it is kept in
+local storage by group name, so a renamed group starts open, and it writes
+nothing to the journal. A group stays folded after you file a run into it; the
+page tints its header instead. Without script every list stays open.
 
-A heading is also how a set of runs goes on the docket together. Drag it onto
-the Docket's entries, or choose **Add N to Docket**, and the runs it shows,
-subgroups included, are added in reading order in one commit, with one
-`MoE-Docket-Added` receipt each; drag a subgroup to send only its runs. N is
-that set, whether or not any of it is folded. The set is what you saw: if a run
-joined or left it since, the write is refused. Later additions to the group are
-not admitted. `moe backlog docket` does the same from the terminal, appending
-the set or placing it before the docket entry `--before` names. **Ungrouped**
-is not a group and cannot go on the docket as a set; add its runs one at a time
-with `moe docket add`.
+A group is also how a set of runs goes on the docket together. Drag it by its
+grip onto the Docket's entries, or choose **Add N to Docket**, and its runs
+are added in reading order in one commit, with one `MoE-Docket-Added` receipt
+each. N is that set, whether or not the group is folded. The set is what you
+saw: if a run joined or left it since, the write is refused. Later additions
+to the group are not admitted. `moe backlog docket` does the same from the
+terminal, appending the set or placing it before the docket entry `--before`
+names. **Ungrouped** is not a group and cannot go on the docket as a set; add
+its runs one at a time with `moe docket add` or **Add to Docket**.
 
 `moe backlog edit` opens the layout in `$VISUAL` or `$EDITOR`, the unlisted runs
 first as bullets; lines starting with `//` are dropped. It checks the revision
@@ -729,7 +732,7 @@ the [automatic filing rules](#chores-reviews-and-a-red-branch).
 ```sh
 moe docket [list]                              # each entry with its state and why
 moe docket add <project>/<slug> [--before <project>/<slug>]
-moe docket rm <project>/<slug> [--group <name> [--subgroup <name>] [--before <project>/<slug>]]
+moe docket rm <project>/<slug> [--group <name> [--before <project>/<slug>]]
 moe docket edit                                # the whole file in $EDITOR, applied as one write
 moe docket ride                                # the clock's step, by hand
 ```

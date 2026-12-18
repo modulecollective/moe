@@ -143,10 +143,10 @@ func editServeBacklog(root string, op serve.BacklogOp) error {
 	}
 	return editBacklog(root, backlogOp{
 		Action: op.Action,
-		At:     backlog.Place{Group: op.Group, Subgroup: op.Subgroup},
+		At:     backlog.Place{Group: op.Group},
 		Name:   op.Name, Note: op.Note, DropNote: op.DropNote,
 		Ref:    op.Ref,
-		To:     backlog.Place{Group: op.ToGroup, Subgroup: op.ToSubgroup},
+		To:     backlog.Place{Group: op.ToGroup},
 		Before: op.Before, Ungrouped: op.Ungrouped,
 		LayoutHash: op.Layout, DocketHash: op.Docket, Members: op.Members,
 	}, trailers.Block{})

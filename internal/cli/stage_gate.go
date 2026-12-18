@@ -157,24 +157,63 @@ func decodeGateValue[T any](dec *json.Decoder, dst *T) error {
 // stageGateJSON extracts the first closed JSON fence in the Gate section.
 // The reset uses the fence's location regardless of what its JSON says.
 func stageGateJSON(section string) ([]byte, bool) {
+	payload, _, _, ok := stageGateFence(section)
+	return payload, ok
+}
+
+// stageGateFence is stageGateJSON with the fence's place: the zero-based
+// lines of its opening and closing markers within section.
+func stageGateFence(section string) (payload []byte, open, end int, ok bool) {
 	inJSONFence := false
 	var fenced strings.Builder
+	i := -1
 	for ln := range strings.SplitSeq(section, "\n") {
+		i++
 		s := strings.TrimSpace(ln)
 		if !inJSONFence {
 			if s == "```json" {
 				inJSONFence = true
+				open = i
 			}
 			continue
 		}
 		if s == "```" {
 			if strings.TrimSpace(fenced.String()) == "" {
-				return nil, false
+				return nil, 0, 0, false
 			}
-			return []byte(fenced.String()), true
+			return []byte(fenced.String()), open, i, true
 		}
 		fenced.WriteString(ln)
 		fenced.WriteByte('\n')
 	}
-	return nil, false
+	return nil, 0, 0, false
+}
+
+// stageGateLines is the 1-based inclusive source range of the gate fence
+// parseStageGate reads in a canvas body: the first `## Gate` section's
+// first closed JSON fence, markers included, as the canvas renders that
+// block's data-lines. ok is false when there is none.
+func stageGateLines(body string) (start, end int, ok bool) {
+	lines := strings.Split(body, "\n")
+	for i, ln := range lines {
+		title, heading := strings.CutPrefix(ln, "## ")
+		if !heading || strings.TrimSpace(title) != "Gate" {
+			continue
+		}
+		// The section runs to the next `## ` line, as
+		// parseTestCanvasSections reads it.
+		rest := lines[i+1:]
+		for j, l := range rest {
+			if strings.HasPrefix(l, "## ") {
+				rest = rest[:j]
+				break
+			}
+		}
+		_, open, close, found := stageGateFence(strings.Join(rest, "\n"))
+		if !found {
+			return 0, 0, false
+		}
+		return i + 2 + open, i + 2 + close, true
+	}
+	return 0, 0, false
 }

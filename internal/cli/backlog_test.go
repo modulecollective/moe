@@ -253,8 +253,8 @@ func TestBoardRendersThePlacement(t *testing.T) {
 		rest, _, _ = strings.Cut(rest, to)
 		return rest
 	}
-	entries := section(`<ol class="rows docket-rows"`, "</ol>")
-	others := section(`<ul class="rows docket-rows docket-others">`, "</ul>")
+	entries := section(`<ol class="run-cards docket-rows"`, "</ol>")
+	others := section(`<ul class="run-cards docket-others">`, "</ul>")
 	backlog := section(`<section id="backlog"`, "</section>")
 	for key, w := range want {
 		if n := strings.Count(board, `href="/run/`+key+`"`); n != 1 {
@@ -262,8 +262,9 @@ func TestBoardRendersThePlacement(t *testing.T) {
 		}
 		switch {
 		case w.Rank > 0:
-			if !strings.Contains(entries, fmt.Sprintf(`data-ref="%s">
-      <span class="docket-pos">%d</span>`, key, w.Rank)) {
+			if !strings.Contains(entries, fmt.Sprintf(`data-ref="%s"`, key)) || !strings.Contains(entries, fmt.Sprintf(`data-ref="%s" data-returnable>
+  <span class="run-card-pos">%d</span>`, key, w.Rank)) && !strings.Contains(entries, fmt.Sprintf(`data-ref="%s">
+  <span class="run-card-pos">%d</span>`, key, w.Rank)) {
 				t.Errorf("%s is not entry %d:\n%s", key, w.Rank, entries)
 			}
 		case w.Bucket == dash.BucketActiveRuns:
@@ -574,7 +575,7 @@ func TestBoardAndSearchShowTheBriefHeading(t *testing.T) {
 	_, row, _ := strings.Cut(backlog, `href="/run/tele/plain-slug"`)
 	row, _, _ = strings.Cut(row, "</li>")
 	const escaped = "Teach the &lt;b&gt;zebrafish&lt;/b&gt; parser"
-	if !ok || !strings.Contains(row, `<span class="note">`+escaped+`</span>`) || strings.Contains(row, "<b>") {
+	if !ok || !strings.Contains(row, `<p class="note">`+escaped+`</p>`) || strings.Contains(row, "<b>") {
 		t.Fatalf("Backlog row lacks its escaped title:\n%s", row)
 	}
 	search := get("/search?q=zebrafish")

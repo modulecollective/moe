@@ -27,8 +27,8 @@ import (
 )
 
 // The Backlog's layout (internal/backlog) is the operator's arrangement of
-// the runs dash.Place puts in the Backlog: groups, subgroups, a note per
-// heading and an order. These verbs read and write it. Organizing the
+// the runs dash.Place puts in the Backlog: one level of groups, a note per
+// group and an order. These verbs read and write it. Organizing the
 // Backlog never admits work: only `moe backlog docket` and the docket's
 // own verbs change the docket, through the docket writer.
 
@@ -37,7 +37,7 @@ func init() {
 	g.Default = "list"
 	g.Register(&command{Shared: []sharedOperation{backlogListOperation}, Name: "list", Summary: "print the visible Backlog as Markdown", Run: runBacklogList})
 	g.Register(&command{Shared: []sharedOperation{backlogEditOperation}, Name: "edit", Summary: "edit the Backlog's layout in $EDITOR and apply it as one write", Run: runBacklogEdit})
-	g.Register(&command{Shared: []sharedOperation{backlogDocketOperation}, Name: "docket", Summary: "add a group's visible runs to the docket in one write (docket <group> [--subgroup <name>] [--before <ref>])", Run: runBacklogDocket})
+	g.Register(&command{Shared: []sharedOperation{backlogDocketOperation}, Name: "docket", Summary: "add a group's visible runs to the docket in one write (docket <group> [--before <ref>])", Run: runBacklogDocket})
 	registerGroup(g)
 }
 
@@ -207,7 +207,7 @@ func layoutRequired(cur *backlog.Layout, parseErr error) error {
 // build it; editBacklog applies it.
 type backlogOp struct {
 	Action string
-	// At names the heading acted on (Group, optional Subgroup).
+	// At names the group acted on.
 	At backlog.Place
 	// Name and Note are a new or edited heading's name and note.
 	Name, Note string
@@ -215,9 +215,8 @@ type backlogOp struct {
 	DropNote bool
 	// Ref is the run a move-run or return acts on.
 	Ref string
-	// To is a move's destination list or, for move-heading, To.Group is
-	// a subgroup's new parent. Before is the run key (or, for headings,
-	// the sibling name) to land before; "" is the end.
+	// To is a run move's destination list. Before is the run key (or, for
+	// move-heading, the group name) to land before; "" is the end.
 	To     backlog.Place
 	Before string
 	// Ungrouped is the digest of the Ungrouped list as displayed, the
@@ -303,16 +302,15 @@ func layoutOp(op backlogOp, unlisted []string, root string) (string, layoutEdit,
 	switch op.Action {
 	case "new-group":
 		return "Backlog: new group " + op.Name, with(func(l *backlog.Layout, _ map[string]bool) error { return l.AddGroup(op.Name, op.Note) }), nil
-	case "new-subgroup":
-		return "Backlog: new subgroup " + op.Name + " under " + op.At.Group, with(func(l *backlog.Layout, _ map[string]bool) error {
-			return l.AddSubgroup(op.At.Group, op.Name, op.Note)
-		}), nil
 	case "edit-heading":
 		return "Backlog: edit heading " + at, with(func(l *backlog.Layout, _ map[string]bool) error { return l.EditHeading(op.At, op.Name, op.Note) }), nil
 	case "remove-heading":
 		return "Backlog: remove heading " + at, with(func(l *backlog.Layout, _ map[string]bool) error { return l.RemoveHeading(op.At, op.DropNote) }), nil
 	case "move-heading":
-		return "Backlog: move heading " + at, with(func(l *backlog.Layout, _ map[string]bool) error { return l.MoveHeading(op.At, op.To.Group, op.Before) }), nil
+		if !op.To.IsRoot() {
+			return "", nil, refusal.Mark(errors.New("backlog: groups do not nest; a group moves only among groups"))
+		}
+		return "Backlog: move heading " + at, with(func(l *backlog.Layout, _ map[string]bool) error { return l.MoveHeading(op.At, op.Before) }), nil
 	case "move-run":
 		if _, _, err := docket.SplitRef(op.Ref); err != nil {
 			return "", nil, refusal.Mark(err)
@@ -335,7 +333,7 @@ func layoutOp(op backlogOp, unlisted []string, root string) (string, layoutEdit,
 // reading order, read fresh under the caller's lock.
 func visibleMembers(root string, h *backlog.Group, onDocket map[string]bool) ([]string, error) {
 	var out []string
-	for _, key := range h.Keys() {
+	for _, key := range h.Runs {
 		shown, err := backlogShown(root, onDocket, key)
 		if err != nil {
 			return nil, err
@@ -524,7 +522,7 @@ func readBacklogView(root string) (backlogView, backlog.View, error) {
 	return v, snap.Backlog.View, nil
 }
 
-var backlogListOperation = sharedRead("", "Read the Backlog: visible is what the Board shows (unlisted runs, then saved root bullets, then each # group and ## subgroup with its > note and visible runs). layout is the saved backlog.md, including slots of runs that are docketed, running or asking; unlisted are Backlog runs with no saved slot; hash is the revision backlog_edit needs.",
+var backlogListOperation = sharedRead("", "Read the Backlog: visible is what the Board shows (unlisted runs, then saved root bullets, then each # group with its > note and visible runs). layout is the saved backlog.md, including slots of runs that are docketed, running or asking; unlisted are Backlog runs with no saved slot; hash is the revision backlog_edit needs.",
 	properties{}, nil, func(_ context.Context, root string, _ struct{}) (backlogView, error) {
 		v, _, err := readBacklogView(root)
 		return v, err
@@ -535,7 +533,7 @@ type backlogEditRequest struct {
 	Expect   string `json:"expect"`
 }
 
-var backlogEditOperation = sharedMutation("", "Replace the Backlog's saved layout with edited Markdown on an explicit request. Read backlog_list first and pass its hash as expect. Grammar: - <project>/<slug> bullets, # group and ## subgroup headings, one > note line directly under a heading. Leaving a saved run out releases its position. Changes no docket membership and starts nothing.",
+var backlogEditOperation = sharedMutation("", "Replace the Backlog's saved layout with edited Markdown on an explicit request. Read backlog_list first and pass its hash as expect. Grammar: - <project>/<slug> bullets, # group headings (groups do not nest), one > note line directly under a heading. Leaving a saved run out releases its position. Changes no docket membership and starts nothing.",
 	properties{"markdown": textProperty, "expect": textProperty}, []string{"markdown", "expect"},
 	func(backlogEditRequest) (string, error) { return "backlog", nil },
 	func(_ context.Context, root string, q backlogEditRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
@@ -591,13 +589,12 @@ func writeBacklogMarkdown(root, expect, body string, bound trailers.Block) (back
 }
 
 type backlogDocketRequest struct {
-	Group    string `json:"group"`
-	Subgroup string `json:"subgroup,omitempty"`
-	Before   string `json:"before,omitempty"`
+	Group  string `json:"group"`
+	Before string `json:"before,omitempty"`
 }
 
-var backlogDocketOperation = sharedMutation("", "Add the visible runs under one Backlog group (or one subgroup) to the docket in reading order, as one write, on an explicit request: before places them ahead of that docket entry, else at the end. Only runs the Backlog shows now are added; starts nothing.",
-	properties{"group": textProperty, "subgroup": textProperty, "before": {Type: "string", Description: runAddressDescription}}, []string{"group"},
+var backlogDocketOperation = sharedMutation("", "Add the visible runs in one Backlog group to the docket in reading order, as one write, on an explicit request: before places them ahead of that docket entry, else at the end. Only runs the Backlog shows now are added; starts nothing.",
+	properties{"group": textProperty, "before": {Type: "string", Description: runAddressDescription}}, []string{"group"},
 	func(q backlogDocketRequest) (string, error) {
 		if strings.TrimSpace(q.Group) == "" {
 			return "", errors.New("group is required")
@@ -607,7 +604,7 @@ var backlogDocketOperation = sharedMutation("", "Add the visible runs under one 
 				return "", err
 			}
 		}
-		return "backlog-group/" + backlog.Place{Group: q.Group, Subgroup: q.Subgroup}.String(), nil
+		return "backlog-group/" + backlog.Place{Group: q.Group}.String(), nil
 	},
 	func(_ context.Context, root string, q backlogDocketRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 		bound, err := origin.Bind(struct {
@@ -633,7 +630,7 @@ var backlogDocketOperation = sharedMutation("", "Add the visible runs under one 
 // docketBacklogGroup is the CLI's and conversation's admission: the
 // snapshot at invocation is what the operator saw.
 func docketBacklogGroup(root string, q backlogDocketRequest, bound trailers.Block) ([]string, error) {
-	at := backlog.Place{Group: strings.TrimSpace(q.Group), Subgroup: strings.TrimSpace(q.Subgroup)}
+	at := backlog.Place{Group: strings.TrimSpace(q.Group)}
 	if at.IsRoot() {
 		return nil, refusal.Mark(fmt.Errorf("backlog: %s is not a group; docket its runs one at a time", backlog.Ungrouped))
 	}
@@ -646,7 +643,7 @@ func docketBacklogGroup(root string, q backlogDocketRequest, bound trailers.Bloc
 	}
 	h, ok := snap.Backlog.View.Heading(at)
 	if !ok {
-		return nil, refusal.Mark(fmt.Errorf("backlog: no heading %s", at))
+		return nil, refusal.Mark(fmt.Errorf("backlog: no group %s", at))
 	}
 	doc, err := docket.Read(root)
 	if err != nil {
@@ -654,7 +651,7 @@ func docketBacklogGroup(root string, q backlogDocketRequest, bound trailers.Bloc
 	}
 	return admitBacklogGroup(root, backlogOp{
 		At: at, Before: strings.TrimSpace(q.Before), LayoutHash: snap.Backlog.Hash, DocketHash: doc.Hash,
-		Members: backlog.Digest(h.Keys()),
+		Members: backlog.Digest(h.Runs),
 	}, bound)
 }
 
@@ -683,8 +680,8 @@ func runBacklogList(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-const backlogEditStub = `// The Backlog's layout: - <project>/<slug> bullets, # groups, ## subgroups,
-// and one optional > note line directly under a heading.
+const backlogEditStub = `// The Backlog's layout: - <project>/<slug> bullets, # groups (groups do
+// not nest), and one optional > note line directly under a heading.
 // Runs with no saved position come first, as the Board shows them; save
 // to keep them where you leave them. Removing a bullet releases its
 // position. Lines starting with // are dropped before the layout is written.
@@ -723,10 +720,14 @@ func runBacklogEdit(args []string, stdout, stderr io.Writer) int {
 		moePrintf(stderr, "backlog edit: %v\n", err)
 		return 1
 	}
+	unlisted := v.Unlisted
 	if v.Error != "" {
 		moePrintf(stderr, "backlog edit: %s — opening it for repair\n", v.Error)
+		// The fallback lists every Backlog run as unlisted; the
+		// original already holds its saved ones.
+		unlisted = ""
 	}
-	opened := backlogEditBuffer(v.Unlisted, []byte(v.Layout))
+	opened := backlogEditBuffer(unlisted, []byte(v.Layout))
 	body, tmp, code := captureEditorBody("moe-backlog-", opened, stderr)
 	if code != 0 {
 		if tmp != "" {
@@ -752,13 +753,12 @@ func runBacklogEdit(args []string, stdout, stderr io.Writer) int {
 func runBacklogDocket(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("backlog docket", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	sub := fs.String("subgroup", "", "admit only this subgroup of the group")
 	before := fs.String("before", "", "place the runs ahead of this docket entry")
 	fs.Usage = func() {
-		moePrintln(stderr, "usage: moe backlog docket <group> [--subgroup <name>] [--before <project>/<slug>]")
+		moePrintln(stderr, "usage: moe backlog docket <group> [--before <project>/<slug>]")
 		moePrintln(stderr, "")
-		moePrintln(stderr, "Adds the runs the Backlog shows under a group (subgroups included), or")
-		moePrintln(stderr, "under one subgroup, to the docket in reading order, in one write.")
+		moePrintln(stderr, "Adds the runs the Backlog shows in a group to the docket in reading")
+		moePrintln(stderr, "order, in one write.")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
@@ -778,7 +778,7 @@ func runBacklogDocket(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 1
 	}
-	added, err := docketBacklogGroup(root, backlogDocketRequest{Group: fs.Arg(0), Subgroup: *sub, Before: *before}, trailers.Block{})
+	added, err := docketBacklogGroup(root, backlogDocketRequest{Group: fs.Arg(0), Before: *before}, trailers.Block{})
 	if err != nil {
 		moePrintf(stderr, "backlog docket: %v\n", err)
 		return 1

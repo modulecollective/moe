@@ -40,38 +40,42 @@ func TestEveryBoardRowDrawsOneStatusLine(t *testing.T) {
 		hrefs := []string{"/run/alpha/building", "/run/alpha/spark", "/run/alpha/parent", "/run/alpha/landed", "/run/alpha/dropped", "/run/alpha/talk", "/run/alpha/kid"}
 		for _, href := range hrefs {
 			r := row(href)
-			if n := strings.Count(r, `<span class="status-parts">`); n != 1 || !strings.Contains(r, `<span class="dot `) {
+			if n := strings.Count(r, `<p class="status-parts run-card-line">`); n != 1 || !strings.Contains(r, `<span class="dot `) {
 				t.Errorf("%s %s: %d status lines, want one with a dot:\n%s", path, href, n, r)
 			}
 		}
-		if path != "/?live=1" && strings.Count(body, `<span class="row-meta"><span class="status">`) != 0 {
-			t.Errorf("%s still renders the bare status fallback", path)
+		// Run cards retire the fixed status column and its reserved space.
+		for _, gone := range []string{`class="row-meta"`, `class="row-badges"`, `class="row-name"`} {
+			if strings.Contains(body, gone) {
+				t.Errorf("%s still renders %s", path, gone)
+			}
 		}
 
 		spark := row("/run/alpha/spark")
-		assertInOrder(t, path+" parked", spark, `<span class="dot dot-idle"></span><span class="status-label">Parked</span>`, `<span class="run-stage">sdlc:design</span>`, "<time")
+		// The age leads the card, at the far edge; the line follows.
+		assertInOrder(t, path+" parked", spark, "<time", `<span class="dot dot-idle"></span><span class="status-label">Parked</span>`, `<span class="run-stage">sdlc:design</span>`)
 		if strings.Contains(spark, `class="note"`) {
 			t.Errorf("%s parked row keeps a note:\n%s", path, spark)
 		}
-		if p := row("/run/alpha/parent"); !strings.Contains(p, `<span class="note">@alpha/ws</span>`) {
+		if p := row("/run/alpha/parent"); !strings.Contains(p, `<p class="note">@alpha/ws</p>`) {
 			t.Errorf("%s backlog row lost its detail note:\n%s", path, p)
 		}
 		assertInOrder(t, path+" merged", row("/run/alpha/landed"),
-			`<span class="note">reopen?</span>`, `<span class="dot dot-done"></span><span class="status-label">Closed</span>`, `<span class="run-stage">sdlc:merged</span>`)
+			`<p class="note">reopen?</p>`, `<span class="dot dot-done"></span><span class="status-label">Closed</span>`, `<span class="run-stage">sdlc:merged</span>`)
 		// An old closed idea is a record, and still renders as one.
 		assertInOrder(t, path+" old idea", row("/run/alpha/dropped"),
 			`<span class="dot dot-done"></span><span class="status-label">Closed</span>`, `<span class="run-stage">idea:closed</span>`)
 		assertInOrder(t, path+" chat", row("/run/alpha/talk"),
-			`<span class="note">history</span>`, `<span class="run-stage">chat:retired</span>`)
+			`<p class="note">history</p>`, `<span class="run-stage">chat:retired</span>`)
 		// The finished rows' section is Closed: some were abandoned, not
 		// completed.
 		if !strings.Contains(body, `<section id="completed" data-live>`) || !strings.Contains(body, `<h2>Closed<span class="n"`) || strings.Contains(body, "<h2>Completed") {
 			t.Errorf("%s: the finished rows' section should be headed Closed", path)
 		}
-		// A row's badges sit before its meta column, outside it, so the
-		// columns line up whatever badges a row carries.
+		// A card's badges sit in its status line, after the state and
+		// before the stage.
 		assertInOrder(t, path+" badged row", row("/run/alpha/kid"),
-			`<span class="note">reopen?</span>`, `<span class="row-badges"><span class="badge badge-fail"`, `<span class="row-meta">`, `<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:closed</span>`)
+			`<p class="note">reopen?</p>`, `<p class="status-parts run-card-line">`, `<span class="dot dot-done"></span>`, `<span class="badge badge-fail"`, `<span class="run-stage">sdlc:closed</span>`)
 
 		if path != "/projects/alpha" {
 			continue
@@ -80,7 +84,7 @@ func TestEveryBoardRowDrawsOneStatusLine(t *testing.T) {
 		// slug and its note are the whole row, with no bare dot beside them.
 		for href, note := range map[string]string{"/run/alpha/steady": "Hold the board steady", "/chore/alpha/readme": "due · README is stale &lt;3&gt;"} {
 			r := row(href)
-			if !strings.Contains(r, `<span class="note">`+note+`</span>`) {
+			if !strings.Contains(r, `class="note">`+note+`</`) {
 				t.Errorf("%s %s: lost its note:\n%s", path, href, r)
 			}
 			for _, absent := range []string{`class="dot`, "row-meta", "status-parts", "run-stage", "<time"} {
@@ -141,12 +145,12 @@ func TestBoardActiveRowsComposeFromFields(t *testing.T) {
 		}
 		building := row("building")
 		assertInOrder(t, path+" building row", building,
-			`<span class="row-badges"><span class="badge badge-mark">Waiting for input</span></span>`,
-			`<span class="row-meta">`,
+			`>2m</time>`,
+			`<p class="note">@main</p>`,
 			`<span class="dot dot-live"></span><span class="status-label">Running</span></span>`,
-			`<span class="run-stage">sdlc:build</span>`,
-			`>2m</time>`)
-		if !strings.Contains(building, `<span class="note">@main</span>`) {
+			`<span class="badge badge-mark">Waiting for input</span>`,
+			`<span class="run-stage">sdlc:build</span>`)
+		if !strings.Contains(building, `<p class="note">@main</p>`) {
 			t.Errorf("%s building row lost its detail note:\n%s", path, building)
 		}
 		for _, unwanted := range []string{"running]", "ask?", "ago", "status-detail", "sdlc · build"} {
@@ -158,33 +162,33 @@ func TestBoardActiveRowsComposeFromFields(t *testing.T) {
 			t.Errorf("%s building row states %d ages, want one:\n%s", path, n, building)
 		}
 		held := row("held")
-		assertInOrder(t, path+" held row", held,
+		assertInOrder(t, path+" held row", held, `>4m</time>`,
 			`<span class="status-label">Needs you</span><span class="status-detail">paused</span>`,
-			`<span class="run-stage">sdlc:design</span>`, `>4m</time>`)
+			`<span class="run-stage">sdlc:design</span>`)
 		waiting := row("waiting")
-		assertInOrder(t, path+" quiet row", waiting,
+		assertInOrder(t, path+" quiet row", waiting, `>1h</time>`,
+			`<span class="status"><span class="dot dot-idle"></span></span>`,
 			`<span class="badge badge-mark">Unread input</span>`, `<span class="badge badge-mark">Unfinished</span>`,
-			`<span class="row-meta">`, `<span class="status"><span class="dot dot-idle"></span></span>`,
-			`<span class="run-stage">sdlc:review</span>`, `>1h</time>`)
+			`<span class="run-stage">sdlc:review</span>`)
 		if strings.Contains(waiting, "status-label") || strings.Contains(waiting, `class="note"`) || strings.Contains(waiting, "· input") {
 			t.Errorf("%s quiet row should have a dot, no state word and no note:\n%s", path, waiting)
 		}
 		blocked := row("stuck")
-		assertInOrder(t, path+" blocked row", blocked,
+		assertInOrder(t, path+" blocked row", blocked, "<time", `<span class="dot dot-idle"></span>`,
 			`<span class="badge badge-fail">Blocked</span>`, `<span class="badge badge-mark">Unread input</span>`,
-			`<span class="row-meta">`, `<span class="dot dot-idle"></span>`, `<span class="run-stage">sdlc:review</span>`, "<time")
-		if _, meta, _ := strings.Cut(blocked, `<span class="row-meta">`); strings.Contains(meta, "badge") {
-			t.Errorf("%s blocked row keeps a badge in its meta column:\n%s", path, meta)
+			`<span class="run-stage">sdlc:review</span>`)
+		if n := strings.Count(blocked, "Blocked"); n != 1 {
+			t.Errorf("%s blocked row shows Blocked %d times:\n%s", path, n, blocked)
 		}
 		if shipped := row("shipped"); !strings.Contains(shipped, `<span class="run-stage">sdlc:awaiting merge</span>`) ||
-			!strings.Contains(shipped, `<span class="note">#42</span>`) {
+			!strings.Contains(shipped, `<p class="note">#42</p>`) {
 			t.Errorf("%s shipped row:\n%s", path, shipped)
 		}
 		// A completed row gives its note's workflow:state word to the stage
 		// and wears the done dot.
 		done := row("done-one")
 		assertInOrder(t, path+" completed row", done,
-			`<span class="note">reopen?</span>`, `<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:merged</span>`)
+			`<p class="note">reopen?</p>`, `<span class="dot dot-done"></span>`, `<span class="run-stage">sdlc:merged</span>`)
 	}
 }
 
@@ -278,15 +282,15 @@ func TestStatusLineSaysWhoRunsWhichStage(t *testing.T) {
 	body := getBody(t, s, "/")
 	row := func(run string) string { return htmlSection(t, body, `href="/run/alpha/`+run+`">`, "</li>") }
 
-	assertInOrder(t, "serve", row("by-serve"), `<span class="dot dot-live"></span><span class="status-label">Running</span>`,
-		`<span class="status-who" title="Serve launched this turn headless">by serve</span>`, `<span class="run-stage">sdlc:build</span>`, `>3m</time>`)
+	assertInOrder(t, "serve", row("by-serve"), `>3m</time>`, `<span class="dot dot-live"></span><span class="status-label">Running</span>`,
+		`<span class="status-who" title="Serve launched this turn headless">by serve</span>`, `<span class="run-stage">sdlc:build</span>`)
 	fin := row("finishing")
-	assertInOrder(t, "finishing", fin, `<span class="status-label">Running</span>`, `by operator</span>`, `<span class="run-stage">sdlc:build</span>`, `>4m</time>`)
+	assertInOrder(t, "finishing", fin, `>4m</time>`, `<span class="status-label">Running</span>`, `by operator</span>`, `<span class="run-stage">sdlc:build</span>`)
 	if strings.Contains(fin, "status-detail") {
 		t.Errorf("a finishing run should read Running with its specifics on hover:\n%s", fin)
 	}
 	idle := row("idle")
-	assertInOrder(t, "stopped", idle, `<span class="dot dot-idle"></span><span class="status-label">Stopped</span>`, `<span class="run-stage">sdlc:design</span>`, `>2h</time>`)
+	assertInOrder(t, "stopped", idle, `>2h</time>`, `<span class="dot dot-idle"></span><span class="status-label">Stopped</span>`, `<span class="run-stage">sdlc:design</span>`)
 	if strings.Contains(idle, "status-who") {
 		t.Errorf("a stopped run names no one running it:\n%s", idle)
 	}

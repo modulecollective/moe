@@ -30,3 +30,11 @@
 @media (min-width: 72rem) {
   .canvas-layout[data-comments] { display: grid; grid-template-columns: minmax(0, var(--prose)) minmax(15rem, 21rem); column-gap: 3rem; align-items: start; }
 }
+/* A longer gate's preview (canvas.js): the code block clipped to its first
+   rows, and a quiet Show all / Show less link on the Gate heading's row. */
+.prose pre.gate-folded { overflow-y: hidden; padding-bottom: 0; }
+.gate-bar { position: relative; height: 0; max-width: var(--prose); }
+.gate-bar:not(.on-heading) { height: auto; text-align: right; }
+.gate-bar.on-heading .gate-toggle { position: absolute; right: 0; }
+.gate-toggle { min-height: 2.25rem; padding: 0 .3rem; font: inherit; font-size: .8rem; color: var(--muted); background: none; border: 0; border-radius: var(--r-sm); cursor: pointer; }
+.gate-toggle:hover, .gate-toggle:focus-visible { color: var(--fg); text-decoration: underline; }

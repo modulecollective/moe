@@ -112,8 +112,8 @@ func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 	s, _ := docketServer(t, f, rows)
 	for _, path := range []string{"/", "/?live=1"} {
 		body := getBody(t, s, path)
-		assertInOrder(t, path, body, `<section id="docket" data-live>`, `<li class="row docket-other"`, `title="Not on the docket`, ">–</span>", "beta/other",
-			`<ol class="rows docket-rows"`, "alpha/fix-it", "alpha/parked", "beta/shipped", `<section id="backlog"`, `<section id="completed"`)
+		assertInOrder(t, path, body, `<section id="docket" data-live>`, `<li class="run-card docket-other"`, `title="Not on the docket`, ">–</span>", "beta/other",
+			`<ol class="run-cards docket-rows"`, "alpha/fix-it", "alpha/parked", "beta/shipped", `<section id="backlog"`, `<section id="completed"`)
 		if strings.Contains(body, `<section id="active"`) {
 			t.Errorf("%s still renders an Active section beside the Docket", path)
 		}
@@ -125,14 +125,14 @@ func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 			}
 		}
 		sec := htmlSection(t, body, `<section id="docket" data-live>`, "</section>")
-		if other := htmlSection(t, sec, `<li class="row docket-other"`, "</li>"); !strings.Contains(other, `draggable="true" data-docket-add="beta/other"`) || strings.Contains(other, "data-ref") || strings.Contains(other, "<form") {
+		if other := htmlSection(t, sec, `<li class="run-card docket-other"`, "</li>"); !strings.Contains(other, `draggable="true" data-docket-add="beta/other"`) || strings.Contains(other, "data-ref") || strings.Contains(other, "<form") {
 			t.Errorf("%s an undocketed run should drag on as an add, with no button:\n%s", path, other)
 		}
 		for _, want := range []string{
 			`data-ref="alpha/fix-it"`, `href="/run/alpha/fix-it"`, `<span class="status-label">Next</span>`,
 			`<span class="status-label">Queued</span>`,
 			`name="hash" value="h1"`, `id="docket-move"`,
-			"ROW-DETAIL at build", `<span class="row-meta">`, `<span class="run-stage">build</span>`,
+			"ROW-DETAIL at build", `<p class="status-parts run-card-line">`, `<span class="run-stage">build</span>`,
 			"SHIPPED-NOTE",
 		} {
 			if !strings.Contains(sec, want) {
@@ -147,7 +147,7 @@ func TestBoardShowsEachRunOnceInTheDocket(t *testing.T) {
 		if n := strings.Count(sec, `name="action" value="rm"`); n != 3 {
 			t.Errorf("%s: %d Undocket forms, want one per entry", path, n)
 		}
-		if n := strings.Count(sec, `<button class="docket-x" type="submit" title="`+undocketTip+`" aria-label="Undocket `); n != 3 || strings.Contains(sec, ">Remove<") || strings.Contains(sec, ">Undocket<") {
+		if n := strings.Count(sec, `<button class="icon-btn docket-x" type="submit" title="`+undocketTip+`" aria-label="Undocket `); n != 3 || strings.Contains(sec, ">Remove<") || strings.Contains(sec, ">Undocket<") {
 			t.Errorf("%s: %d × buttons, want one per entry and no worded button:\n%s", path, n, sec)
 		}
 		for _, gone := range []string{`value="up"`, `value="down"`, `class="docket-add"`, `placeholder="project/slug"`, ">Docket</button>"} {
@@ -182,7 +182,7 @@ func TestBoardHasNoActiveSection(t *testing.T) {
 	body := getBody(t, s, "/")
 	sec := htmlSection(t, body, `<section id="docket" data-live>`, "</section>")
 	if strings.Contains(body, `<section id="active"`) || !strings.Contains(sec, "docket: unreadable") ||
-		!strings.Contains(htmlSection(t, sec, `<li class="row docket-other"`, "</li>"), "alpha/fix-it") {
+		!strings.Contains(htmlSection(t, sec, `<li class="run-card docket-other"`, "</li>"), "alpha/fix-it") {
 		t.Errorf("an unreadable docket should list its active runs among the undocketed:\n%s", body)
 	}
 	empty := &docketFake{view: DocketView{Hash: "h0"}}
@@ -214,14 +214,14 @@ func TestBoardBacklogRowsDragOntoTheDocket(t *testing.T) {
 		body := getBody(t, s, path)
 		backlog := htmlSection(t, body, `<section id="backlog"`, "</section>")
 		for _, ref := range []string{"alpha/parked", "beta/spark"} {
-			if !strings.Contains(backlog, `<li class="row bl-row" draggable="true" data-docket-add="`+ref+`" id="blr-`+ref+`" data-bl-ref="`+ref+`">`) {
+			if !strings.Contains(backlog, `<li class="run-card bl-row" id="blr-`+ref+`" draggable="true" data-docket-add="`+ref+`" data-bl-ref="`+ref+`">`) {
 				t.Errorf("%s Backlog row %s does not drag onto the docket:\n%s", path, ref, backlog)
 			}
 		}
 		if strings.Contains(backlog, "<form") || strings.Contains(backlog, ">Docket<") {
 			t.Errorf("%s Backlog rows still carry a Docket button:\n%s", path, backlog)
 		}
-		if other := htmlSection(t, body, `<li class="row docket-other"`, "</li>"); !strings.Contains(other, `data-docket-add="alpha/fix-it"`) {
+		if other := htmlSection(t, body, `<li class="run-card docket-other"`, "</li>"); !strings.Contains(other, `data-docket-add="alpha/fix-it"`) {
 			t.Errorf("%s undocketed active run does not drag onto the docket:\n%s", path, other)
 		}
 		if sec := htmlSection(t, body, `<section id="completed"`, "</section>"); strings.Contains(sec, "data-docket-add") {
@@ -269,7 +269,7 @@ func TestBoardRendersWithAnEmptyDocket(t *testing.T) {
 		body := rr.Body.String()
 		sec := htmlSection(t, body, `<section id="docket" data-live>`, "</section>")
 		if strings.Contains(body, `<section id="active"`) || !strings.Contains(sec, "The docket is empty") ||
-			!strings.Contains(htmlSection(t, sec, `<li class="row docket-other"`, "</li>"), "alpha/fix-it") {
+			!strings.Contains(htmlSection(t, sec, `<li class="run-card docket-other"`, "</li>"), "alpha/fix-it") {
 			t.Errorf("%s board with an empty docket:\n%s", path, body)
 		}
 	}
@@ -389,31 +389,30 @@ func TestRunPageOfRetiredWorkflowRenders(t *testing.T) {
 	getBody(t, s, "/run/alpha/pulse-old")
 }
 
-// Docket rows have a drop-after indicator and give their × a narrow grid
-// column of their own at every width.
+// Board cards are the shared run cards: a drop between them is a line in
+// the gap, an empty Docket outlines itself, and no column is reserved for
+// status or actions.
 func TestDocketRowStyles(t *testing.T) {
-	scopes := cssScopes(t, "board.css")
-	top := scopes[""]
-	if r, ok := hasSelector(top, ".docket-row.drop-after"); !ok || !strings.Contains(r.Body, "inset 0 -2px") {
-		t.Errorf("no drop-after indicator: %+v", r)
+	top := cssScopes(t, "board.css")[""]
+	if r, ok := hasSelector(top, ".drop-after::after"); !ok || !strings.Contains(r.Body, "position: absolute") || !strings.Contains(r.Body, "background: var(--fg)") {
+		t.Errorf("no insertion line after a card: %+v", r)
 	}
 	if r, ok := hasSelector(top, "#docket"); !ok || !strings.Contains(r.Body, "padding-bottom") {
 		t.Errorf("the docket section needs a bottom drop target: %+v", r)
 	}
-	if r, ok := hasSelector(top, ".docket-rows .docket-row"); !ok || !strings.Contains(r.Body, "display: grid") {
-		t.Errorf("docket rows should be a grid: %+v", r)
+	if r, ok := hasSelector(cssScopes(t, "style.css")[""], ".run-card"); !ok || !strings.Contains(r.Body, "position: relative") {
+		t.Errorf("a run card must hold its insertion line: %+v", r)
 	}
-	if r, ok := hasSelector(top, ".docket-actions"); !ok || !strings.Contains(r.Body, "grid-column: 3") {
-		t.Errorf("the docket's × should take the third column: %+v", r)
-	}
-	width := ""
-	for _, r := range cssScopes(t, "style.css")[""] {
-		if _, w, ok := strings.Cut(r.Body, "--actions-w: "); ok {
-			width, _, _ = strings.Cut(w, ";")
+	for _, sheet := range []string{"style.css", "board.css"} {
+		for _, scope := range cssScopes(t, sheet) {
+			for _, r := range scope {
+				for _, gone := range []string{"--actions-w", "--meta-w", "grid-column: 3"} {
+					if strings.Contains(r.Body, gone) {
+						t.Errorf("%s %v still reserves a column: %s", sheet, r.Selectors, gone)
+					}
+				}
+			}
 		}
-	}
-	if width != "1.75rem" {
-		t.Errorf("the action column every board row reserves should fit a ×, not a button: %q", width)
 	}
 }
 
@@ -440,10 +439,10 @@ func TestDocketEntriesAreOneLineAndRidingHasNoStateWord(t *testing.T) {
 	}
 	riding := htmlSection(t, sec, `data-ref="alpha/fix-it"`, "</li>")
 	assertInOrder(t, "riding", riding, `href="/run/alpha/fix-it"`, `<span class="status-label">Running</span>`, `<span class="run-stage">sdlc:build</span>`)
-	assertInOrder(t, "next", htmlSection(t, sec, `data-ref="beta/other"`, "</li>"), `<span class="status-parts">`, `<span class="status-label">Next</span>`)
+	assertInOrder(t, "next", htmlSection(t, sec, `data-ref="beta/other"`, "</li>"), `<p class="status-parts run-card-line">`, `<span class="status-label">Next</span>`)
 	entry := htmlSection(t, sec, `data-ref="alpha/parked"`, "</li>")
 	assertInOrder(t, "queued parked run", entry,
-		`<div class="docket-main">`, `href="/run/alpha/parked"`,
+		`<span class="run-card-pos">3</span>`, `<div class="run-card-main">`, `href="/run/alpha/parked"`,
 		`<span class="dot dot-idle"></span><span class="status-label">Queued</span>`, `<span class="run-stage">sdlc:design</span>`, `</div>`, `name="action" value="rm"`)
 	if strings.Contains(entry, `class="note"`) {
 		t.Errorf("docketed parked run keeps a note:\n%s", entry)
@@ -458,18 +457,15 @@ func TestDocketLineAndDoneDotStyles(t *testing.T) {
 	if !ok || !ok2 || idle.Body == done.Body || strings.Contains(strings.Join(done.Selectors, ","), ".dot-idle") {
 		t.Errorf("done and idle dots should differ: %+v %+v", idle, done)
 	}
-	// The last undocketed run keeps its line above the first entry.
-	if sep, ok := hasSelector(top, ".docket-others:has(+ .docket-rows) > .row:last-child"); !ok || !strings.Contains(sep.Body, "border-bottom: 1px solid") {
-		t.Errorf("no line between the undocketed runs and the entries: %+v", sep)
-	}
-	main, ok := hasSelector(top, ".docket-main")
-	if !ok || !strings.Contains(main.Body, "display: flex") || !strings.Contains(main.Body, "flex-wrap: wrap") {
-		t.Errorf(".docket-main should be a wrapping flex line: %+v", main)
+	// The unranked cards sit apart from the ranked ones by a gap, not a
+	// separator line.
+	if r, ok := hasSelector(top, ".docket-others + .docket-rows"); !ok || !strings.Contains(r.Body, "margin-top") {
+		t.Errorf("no gap between the unranked and ranked cards: %+v", r)
 	}
 	for _, scope := range cssScopes(t, "board.css") {
 		for _, r := range scope {
 			for _, sel := range r.Selectors {
-				for _, gone := range []string{".docket-head", ".docket-body", ".docket-reason"} {
+				for _, gone := range []string{".docket-head", ".docket-body", ".docket-reason", ".docket-main", ".docket-actions", ":last-child"} {
 					if strings.Contains(sel, gone) {
 						t.Errorf("a rule still selects %s: %s", gone, sel)
 					}
@@ -562,7 +558,7 @@ func TestDocketEntryIgnoresAChoreSharingItsSlug(t *testing.T) {
 func copyMarkers(t *testing.T, sec string) []string {
 	t.Helper()
 	var out []string
-	re := regexp.MustCompile(`<a class="slug" href="/run/([^"]+)">([^<]+)</a><span data-copy="([^"]+)" data-copy-label="Copy run slug"></span>`)
+	re := regexp.MustCompile(`<a class="slug" href="/run/([^"]+)">([^<]+)</a><span class="run-card-acts"><span data-copy="([^"]+)" data-copy-label="Copy run slug"></span>`)
 	for _, m := range re.FindAllStringSubmatch(sec, -1) {
 		if m[1] != m[2] || m[2] != m[3] {
 			t.Errorf("marker %q beside slug %q linking %q", m[3], m[2], m[1])
@@ -601,9 +597,9 @@ func TestBoardSlugsCarryCopyButtons(t *testing.T) {
 			t.Errorf("%s docket markers %v", path, got)
 		}
 		for _, want := range []string{
-			`<span data-copy="beta/other" data-copy-label="Copy run slug"></span><a class="docket-pr" href="https://example.test/o/r/pull/12"`,
-			`<span data-copy="alpha/fix-it" data-copy-label="Copy run slug"></span><a class="docket-pr" href="https://example.test/o/r/pull/7"`,
-			`<span data-copy="beta/gone-row" data-copy-label="Copy run slug"></span></span>`,
+			`<span data-copy="beta/other" data-copy-label="Copy run slug"></span><button class="icon-btn" type="button" data-run-menu aria-haspopup="true" aria-expanded="false" aria-label="Actions for beta/other">⋯</button></span><a class="docket-pr" href="https://example.test/o/r/pull/12"`,
+			`<span data-copy="alpha/fix-it" data-copy-label="Copy run slug"></span></span><a class="docket-pr" href="https://example.test/o/r/pull/7"`,
+			`<span data-copy="beta/gone-row" data-copy-label="Copy run slug"></span></span></span>`,
 		} {
 			if !strings.Contains(docketSec, want) {
 				t.Errorf("%s docket missing %q:\n%s", path, want, docketSec)
@@ -613,7 +609,7 @@ func TestBoardSlugsCarryCopyButtons(t *testing.T) {
 			t.Errorf("%s backlog markers %v", path, got)
 		}
 		completed := htmlSection(t, body, `<section id="completed"`, "</section>")
-		if got := copyMarkers(t, completed); len(got) != 1 || !strings.Contains(completed, `<span class="row-name"><a class="slug"`) {
+		if got := copyMarkers(t, completed); len(got) != 1 || !strings.Contains(completed, `<span class="run-card-name"><a class="slug"`) || strings.Contains(completed, "data-run-menu") {
 			t.Errorf("%s closed markers %v:\n%s", path, got, completed)
 		}
 	}

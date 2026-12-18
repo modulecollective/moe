@@ -69,10 +69,14 @@
 
 {{define "diff_index_rows"}}<div id="diff-index-rows" data-live>{{if .Rows}}<ol>{{range .Rows}}<li{{if .Selected}} class="is-selected"{{end}}>
   <div class="diff-index-row">{{if .Href}}<a href="{{.Href}}"{{if and .Selected (not .Status)}} aria-current="page"{{end}}>{{else}}<span class="diff-index-label">{{end}}{{if .Status}}<span class="diff-st st-{{.Status}}" title="{{.Word}}">{{.Status}}</span>{{end}}<span class="diff-index-path mono">{{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}</span>{{if .Status}}<span class="diff-index-stat">{{if .Binary}}binary{{else}}<span class="diff-plus">+{{.Added}}</span> <span class="diff-minus">−{{.Removed}}</span>{{end}}</span>{{end}}{{if .Comments}}<span class="n" title="{{.Comments}} comment{{if ne .Comments 1}}s{{end}}">{{.Comments}}</span>{{end}}{{if .Href}}</a>{{else}}</span>{{end}}
-  {{if .Omitted}}<span class="meta">Patch omitted</span>{{end}}{{with .BaseURL}}<a class="diff-index-base" href="{{.}}">Base</a>{{end}}<label class="diff-read" hidden><input type="checkbox" autocomplete="off" data-read="{{.ReadID}}" aria-label="Read {{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}">Read</label></div>
+  {{if .Omitted}}<span class="meta">Patch omitted</span>{{end}}{{with .BaseURL}}<a class="diff-index-base" href="{{.}}">Base</a>{{end}}<label class="diff-read" hidden><input class="sr-only" type="checkbox" autocomplete="off" data-read="{{.ReadID}}" aria-label="Read {{if .OldPath}}{{.OldPath}} → {{end}}{{.Path}}">{{template "diff_eyes"}}</label></div>
   {{range .Reasons}}<p class="meta diff-index-reason"><strong>{{sentence .Stage}}</strong> · {{.Reason}}</p>{{end}}
 </li>{{end}}</ol>{{end}}</div>{{end}}
 
+{{/* A Files row's read mark: the checkbox stays the control, visually
+     hidden; diff.css shows the slashed eye while unread and the open eye
+     once checked, each titled with what a click does next. */}}
+{{define "diff_eyes"}}<span class="eye eye-unread" title="Mark as read" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><path d="M4 4l16 16"/></svg></span><span class="eye eye-read" title="Mark as unread" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg></span>{{end}}
 {{define "diff_reader"}}<section class="diff-reader" aria-label="Base file">
   <div class="diff-reader-actions"><a href="{{.Back}}" data-diff-navigation>{{.BackLabel}}</a>{{if .Writable}}<button class="btn small" type="button" data-base-comment>Comment on file</button>{{end}}</div>
   <details class="diff-file" id="file-base" open data-f="base" data-base-file data-base="{{.Commit}}" data-blob="{{.Blob}}" data-old-path="{{.Path}}" data-path="{{.Path}}"{{with .Lang}} data-lang="{{.}}"{{end}}>

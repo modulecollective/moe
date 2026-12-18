@@ -42,10 +42,13 @@
   }
   // placeLines places every source line of one canvas file in the gutter:
   // [{n, top, h}], tops in the same coordinates as the blocks. blocks is
-  // [{start, end, top, bottom, padTop, padBottom, lh, rows, drawn, below}]
-  // in source order, measured by the page: rows marks a code block whose
-  // lines are its rows, drawn a diagram shown as a picture, below the
-  // bottom of a comment slot that follows the block.
+  // [{start, end, top, bottom, padTop, padBottom, lh, rows, drawn, below,
+  // shown}] in source order, measured by the page: rows marks a code block
+  // whose lines are its rows, drawn a diagram shown as a picture, below the
+  // bottom of a comment slot that follows the block, and shown, when set,
+  // how many of a folded code block's rows show (the gate preview): the
+  // hidden rows and the closing fence get no number, and the count still
+  // advances past the whole block.
   //
   // Rendered text does not keep source lines, so a block's lines are
   // spread over its height, a code block's are its rows, and the blank
@@ -75,9 +78,11 @@
       const step = Math.min(bl.lh, (rowsBottom - rowsTop) / count);
       if (bl.rows) {
         // Fence lines sit in the padding; the code lines are the rows.
+        const all = Math.max(0, bl.end - bl.start - 1);
+        const shown = bl.shown >= 0 ? Math.min(bl.shown, all) : all;
         marks.push({ n: bl.start, top: Math.max(bl.top, rowsTop - bl.lh), h: bl.lh });
-        for (let n = bl.start + 1; n < bl.end; n++) marks.push({ n, top: rowsTop + (n - bl.start - 1) * bl.lh, h: bl.lh });
-        if (bl.end > bl.start) marks.push({ n: bl.end, top: Math.min(bl.bottom - bl.lh, rowsTop + (bl.end - bl.start - 1) * bl.lh), h: bl.lh });
+        for (let n = bl.start + 1; n <= bl.start + shown; n++) marks.push({ n, top: rowsTop + (n - bl.start - 1) * bl.lh, h: bl.lh });
+        if (bl.end > bl.start && shown === all) marks.push({ n: bl.end, top: Math.min(bl.bottom - bl.lh, rowsTop + (bl.end - bl.start - 1) * bl.lh), h: bl.lh });
       } else if (bl.drawn || (count > 1 && step < pitch)) {
         // The first number on the first row and the last on the last row
         // when those sit a pitch apart. A shorter box that still holds two
@@ -107,11 +112,111 @@
   }
   const shared = typeof module !== 'undefined' && module.exports ? require('./rail.js') : root.moeRail;
   const { stackTops, railOrder, draftKey, saveKey } = shared;
-  const exported = { plainWords, parseLines, pickBlock, placeLines, stackTops, railOrder, draftKey, saveKey };
+
+  // ---- the gate preview --------------------------------------------------
+  // A longer valid gate shows its first gateRows payload lines. The server
+  // names its JSON fence's source range on the body (data-gate-lines); the
+  // one code block in the canvas file whose data-lines is exactly that
+  // range folds: the same single code text, its tail clipped, so Copy and
+  // a selection read the full source. The Show all / Show less button
+  // sits outside the block's text, on the Gate heading's row. Without
+  // script, or for any other block, nothing folds.
+  const gateRows = 4;
+  // gateBlock is the folded gate's block in body, or null when the range
+  // is missing or does not name exactly one code block.
+  function gateBlock(body) {
+    const range = body && body.dataset.gateLines;
+    if (!range || !parseLines(range)) return null;
+    const hits = Array.from(body.querySelectorAll('pre[data-lines]')).filter(p => p.dataset.lines === range && p.closest('[data-canvas-file]'));
+    return hits.length === 1 ? hits[0] : null;
+  }
+  // installGate folds the gate block on body and keeps it folded or open
+  // across live swaps. relayout runs after each toggle (the comment rail
+  // and the line numbers move with the block's height).
+  function installGate(doc, win) {
+    let open = false;
+    let relayout = () => {};
+    const ids = { pre: 'gate-json' };
+    const lineHeight = cs => parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5;
+    // heading is the Gate heading above the block: the nearest h2 before it.
+    const heading = pre => {
+      for (let el = pre.previousElementSibling; el; el = el.previousElementSibling) if (el.tagName === 'H2') return el;
+      return null;
+    };
+    const paint = (pre, btn) => {
+      const lines = parseLines(pre.dataset.lines);
+      const n = lines[1] - lines[0] - 1;
+      pre.classList.toggle('gate-folded', !open);
+      if (open) {
+        pre.style.maxHeight = '';
+        delete pre.dataset.rowsShown;
+      } else {
+        // The folded block drops its bottom padding (canvas.css), so the
+        // clip falls under the last shown row, not inside the next one.
+        pre.classList.add('gate-folded');
+        const cs = win.getComputedStyle(pre);
+        const pad = parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+        pre.style.maxHeight = (pad + gateRows * lineHeight(cs)) + 'px';
+        pre.dataset.rowsShown = String(gateRows);
+      }
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.textContent = open ? 'Show less' : 'Show all ' + n + ' lines';
+      place(pre, btn);
+    };
+    // place sets the button on the heading's row, centred on its line, at
+    // the right edge; with no heading it stays above the block.
+    const place = (pre, btn) => {
+      const h = heading(pre);
+      const bar = btn.parentElement;
+      if (!h || !bar) return;
+      const hr = h.getBoundingClientRect(), br = bar.getBoundingClientRect();
+      const lh = lineHeight(win.getComputedStyle(h));
+      btn.style.top = (hr.bottom - lh / 2 - br.top - btn.offsetHeight / 2) + 'px';
+    };
+    const enhance = () => {
+      const pre = gateBlock(doc.getElementById('canvas-body'));
+      if (!pre || pre.previousElementSibling && pre.previousElementSibling.classList.contains('gate-bar')) return;
+      pre.id = ids.pre;
+      const bar = doc.createElement('div');
+      bar.className = 'gate-bar';
+      if (heading(pre)) bar.classList.add('on-heading');
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'gate-toggle';
+      btn.setAttribute('aria-controls', ids.pre);
+      bar.appendChild(btn);
+      pre.before(bar);
+      btn.addEventListener('click', () => { open = !open; paint(pre, btn); relayout(); });
+      paint(pre, btn);
+    };
+    const current = () => {
+      const pre = doc.getElementById(ids.pre);
+      const btn = pre && pre.previousElementSibling && pre.previousElementSibling.querySelector('.gate-toggle');
+      return pre && btn ? { pre, btn } : null;
+    };
+    doc.addEventListener('moe:swapped', enhance);
+    win.addEventListener('resize', () => { const c = current(); if (c) place(c.pre, c.btn); });
+    enhance();
+    return {
+      // unfold opens the preview when block is the folded gate, so a
+      // comment on it finds its passage.
+      unfold(block) {
+        const c = current();
+        if (!c || c.pre !== block || open) return;
+        open = true;
+        paint(c.pre, c.btn);
+        relayout();
+      },
+      onToggle(fn) { relayout = fn; },
+    };
+  }
+
+  const exported = { plainWords, parseLines, pickBlock, placeLines, gateBlock, installGate, stackTops, railOrder, draftKey, saveKey };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (!root.document) return;
 
   const doc = root.document;
+  const gate = installGate(doc, root);
   const layout = doc.getElementById('canvas-layout');
   if (!layout || !layout.dataset.comments) return;
   const stage = layout.dataset.stage;
@@ -161,6 +266,7 @@
     addLeft(outer) { return Math.min(body().getBoundingClientRect().right, outer.right - 36) - outer.left + 6; },
     afterPlace: numberLines,
   });
+  gate.onToggle(rail.place);
 
   // Keyboard: every block takes focus while comments are open; Enter or
   // `c` on a focused block opens the box.
@@ -222,6 +328,7 @@
       const drawn = el.tagName === 'PRE' && el.classList.contains('diagram-drawn');
       blocks.push({
         start: lines[0], end: lines[1], rows: el.tagName === 'PRE' && !drawn, drawn,
+        shown: el.dataset.rowsShown ? Number(el.dataset.rowsShown) : undefined,
         lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5,
         top: r.top - origin, bottom: r.bottom - origin,
         padTop: parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth),
@@ -246,6 +353,7 @@
     clearShown();
     const block = findBlock(li.dataset.file, Number(li.dataset.start), li.dataset.quote);
     if (!block || block === body()) return;
+    gate.unfold(block);
     const still = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
     block.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
     block.classList.add('is-shown');

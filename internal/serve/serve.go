@@ -380,7 +380,7 @@ func New(opts Options) (*server, error) {
 
 	addr := resolveAddr(opts.Addr, opts.Port)
 
-	tmpl, err := template.New("").Funcs(template.FuncMap{"tip": tip, "dict": dict, "list": func(v ...string) []string { return v }, "destq": destQuery, "status": displayStatus, "sentence": sentence, "linkattrs": linkAttrs}).ParseFS(assets, "templates/*.html")
+	tmpl, err := template.New("").Funcs(template.FuncMap{"tip": tip, "dict": dict, "list": func(v ...string) []string { return v }, "destq": destQuery, "status": displayStatus, "sentence": sentence, "linkattrs": linkAttrs, "card": runCard, "rankcard": rankCard}).ParseFS(assets, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("serve: parse templates: %w", err)
 	}

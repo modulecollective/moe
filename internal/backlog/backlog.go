@@ -1,8 +1,8 @@
 // Package backlog owns the Backlog's layout: the operator's arrangement of
 // the runs dash.Place puts in the Backlog, kept in backlog.md at the
 // bureaucracy root beside docket.md. It uses the docket's bullet grammar
-// and adds one level of groups and one of subgroups, each heading with one
-// optional note line:
+// and adds one level of groups, each heading with one optional note line.
+// Groups do not nest:
 //
 //   - moe/shortcuts
 //
@@ -11,7 +11,7 @@
 //
 //   - moe/release-notes
 //
-//     ## Search
+//     # Search
 //
 //   - moe/search-by-title
 //
@@ -46,13 +46,11 @@ const Ungrouped = "Ungrouped"
 // ErrStale refuses a write whose caller read an older layout.
 var ErrStale = errors.New("backlog changed since it was read; refresh and try again")
 
-// Group is one heading: a top-level group or a subgroup (which has no
-// subgroups of its own).
+// Group is one heading and the runs under it.
 type Group struct {
-	Name      string
-	Note      string
-	Runs      []string
-	Subgroups []*Group
+	Name string
+	Note string
+	Runs []string
 }
 
 // Layout is one parse of backlog.md.
@@ -61,24 +59,20 @@ type Layout struct {
 	Groups []*Group
 }
 
-// Place names a list in the layout: the root (Group "" or Ungrouped), a
-// group's direct list, or a subgroup's.
+// Place names a list in the layout: the root (Group "" or Ungrouped) or a
+// group's.
 type Place struct {
-	Group    string
-	Subgroup string
+	Group string
 }
 
 // IsRoot is whether p names the implicit Ungrouped list.
-func (p Place) IsRoot() bool { return p.Group == "" || p.Group == Ungrouped && p.Subgroup == "" }
+func (p Place) IsRoot() bool { return p.Group == "" || p.Group == Ungrouped }
 
 func (p Place) String() string {
-	switch {
-	case p.IsRoot():
+	if p.IsRoot() {
 		return Ungrouped
-	case p.Subgroup == "":
-		return p.Group
 	}
-	return p.Group + " › " + p.Subgroup
+	return p.Group
 }
 
 // Hash is the content hash a writer passes back to prove what it read; a
@@ -97,20 +91,19 @@ func lineErr(n int, text, format string, args ...any) error {
 }
 
 // Parse reads backlog.md. Root bullets come first; a "# " heading opens a
-// group whose bullets follow it, and a "## " heading a subgroup of the
-// group above. The first nonblank line after a heading may be its one "> "
-// note. Duplicate keys anywhere, duplicate sibling names, a subgroup with
-// no group, a group named Ungrouped, a misplaced or second note, and every
-// line the shared grammar refuses, refuse the whole file and name the line.
+// group whose bullets follow it. The first nonblank line after a heading
+// may be its one "> " note. Duplicate keys anywhere, duplicate group names,
+// a group named Ungrouped, a misplaced or second note, and every line the
+// shared grammar refuses (a "##" or deeper heading among them), refuse the
+// whole file and name the line.
 func Parse(body []byte) (*Layout, error) {
 	l := &Layout{}
 	seen := map[string]int{}
-	var group, sub *Group
+	var group *Group
 	// noteOK is whether the next nonblank line may be the current
 	// heading's note.
 	noteOK := false
 	names := map[string]int{}
-	var subNames map[string]int
 	for i, raw := range strings.Split(string(body), "\n") {
 		ln, err := docket.ClassifyLine("backlog", i+1, raw)
 		if err != nil {
@@ -128,12 +121,9 @@ func Parse(body []byte) (*Layout, error) {
 				return nil, lineErr(ln.N, ln.Text, "duplicate of line %d", first)
 			}
 			seen[key] = ln.N
-			switch {
-			case sub != nil:
-				sub.Runs = append(sub.Runs, key)
-			case group != nil:
+			if group != nil {
 				group.Runs = append(group.Runs, key)
-			default:
+			} else {
 				l.Root = append(l.Root, key)
 			}
 		case docket.KindGroup:
@@ -144,30 +134,14 @@ func Parse(body []byte) (*Layout, error) {
 				return nil, lineErr(ln.N, ln.Text, "duplicate of the group on line %d", first)
 			}
 			names[ln.Value] = ln.N
-			group, sub = &Group{Name: ln.Value}, nil
-			subNames = map[string]int{}
+			group = &Group{Name: ln.Value}
 			l.Groups = append(l.Groups, group)
-			noteOK = true
-		case docket.KindSubgroup:
-			if group == nil {
-				return nil, lineErr(ln.N, ln.Text, "a ## subgroup needs a # group above it")
-			}
-			if first, dup := subNames[ln.Value]; dup {
-				return nil, lineErr(ln.N, ln.Text, "duplicate of the subgroup on line %d", first)
-			}
-			subNames[ln.Value] = ln.N
-			sub = &Group{Name: ln.Value}
-			group.Subgroups = append(group.Subgroups, sub)
 			noteOK = true
 		case docket.KindNote:
 			if !allowNote {
 				return nil, lineErr(ln.N, ln.Text, "a > note is one line, directly under its heading")
 			}
-			if sub != nil {
-				sub.Note = ln.Value
-			} else {
-				group.Note = ln.Value
-			}
+			group.Note = ln.Value
 		}
 	}
 	return l, nil
@@ -184,11 +158,12 @@ func (l *Layout) Format() []byte {
 			b.WriteByte('\n')
 		}
 	}
-	heading := func(marks string, g *Group) {
+	bullets(l.Root)
+	for _, g := range l.Groups {
 		if b.Len() > 0 {
 			b.WriteByte('\n')
 		}
-		b.WriteString(marks + " " + g.Name + "\n")
+		b.WriteString("# " + g.Name + "\n")
 		if g.Note != "" {
 			b.WriteString("> " + g.Note + "\n")
 			if len(g.Runs) > 0 {
@@ -196,13 +171,6 @@ func (l *Layout) Format() []byte {
 			}
 		}
 		bullets(g.Runs)
-	}
-	bullets(l.Root)
-	for _, g := range l.Groups {
-		heading("#", g)
-		for _, s := range g.Subgroups {
-			heading("##", s)
-		}
 	}
 	return []byte(b.String())
 }
@@ -233,28 +201,14 @@ func (l *Layout) Clone() *Layout {
 }
 
 func (g *Group) clone() *Group {
-	c := &Group{Name: g.Name, Note: g.Note, Runs: slices.Clone(g.Runs)}
-	for _, s := range g.Subgroups {
-		c.Subgroups = append(c.Subgroups, s.clone())
-	}
-	return c
+	return &Group{Name: g.Name, Note: g.Note, Runs: slices.Clone(g.Runs)}
 }
 
 // Keys is every key in reading order.
 func (l *Layout) Keys() []string {
 	out := slices.Clone(l.Root)
 	for _, g := range l.Groups {
-		out = append(out, g.Keys()...)
-	}
-	return out
-}
-
-// Keys is the group's keys in reading order: direct runs, then each
-// subgroup's.
-func (g *Group) Keys() []string {
-	out := slices.Clone(g.Runs)
-	for _, s := range g.Subgroups {
-		out = append(out, s.Runs...)
+		out = append(out, g.Runs...)
 	}
 	return out
 }
@@ -270,11 +224,6 @@ func (l *Layout) PlaceOf(key string) (Place, bool) {
 	for _, g := range l.Groups {
 		if slices.Contains(g.Runs, key) {
 			return Place{Group: g.Name}, true
-		}
-		for _, s := range g.Subgroups {
-			if slices.Contains(s.Runs, key) {
-				return Place{Group: g.Name, Subgroup: s.Name}, true
-			}
 		}
 	}
 	return Place{}, false
@@ -296,11 +245,6 @@ func (l *Layout) Remove(key string) bool {
 	for _, g := range l.Groups {
 		if drop(&g.Runs) {
 			return true
-		}
-		for _, s := range g.Subgroups {
-			if drop(&s.Runs) {
-				return true
-			}
 		}
 	}
 	return false
@@ -342,15 +286,7 @@ func (l *Layout) Heading(p Place) (*Group, error) {
 	if g == nil {
 		return nil, refuse("no group %q", p.Group)
 	}
-	if p.Subgroup == "" {
-		return g, nil
-	}
-	for _, s := range g.Subgroups {
-		if s.Name == p.Subgroup {
-			return s, nil
-		}
-	}
-	return nil, refuse("no subgroup %q under %q", p.Subgroup, p.Group)
+	return g, nil
 }
 
 // list is the run list p names.
@@ -445,18 +381,6 @@ func (l *Layout) checkGroupName(name string, except *Group) error {
 	return nil
 }
 
-func checkSubName(parent *Group, name string, except *Group) error {
-	if err := CheckName(name); err != nil {
-		return err
-	}
-	for _, s := range parent.Subgroups {
-		if s.Name == name && s != except {
-			return refuse("%q already has a subgroup named %q", parent.Name, name)
-		}
-	}
-	return nil
-}
-
 // AddGroup appends an empty top-level group.
 func (l *Layout) AddGroup(name, note string) error {
 	if err := l.checkGroupName(name, nil); err != nil {
@@ -469,22 +393,6 @@ func (l *Layout) AddGroup(name, note string) error {
 	return nil
 }
 
-// AddSubgroup appends an empty subgroup under parent.
-func (l *Layout) AddSubgroup(parent, name, note string) error {
-	g, err := l.Heading(Place{Group: parent})
-	if err != nil {
-		return err
-	}
-	if err := checkSubName(g, name, nil); err != nil {
-		return err
-	}
-	if err := CheckNote(note); err != nil {
-		return err
-	}
-	g.Subgroups = append(g.Subgroups, &Group{Name: name, Note: note})
-	return nil
-}
-
 // EditHeading renames the heading p names and sets its note; an empty
 // note removes it.
 func (l *Layout) EditHeading(p Place, name, note string) error {
@@ -492,13 +400,7 @@ func (l *Layout) EditHeading(p Place, name, note string) error {
 	if err != nil {
 		return err
 	}
-	if p.Subgroup == "" {
-		err = l.checkGroupName(name, h)
-	} else {
-		parent, _ := l.group(p.Group)
-		err = checkSubName(parent, name, h)
-	}
-	if err != nil {
+	if err := l.checkGroupName(name, h); err != nil {
 		return err
 	}
 	if err := CheckNote(note); err != nil {
@@ -508,94 +410,44 @@ func (l *Layout) EditHeading(p Place, name, note string) error {
 	return nil
 }
 
-// RemoveHeading removes the heading p names. Its direct runs go to the end
-// of the parent's direct list, or of Ungrouped for a group; a group's
-// subgroups become top-level groups in its place, in order, keeping their
-// notes. A name a promotion would duplicate refuses: rename first. A
-// heading with a note is removed only with dropNote, so the note is never
-// lost by accident.
+// RemoveHeading removes the group p names. Its runs go to the end of
+// Ungrouped. A group with a note is removed only with dropNote, so the note
+// is never lost by accident.
 func (l *Layout) RemoveHeading(p Place, dropNote bool) error {
 	h, err := l.Heading(p)
 	if err != nil {
 		return err
 	}
 	if h.Note != "" && !dropNote {
-		return refuse("%q has a note; remove the heading and its note together", p.String())
+		return refuse("%q has a note; remove the group and its note together", p.String())
 	}
-	if p.Subgroup != "" {
-		parent, _ := l.group(p.Group)
-		parent.Runs = append(parent.Runs, h.Runs...)
-		parent.Subgroups = slices.DeleteFunc(parent.Subgroups, func(s *Group) bool { return s == h })
-		return nil
-	}
-	for _, s := range h.Subgroups {
-		if g, _ := l.group(s.Name); g != nil || s.Name == Ungrouped {
-			return refuse("subgroup %q would become a second group of that name; rename it first", s.Name)
-		}
-	}
-	_, i := l.group(p.Group)
 	l.Root = append(l.Root, h.Runs...)
-	promoted := make([]*Group, 0, len(h.Subgroups))
-	for _, s := range h.Subgroups {
-		promoted = append(promoted, &Group{Name: s.Name, Note: s.Note, Runs: s.Runs})
-	}
-	l.Groups = slices.Concat(l.Groups[:i], promoted, l.Groups[i+1:])
+	l.Groups = slices.DeleteFunc(l.Groups, func(g *Group) bool { return g == h })
 	return nil
 }
 
-// MoveHeading moves a heading with its contents. A group moves among the
-// groups, before the group named before or to the end; a subgroup moves
-// to parent (its own or another group), before the subgroup named before
-// or to the end.
-func (l *Layout) MoveHeading(p Place, parent, before string) error {
+// MoveHeading moves a group with its runs among the groups: before the
+// group named before, or to the end.
+func (l *Layout) MoveHeading(p Place, before string) error {
 	h, err := l.Heading(p)
 	if err != nil {
 		return err
 	}
-	if p.Subgroup == "" {
-		if parent != "" {
-			return refuse("a group moves among groups; only a subgroup has a parent")
-		}
-		if before == p.Group {
-			return refuse("%q cannot go before itself", before)
-		}
-		l.Groups = slices.DeleteFunc(l.Groups, func(g *Group) bool { return g == h })
-		if before == "" {
-			l.Groups = append(l.Groups, h)
-			return nil
-		}
-		_, j := l.group(before)
-		if j < 0 {
-			l.Groups = append(l.Groups, h)
-			return refuse("no group %q", before)
-		}
-		l.Groups = slices.Insert(l.Groups, j, h)
-		return nil
-	}
-	if parent == "" {
-		parent = p.Group
-	}
-	dest, err := l.Heading(Place{Group: parent})
-	if err != nil {
-		return err
-	}
-	if parent == p.Group && before == p.Subgroup {
+	if before == p.Group {
 		return refuse("%q cannot go before itself", before)
 	}
-	if err := checkSubName(dest, h.Name, h); err != nil {
-		return err
+	if before != "" {
+		if g, _ := l.group(before); g == nil {
+			return refuse("no group %q", before)
+		}
 	}
-	src, _ := l.group(p.Group)
-	src.Subgroups = slices.DeleteFunc(src.Subgroups, func(s *Group) bool { return s == h })
+	l.Groups = slices.DeleteFunc(l.Groups, func(g *Group) bool { return g == h })
 	if before == "" {
-		dest.Subgroups = append(dest.Subgroups, h)
+		l.Groups = append(l.Groups, h)
 		return nil
 	}
-	j := slices.IndexFunc(dest.Subgroups, func(s *Group) bool { return s.Name == before })
-	if j < 0 {
-		return refuse("no subgroup %q under %q", before, parent)
-	}
-	dest.Subgroups = slices.Insert(dest.Subgroups, j, h)
+	_, j := l.group(before)
+	l.Groups = slices.Insert(l.Groups, j, h)
 	return nil
 }
 
@@ -608,24 +460,13 @@ type View struct {
 	Groups   []GroupView
 }
 
-// GroupView is one heading as the Backlog shows it.
+// GroupView is one group as the Backlog shows it.
 type GroupView struct {
 	Name, Note string
-	// Runs are the heading's shown direct runs.
-	Runs      []string
-	Subgroups []GroupView
-	// Count is the heading's shown runs, subgroups included.
+	// Runs are the group's shown runs in order, the set dragging it onto
+	// the docket admits; Count is how many.
+	Runs  []string
 	Count int
-}
-
-// Keys is the heading's shown runs in reading order, the set dragging it
-// onto the docket admits.
-func (g GroupView) Keys() []string {
-	out := slices.Clone(g.Runs)
-	for _, s := range g.Subgroups {
-		out = append(out, s.Runs...)
-	}
-	return out
 }
 
 // Ungrouped is the implicit list in reading order.
@@ -635,24 +476,16 @@ func (v View) Ungrouped() []string { return slices.Concat(v.Unlisted, v.Root) }
 func (v View) Order() []string {
 	out := v.Ungrouped()
 	for _, g := range v.Groups {
-		out = append(out, g.Keys()...)
+		out = append(out, g.Runs...)
 	}
 	return out
 }
 
-// Heading finds the shown heading p names.
+// Heading finds the shown group p names.
 func (v View) Heading(p Place) (GroupView, bool) {
 	for _, g := range v.Groups {
-		if g.Name != p.Group {
-			continue
-		}
-		if p.Subgroup == "" {
+		if g.Name == p.Group {
 			return g, true
-		}
-		for _, s := range g.Subgroups {
-			if s.Name == p.Subgroup {
-				return s, true
-			}
 		}
 	}
 	return GroupView{}, false
@@ -683,12 +516,6 @@ func Project(l *Layout, shown []string) View {
 	for _, g := range l.Groups {
 		gv := GroupView{Name: g.Name, Note: g.Note, Runs: keep(g.Runs)}
 		gv.Count = len(gv.Runs)
-		for _, s := range g.Subgroups {
-			sv := GroupView{Name: s.Name, Note: s.Note, Runs: keep(s.Runs)}
-			sv.Count = len(sv.Runs)
-			gv.Count += sv.Count
-			gv.Subgroups = append(gv.Subgroups, sv)
-		}
 		v.Groups = append(v.Groups, gv)
 	}
 	saved := map[string]bool{}
@@ -708,11 +535,7 @@ func Project(l *Layout, shown []string) View {
 func (v View) Markdown() string {
 	l := &Layout{Root: v.Ungrouped()}
 	for _, g := range v.Groups {
-		lg := &Group{Name: g.Name, Note: g.Note, Runs: g.Runs}
-		for _, s := range g.Subgroups {
-			lg.Subgroups = append(lg.Subgroups, &Group{Name: s.Name, Note: s.Note, Runs: s.Runs})
-		}
-		l.Groups = append(l.Groups, lg)
+		l.Groups = append(l.Groups, &Group{Name: g.Name, Note: g.Note, Runs: g.Runs})
 	}
 	return string(l.Format())
 }

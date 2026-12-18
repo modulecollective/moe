@@ -185,7 +185,9 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 			if err != nil {
 				return serve.CanvasGate{Status: "malformed"}
 			}
-			return serve.CanvasGate{Status: g.Status, ReviewFiles: g.ReviewFiles}
+			gate := serve.CanvasGate{Status: g.Status, ReviewFiles: g.ReviewFiles}
+			gate.Start, gate.End, _ = stageGateLines(body)
+			return gate
 		},
 		RunReplies: func(project, runID string) (map[int]string, error) {
 			return runPendingReplies(root, project, runID)

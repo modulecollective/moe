@@ -248,14 +248,15 @@ func TestShellStylesForRecentsRailAndTopBar(t *testing.T) {
 	if r, ok := hasSelector(narrow, "html.js .board-actions"); !ok || !strings.Contains(r.Body, "display: none") {
 		t.Errorf("the narrow Board should drop its button row: %+v", r)
 	}
-	// Row badges sit outside the meta column, so it holds only dot, word,
-	// stage and age: their own line under it on a phone, just left of it on
-	// wide screens. The state word never wraps away from its dot.
-	if r, ok := hasSelector(top, ".row .row-badges"); !ok || !strings.Contains(r.Body, "flex-basis: 100%") || !strings.Contains(r.Body, "order: 4") {
-		t.Errorf("narrow row badges should take their own line below the meta: %+v", r)
+	// A run card's status line wraps its dot, word, badges and stage under
+	// the head; no row keeps a fixed meta or badge column.
+	if r, ok := hasSelector(top, ".status-parts"); !ok || !strings.Contains(r.Body, "flex-wrap: wrap") {
+		t.Errorf("the status line should wrap: %+v", r)
 	}
-	if r, ok := hasSelector(scopes["(min-width: 48rem)"], ".row .row-badges"); !ok || !strings.Contains(r.Body, "order: 3") || !strings.Contains(r.Body, "margin-left: auto") {
-		t.Errorf("wide row badges should sit just left of the meta column: %+v", r)
+	for _, gone := range []string{".row .row-badges", ".row .row-meta"} {
+		if _, ok := hasSelector(scopes["(min-width: 48rem)"], gone); ok {
+			t.Errorf("%s still has a wide rule", gone)
+		}
 	}
 	if r, ok := hasSelector(top, ".row .status-label"); !ok || !strings.Contains(r.Body, "white-space: nowrap") {
 		t.Errorf("a row's state word should not wrap: %+v", r)

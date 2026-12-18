@@ -80,20 +80,15 @@ func arrangeBacklog(rows []dash.Row, d backlog.Doc) backlogSnapshot {
 	if first < 0 {
 		return snap
 	}
-	heading := map[string][2]string{}
+	group := map[string]string{}
 	for _, g := range snap.View.Groups {
 		for _, k := range g.Runs {
-			heading[k] = [2]string{g.Name, ""}
-		}
-		for _, sg := range g.Subgroups {
-			for _, k := range sg.Runs {
-				heading[k] = [2]string{g.Name, sg.Name}
-			}
+			group[k] = g.Name
 		}
 	}
 	for i, key := range snap.View.Order() {
 		r := byKey[key]
-		r.Group, r.Subgroup = heading[key][0], heading[key][1]
+		r.Group = group[key]
 		rows[first+i] = r
 	}
 	return snap

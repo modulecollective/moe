@@ -315,7 +315,7 @@ func TestBoardDocketReadsPushedHeadFromTheTick(t *testing.T) {
 			// beside the slug on the Docket, with no note left holding it,
 			// and in the run page's header where it was. No row counts the
 			// queue behind the head.
-			quotaContains(t, row, `<a class="slug" href="/run/tele/fix-it">tele/fix-it</a><span data-copy="tele/fix-it" data-copy-label="Copy run slug"></span><a class="docket-pr" href="`+url+`"`+md.ExternalAttrs+`>#42</a></span>`)
+			quotaContains(t, row, `<a class="slug" href="/run/tele/fix-it">tele/fix-it</a><span class="run-card-acts"><span data-copy="tele/fix-it" data-copy-label="Copy run slug"></span></span><a class="docket-pr" href="`+url+`"`+md.ExternalAttrs+`>#42</a></span>`)
 			quotaOmits(t, row, `class="note"`)
 			if line := quotaStatusLine(quotaPage(t, h, "/run/tele/fix-it")); !strings.Contains(line, ` · <a href="`+url+`"`+md.ExternalAttrs+`>#42</a>`) {
 				t.Errorf("run header has no PR link:\n%s", line)
@@ -354,7 +354,7 @@ func TestBoardDocketSetsThePRBesideTheSlug(t *testing.T) {
 	// Off the docket and unowned, the run is in the Backlog, which keeps
 	// its PR in the note.
 	backlog := htmlBetween(quotaPage(t, serveQuotaWaitTestHandler(t, root), "/"), `id="backlog"`, "</section>")
-	quotaContains(t, backlog, `<span class="note"><a href="`+side+`"`+md.ExternalAttrs+`>#43</a></span>`)
+	quotaContains(t, backlog, `<p class="note"><a href="`+side+`"`+md.ExternalAttrs+`>#43</a></p>`)
 	quotaOmits(t, backlog, "docket-pr")
 	// An invocation owning it puts it among the Docket's unranked runs.
 	owner, err := runowner.Acquire(root, "tele", "side")
@@ -370,9 +370,9 @@ func TestBoardDocketSetsThePRBesideTheSlug(t *testing.T) {
 		quotaOmits(t, page, "queued behind it", "First on the docket")
 		head := quotaDocketRow(page, "tele/fix-it")
 		quotaContains(t, head,
-			`<span class="docket-pos">1</span>`,
-			`<span class="docket-name"><a class="slug" href="/run/tele/fix-it">tele/fix-it</a><span data-copy="tele/fix-it" data-copy-label="Copy run slug"></span><a class="docket-pr" href="`+pr+`"`+md.ExternalAttrs+`>#42</a></span>`,
-			`<span class="note">@ws</span>`,
+			`<span class="run-card-pos">1</span>`,
+			`<span class="run-card-name"><a class="slug" href="/run/tele/fix-it">tele/fix-it</a><span class="run-card-acts"><span data-copy="tele/fix-it" data-copy-label="Copy run slug"></span></span><a class="docket-pr" href="`+pr+`"`+md.ExternalAttrs+`>#42</a></span>`,
+			`<p class="note">@ws</p>`,
 			`>Waiting</span>`, `>for merge</span>`, "sdlc:awaiting merge",
 			`aria-label="Undocket tele/fix-it"`)
 		if n := strings.Count(head, "#42"); n != 1 {
@@ -380,14 +380,14 @@ func TestBoardDocketSetsThePRBesideTheSlug(t *testing.T) {
 		}
 		for i, ref := range order {
 			row := quotaDocketRow(page, ref)
-			quotaContains(t, row, `<span class="docket-pos">`+string(rune('2'+i))+`</span>`,
-				`<span class="docket-name"><a class="slug" href="/run/`+ref+`">`+ref+`</a><span data-copy="`+ref+`" data-copy-label="Copy run slug"></span></span>`,
+			quotaContains(t, row, `<span class="run-card-pos">`+string(rune('2'+i))+`</span>`,
+				`<span class="run-card-name"><a class="slug" href="/run/`+ref+`">`+ref+`</a><span class="run-card-acts"><span data-copy="`+ref+`" data-copy-label="Copy run slug"></span></span></span>`,
 				`>Queued</span>`, `aria-label="Undocket `+ref+`"`)
 			quotaOmits(t, row, "docket-pr", `class="note"`)
 		}
 		other := htmlBetween(page, `data-docket-add="tele/side"`, "</li>")
-		quotaContains(t, other, `<span class="docket-pos" title=`,
-			`<span class="docket-name"><a class="slug" href="/run/tele/side">tele/side</a><span data-copy="tele/side" data-copy-label="Copy run slug"></span><a class="docket-pr" href="`+side+`"`+md.ExternalAttrs+`>#43</a></span>`,
+		quotaContains(t, other, `<span class="run-card-pos" title=`,
+			`<span class="run-card-name"><a class="slug" href="/run/tele/side">tele/side</a><span class="run-card-acts"><span data-copy="tele/side" data-copy-label="Copy run slug"></span><button class="icon-btn" type="button" data-run-menu aria-haspopup="true" aria-expanded="false" aria-label="Actions for tele/side">⋯</button></span><a class="docket-pr" href="`+side+`"`+md.ExternalAttrs+`>#43</a></span>`,
 			"sdlc:awaiting merge")
 		quotaOmits(t, other, `class="note"`)
 		if n := strings.Count(page, md.ExternalAttrs); n != 2 {
