@@ -127,8 +127,9 @@ markdown:
   [Intents](workflows.md#intents) for which parts each stage receives.
 - The project's knowledge index, when one exists, is named by path and size.
 - Operator input — prose pushed at the run, a question and your answer, or
-  [comments on a canvas](workflows.md#comments-on-a-canvas) once sent — is
-  delivered to that run's next stage prompt.
+  [comments on a canvas](workflows.md#comments-on-a-canvas) once sent — reaches
+  the run's agent when [Prose, both
+  directions](workflows.md#prose-both-directions) says.
 - The lore catalog lists every entry by title, and the followups section
   names where to write new runs and what a prerequisite needs.
 - Project-specific guidance such as `AGENTS.md` or `CLAUDE.md` is named

@@ -61,6 +61,9 @@ controls, exit codes, and consequences of choosing to bypass it.
   rides, which holds until it is unpaused. These commands work with serve
   stopped. See [The heartbeat](workflows.md#the-heartbeat) for what a pause
   holds.
+- `moe serve resolve-rex` settles a chat handoff that a replaced Rex server
+  left `launch status unknown`. See [Rex Server
+  Replacement](#rex-server-replacement).
 - `moe chore list|check|open|skip` lists due project chores, dry-runs a chore
   definition, opens the run a due chore configures, or records a chore as done
   without a run; see [Chores](workflows.md#chores) for what a skip means. `moe
@@ -80,12 +83,10 @@ controls, exit codes, and consequences of choosing to bypass it.
   releases the hold. Use the same `--id` to read back a recorded request.
   See [Ship route and merges](workflows.md#ship-route-and-merges).
 - `moe input add <project>/<run> [text ...]` gives a run
-  [input](workflows.md#prose-both-directions). Omit the text to read from
-  stdin. When the run is waiting for input, this answers its question. The
-  next successful agent turn receives the input verbatim, once. It stays on
-  the run page as history, and the turn's canvas carries durable direction
-  forward. `moe input list [project]` shows runs waiting for input followed
-  by unread input, oldest first within each group.
+  [input](workflows.md#prose-both-directions), which says when an agent
+  receives it. Omit the text to read from stdin. When the run is waiting for
+  input, this answers its question. `moe input list [project]` shows runs
+  waiting for input followed by unread input, oldest first within each group.
 - `moe input add <project>/<run> --at <stage>[/<file>]:<start>[-<end>] [text ...]`
   saves a [comment on canvas lines](workflows.md#comments-on-a-canvas) and
   holds it. `--at code:<path>[:<start>[-<end>]]` comments on the run's file in
@@ -161,10 +162,11 @@ journal activity in that project and workflow.
 - `moe chat close|cat|log` closes an in-progress historical project chat, or
   reads one's canvas or transcript. See [After An
   Upgrade](#after-an-upgrade) for the retired verbs.
-- `moe intent new|edit|close|reopen|runs|list|cat|log` manages intents:
-  standing direction and goals. `runs` lists the work linked to one, and
-  `reopen` undoes a close, with links intact. `moe intent list [--project <id>]`
-  prints open intents the same way.
+- `moe intent new|edit|close|reopen|runs|list|cat|log` manages
+  [intents](workflows.md#intents): standing direction and goals. `moe intent
+  list [--project <id>]` prints the open intents' `<project>/<slug>` keys,
+  sorted. `runs` lists the work linked to one intent, grouped by state, and
+  `reopen` undoes a close, with links intact.
 
 ### New runs and lore from a turn
 
@@ -369,9 +371,9 @@ that instance. A Rex server restart keeps block IDs and labels but gives each
 block a fresh shell, so serve never takes a restored block's exit, screen or
 label as the job's, and never closes or relabels it. A ride whose server was
 replaced holds its slot, and `/serve` and the heartbeat log name the block. A
-handoff becomes `launch status unknown` and is never repeated; [Cleanup And
-Recovery](#cleanup-and-recovery) says how to settle it. Only new work binds to
-the new instance.
+handoff becomes `launch status unknown` and is never repeated. [Rex Server
+Replacement](#rex-server-replacement) says how to settle each. Only new work
+binds to the new instance.
 
 A ride finishes even if serve stops or crashes. Restarting serve alone, with the
 same Rex server running, picks it up rather than starting another, and Ctrl-C in
@@ -418,30 +420,30 @@ can link the ride to its run.
 
 ## Subscription Quota Cooldown
 
-Before each top-level agent stage, including the first stage of a ride,
-MoE checks the selected backend's subscription usage without running a
-model turn. At 95% used, operator-invoked stages and rides wait for all
-applicable blocking windows to reset, then read usage again. The wait has a
-six-hour total budget per stage; a reset beyond that budget stops immediately.
-Unsupported quota interfaces and malformed readings stop clearly. Transport
-errors retry twice, one minute apart. While waiting, configuration is checked
-once a minute. An effective backend or model change reconciles the session and
-checks the new selection's quota under the original budget. This does not
-increase provider polling. Explicit choices that mask a default change keep
-their selection; executing agents stay put.
+Before each top-level agent stage, including the first stage of a ride, MoE
+checks the selected backend's subscription usage without running a model turn.
+At 95% used, a stage you invoke directly, and each stage its cascade goes on to,
+waits for all applicable blocking windows to reset, then reads usage again. The
+wait has a six-hour total budget per stage; a reset beyond that budget stops
+immediately. Unsupported quota interfaces and malformed readings stop clearly.
+Transport errors retry twice, one minute apart. While waiting, configuration is
+checked once a minute. An effective backend or model change reconciles the
+session and checks the new selection's quota under the original budget. This
+does not increase provider polling. Explicit choices that mask a default change
+keep their selection; executing agents stay put.
 
-Heartbeat-invoked stages instead read once and yield immediately when blocked.
-The ride journals a retry for that run, stage, backend and model at the latest
-blocking reset plus five seconds. While the docket head's pending selection
-matches, the docket waits until the retry time and all later entries stay
-queued. A different pending stage, backend or model lets the head go through
-ordinary admission on the next eligible walk. If any blocking reset is missing
-or past, the next ordinary tick can retry. Weekly resets may defer for days
-without retaining a process. Unavailable quota, including unresolved high model
-scope, refuses without transport sleeps and uses failure backoff. Every later
-stage admission reads fresh quota. The global pause, same-run ownership and
-failure backoff still apply. `moe docket ride` typed at a terminal is the
-heartbeat's step and yields the same way.
+`moe docket ride`, whether the heartbeat starts it or you type it at a terminal,
+instead reads quota once at each stage admission and yields immediately when
+blocked. The ride journals a retry for that run, stage, backend and model at the
+latest blocking reset plus five seconds. While the docket head's pending
+selection matches, the docket waits until the retry time and all later entries
+stay queued. A different pending stage, backend or model lets the head go
+through ordinary admission on the next eligible walk. If any blocking reset is
+missing or past, the next ordinary tick can retry. Weekly resets may defer for
+days without retaining a process. Unavailable quota, including unresolved high
+model scope, refuses without transport sleeps and uses failure backoff. Every
+later stage admission reads fresh quota. The global pause, same-run ownership
+and failure backoff still apply.
 
 At an interactive stage's attached terminal, `c` + Enter continues that stage
 now, `a` + Enter skips checks for the rest of this invocation, and `q` + Enter
@@ -961,13 +963,8 @@ from the session worktree (or use the corresponding diagnostic path).
 - `moe clone recover <project>/<run>` is interactive host recovery for one
   stopped run's legacy enrollment, shell lifetime or resource cleanup debt.
 - `moe workspace release` clears a stale named-workspace claim.
-- `moe serve resolve-rex <project>/<run> <launch-id> --through <sequence>
-  --confirm-stopped "<basis>"` settles a chat handoff that a replaced Rex
-  server left `launch status unknown`, as `stopped, exit unknown`. Stop serve,
-  take the launch's last event `sequence` from `moe run diagnose`, and confirm
-  the original job can no longer run; exiting the shell its restored block
-  shows proves nothing. It needs the run idle and unreserved, never calls Rex,
-  and an exact retry changes nothing. A new request can then target the run.
+- `moe serve resolve-rex` settles a chat handoff that a replaced Rex server
+  left unresolved; see [Rex Server Replacement](#rex-server-replacement).
 - `MOE_GIT_TRACE=1` (strict `=1`) prints one line per git invocation —
   dir, argv, duration, error — to stderr. First tool to reach for when a
   stage open or sync stalls inside git.
@@ -1142,18 +1139,40 @@ identity-matching mirror. Missing history starts a fresh conversation with a
 notice. Malformed or conflicting mirror identity stops the turn before launch
 when recovery needs that mirror.
 
+### Rex Server Replacement
+
+When the Rex server that started a job is replaced,
+[serve](#the-server-moe-serve) holds the job rather than guess its outcome. A
+restarted Rex server restores each block with a fresh shell, so the shell's exit
+proves nothing about the original job. Settle each held job by its kind.
+
+- **A held heartbeat ride.** `/serve` and the heartbeat log name its block.
+  Confirm independently that the original job stopped, remove that block's
+  label in Rex, and restart serve.
+- **An unresolved chat handoff.** Stop serve, keep the run idle and
+  unreserved, take the launch's last event `sequence` from `moe run
+  diagnose`, and confirm the original job can no longer run. Then run:
+
+  ```sh
+  moe serve resolve-rex <project>/<run> <launch-id> --through <sequence> --confirm-stopped "<basis>"
+  ```
+
+  It records the launch as `stopped, exit unknown`, starts nothing and never
+  calls Rex. An exact retry changes nothing. A new request can then target the
+  run.
+
 ### After An Upgrade
 
 These notes apply only to state or processes left by an older MoE binary.
 
 Serve binds each Rex job to the server instance that started it. Before
 replacing serve, let its Rex rides and chat handoffs finish: a job an older
-serve started carries no instance, so the new serve holds a ride's slot until
-you confirm that job stopped and remove its label in Rex, and leaves a handoff
-`launch status unknown` for `moe serve resolve-rex`. Keep older MoE binaries
-off a journal the new one has written: launch records now carry the instance
-and session, and a stop the operator confirmed, which a strict older reader
-refuses.
+serve started carries no instance, so the new serve holds a ride's slot and
+leaves a handoff `launch status unknown`. [Rex Server
+Replacement](#rex-server-replacement) says how to settle each. Keep older MoE
+binaries off a journal the new one has written: launch records now carry the
+instance and session, and a stop the operator confirmed, which a strict older
+reader refuses.
 
 Docket membership changes made before the journal started recording docket
 trailers have unknown history. An eligible legacy run may be admitted by a
@@ -1308,9 +1327,8 @@ the pulse's sessions apart.
 The ride pause in `overrides.json` is now `rides_paused`, formerly
 `sweeps_paused`, with no compatibility reader. A file still carrying the old key
 is a read error, so agent selection refuses and docket rides hold until you
-rename the key and commit. Serve rewrites its own ride state on its next tick,
-`.moe/ride-<project>` and the ride fields in `serve.json`; a leftover
-`.moe/sweep-<project>` is safe to delete.
+rename the key and commit. Serve rewrites the ride fields in `serve.json` on its
+next tick; a leftover `.moe/sweep-<project>` is safe to delete.
 
 A conversation launch recorded with the retired `idea` source, from when the
 conversation could start a run from an idea, no longer reads: serve refuses to

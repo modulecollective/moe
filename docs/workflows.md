@@ -442,17 +442,19 @@ moe sdlc close <project>/<slug>
 moe sdlc reopen <project>/<slug>
 ```
 
-The Backlog is derived, not stored. Every open run, in progress or pushed,
-sits in exactly one place. A run on the docket shows at its docket position,
-whatever else is true of it. A run off the docket that an invocation is
-running, or that is waiting on your answer, sits at the top with a dash for a
-position. Every other open run is in the Backlog, whatever its workflow, its
-stage or who opened it: a chore's run, a stopped run past design and a pushed
-run awaiting merge included. Input you queued that the run has not read yet
-does not lift it. Backlog rows read **Parked** and show the first heading of
-the run's first-stage canvas (an sdlc run's brief) after the stage, and search
-matches it. Running a stage, asking you a question or putting the run on the
-docket takes it out.
+The Backlog is derived, not stored. Every open sdlc run, in progress or
+pushed, sits in exactly one place. A run on the docket shows at its docket
+position, whatever else is true of it. A run off the docket that an invocation
+is running, or that is waiting on your answer, sits at the top with a dash for
+a position. Every other open sdlc run is in the Backlog, whatever its stage or
+who opened it: a chore's run, a stopped run past design and a pushed run
+awaiting merge included. Input you queued that the run has not read yet does
+not lift it. Backlog rows read **Parked** and show the first heading of the
+run's brief after the stage, and search matches it. Running a stage, asking you
+a question or putting the run on the docket takes it out. Open intents are
+standing goals, not work, and keep their own section; see [Intents](#intents).
+While an `intent edit --chat` session is open, the intent also shows at the
+top as running.
 
 ### Groups
 
@@ -475,43 +477,46 @@ level under a group, and one optional `> note` line directly under a heading:
 # Later
 ```
 
-Root bullets come before the first heading, and a group's own bullets before
-its subgroups. The file only orders and labels: which runs are in the Backlog
-is still the rule above, so arranging it never puts work on the docket, and a
+Root bullets come before the first heading, and a group's own bullets before its
+subgroups. The file only orders and labels: which runs are in the Backlog is
+still the rule above, so arranging it never puts work on the docket, and a
 heading never starts anything. Runs with no saved position, new captures among
-them, come first under **Ungrouped**, newest first, then the saved root
-bullets, then each group in file order. A run that is docketed, running or
-asking keeps its slot while hidden, and comes back to it when it is in the
-Backlog again; close and merge drop its bullet in the same commit. A heading
-stays, note and all, until you remove it. A missing `backlog.md` is today's
-flat list. A malformed one shows its line error and falls back to that list;
-arranging waits until `moe backlog edit` repairs it. The Board, the project
-hub, `moe run list`, `moe backlog` and the [MoE conversation](#moe-conversation)
-read the same order.
+them, come first under **Ungrouped**, newest first, then the saved root bullets,
+then each group in file order. **Ungrouped** is that implicit root list, not a
+heading, so `# Ungrouped` is refused. A run that is docketed, running or asking
+keeps its slot while hidden, and comes back to it when it is in the Backlog
+again. A run that closes or merges leaves the Backlog at once, and its close or
+merge commit usually drops its bullet too. A malformed layout survives the close
+as written; once the layout is well formed, the next successful layout write
+drops the finished run's bullet. A heading stays, note and all, until you remove
+it. A missing `backlog.md` is today's flat list. A malformed one shows its line
+error and falls back to that list; arranging waits until `moe backlog edit`
+repairs it. The Board, the project hub, `moe run list`, `moe backlog` and the
+[MoE conversation](#moe-conversation) read the same order.
 
 On the Board, a heading shows a fold chevron, a grip, a count of the runs it
-shows, and a **…** menu: **Add N to Docket**, **Edit heading**, **New
-subgroup** on a group, and **Remove heading** (**Remove heading and note** when
-it has one). **New group** sits beside the Backlog title. Edit heading turns
-the name and note into fields in place; Save or Enter writes both, Cancel or
-Escape puts them back, and the text you typed survives a live refresh or a
-stale save. A note is plain text, shown as written. Removing a heading lifts
-its runs to the end of the parent's list, or to Ungrouped, and its subgroups
-become groups in place; it never closes, starts or drops a run. Drag a run
-between rows, onto a heading to append to that heading's own list, or into an
-empty list. Drag a heading by its grip or name among its siblings, and a
-subgroup into another group; on the Board that is the only way to reorder or
-reparent a heading, and `moe backlog edit` does both too. Each run's **⋯**
-opens a picker, for keyboard and touch, that moves the run to the end of a
-list: **Ungrouped**, a group, or a subgroup as **Group › Subgroup**. Moving a
-run among the Ungrouped rows saves them all as root bullets first, so the order
-you see is the order that stays; moving one to the end of Ungrouped saves it as
-the last root bullet and leaves the unlisted runs newest first. Each change is
-one journal commit of `backlog.md` alone, checked against the revision the page
-showed; a stale page is refused and reloads. After a change the page returns to
-the run or heading it changed; a change made with **⋯** or the **…** menu puts
-focus back on that control, and a drag leaves focus alone so the Backlog keeps
-refreshing.
+shows (a group's includes its subgroups', folded or not), and a **…** menu:
+**Add N to Docket**, **Edit heading**, **New subgroup** on a group, and **Remove
+heading** (**Remove heading and note** when it has one). **New group** sits
+beside the Backlog title. Edit heading turns the name and note into fields in
+place; Save or Enter writes both, Cancel or Escape puts them back, and the text
+you typed survives a live refresh or a stale save. A note is plain text, shown
+as written. Removing a heading lifts its runs to the end of the parent's list,
+or to Ungrouped, and its subgroups become groups in place; it never closes,
+starts or drops a run. Drag a run between rows, onto a heading to append to that
+heading's own list, or into an empty list. Drag a heading by its grip or name
+among its siblings, and a subgroup into another group; on the Board that is the
+only way to reorder or reparent a heading, and `moe backlog edit` does both too.
+Each run's **⋯** opens a picker, for keyboard and touch, that moves the run to
+the end of a list: **Ungrouped**, a group, or a subgroup as **Group ›
+Subgroup**. Moving a run among the Ungrouped rows saves them all as root bullets
+first, so the order you see is the order that stays; moving one to the end of
+Ungrouped saves it as the last root bullet and leaves the unlisted runs newest
+first. Each change is one journal commit of `backlog.md` alone, checked against
+the revision the page showed; a stale page is refused and reloads. After a
+change the page returns to the run or heading it changed; a change made with
+**⋯** or the **…** menu puts focus back on that control, and a drag leaves focus
+alone so the Backlog keeps refreshing.
 
 The chevron folds a list: its note, runs and subgroups hide, and the heading
 stays, still a drag source and still taking a dropped run at the end of its own
@@ -530,13 +535,16 @@ subgroups included, are added in reading order in one commit, with one
 that set, whether or not any of it is folded. The set is what you saw: if a run
 joined or left it since, the write is refused. Later additions to the group are
 not admitted. `moe backlog docket` does the same from the terminal, appending
-or with `--before` placing the set.
+the set or placing it before the docket entry `--before` names. **Ungrouped**
+is not a group and cannot go on the docket as a set; add its runs one at a time
+with `moe docket add`.
 
-`moe backlog edit` opens the layout in `$VISUAL` or `$EDITOR`, the unlisted
-runs first as bullets; lines starting with `//` are dropped. It checks the
-revision read at open, refuses unknown and closed runs it does not already
-list, and opens a malformed file as written so you can fix it. `moe backlog`
-prints what the Board shows.
+`moe backlog edit` opens the layout in `$VISUAL` or `$EDITOR`, the unlisted runs
+first as bullets; lines starting with `//` are dropped. It checks the revision
+read at open, refuses unknown and closed runs it does not already list, and
+opens a malformed file as written so you can fix it. A malformed file lists
+nothing, so delete a closed run's bullet as you repair it. `moe backlog` prints
+what the Board shows.
 
 `moe sdlc edit` rewrites the brief in `$VISUAL` or `$EDITOR`, and **Edit
 brief**, beside the heading of the run's Design canvas page, opens the same
@@ -731,11 +739,19 @@ of another. Adding an entry already there without `--before` changes nothing
 and makes no commit. Each change writes one journal commit. Saving from the
 web or the editor checks the docket hash seen at open and refuses a stale edit.
 
-`moe docket rm --group` takes the entry off and files the run under that
-Backlog heading (before `--before`, else at the end of its list) in the same
-commit, as dragging a numbered entry into the Backlog does on the Board. It
-refuses a run that would not land in the Backlog now, one running or asking;
-take that off plainly.
+`moe docket rm` takes an entry off, and the run returns to its saved Backlog
+position. With `--group` it also files the run under that Backlog heading in
+the same commit, as dragging a numbered entry into the Backlog does on the
+Board; `--group Ungrouped` names the list under no heading. There `--before`
+names a run in the destination list, unlike `moe backlog docket`, where it
+names a docket entry; without it the run goes to the end of the list:
+
+```sh
+moe docket rm widget/one --group Ungrouped --before widget/two
+```
+
+Placing refuses a run that would not land in the Backlog now, one running or
+asking; take that off plainly.
 
 `moe docket ride` follows the [heartbeat's journal refresh](#the-heartbeat)
 before walking the docket and riding its pick.
@@ -807,19 +823,20 @@ as the head, it waits there until then, and is held only when the merge or
 repair needs you: repairs used up or parked, a merge hold, a conflict, a draft,
 or a refusal from GitHub.
 
-The floor can hold a run anywhere on the docket for an open session or live
-owner, an operator hold or handoff, a review loop that stopped and asked, a
-[matching quota retry](reference.md#subscription-quota-cooldown) before its
-deadline, the reap's tombstone after a dead turn (below), an open PR of another
-run in its project, or a stage that closed with its gate blocked. The journal
-preserves a gate park across restarts. Input or an edit on the run committed
-after the blocked turn releases it for one more turn; journal order decides, so
-input in the turn's own second counts. moe's own bookkeeping does not count,
-whoever typed the command that wrote it: the delivery of input to a turn, a
-conversation launch receipt, an owner settling a control request, a stage's
-archived diagnostic. A design parked on a prerequisite its gate names also
-resumes when that prerequisite settles. See [prerequisite
-filings](#chores-reviews-and-a-red-branch).
+The walk asks the floor about the head alone. Every live entry below it is
+queued, even one that is running or would be held itself. The floor holds the
+head for an open session or live owner, an operator hold or handoff, a review
+loop that stopped and asked, a [matching quota
+retry](reference.md#subscription-quota-cooldown) before its deadline, the reap's
+tombstone after a dead turn (below), an open PR of another run in its project,
+or a stage that closed with its gate blocked. The journal preserves a gate park
+across restarts. Input or an edit on the run committed after the blocked turn
+releases it for one more turn; journal order decides, so input in the turn's own
+second counts. moe's own bookkeeping does not count, whoever typed the command
+that wrote it: the delivery of input to a turn, a conversation launch receipt,
+an owner settling a control request, a stage's archived diagnostic. A design
+parked on a prerequisite its gate names also resumes when that prerequisite
+settles. See [prerequisite filings](#chores-reviews-and-a-red-branch).
 
 A picked run that nobody has started rides from design under its own slug;
 its brief is the design canvas the first turn reads. Removing an unpicked
@@ -829,6 +846,9 @@ A picked run follows the [cascade rules](#cascades-the-bang-vocabulary) and
 rides through ship. A stage you already ran and passed advances without another
 turn. A blocked gate parks the run on the docket, where it holds the docket
 until you touch it.
+
+The walk decides what starts. Automatic merges of green docketed PRs keep their
+own conditions; see [Ship route and merges](#ship-route-and-merges).
 
 ### Chores, reviews and a red branch
 
@@ -901,6 +921,13 @@ Saving input writes one journal commit. It can release a [gate park](#the-walk)
 or license another [CI repair](#the-heartbeat). The next docket walk picks up
 eligible work.
 
+Input sent while an interactive stage session is open reaches that session
+without anyone typing in the terminal: Claude Code is woken by a stop hook,
+Codex is given a new turn or steered into the running one. A headless turn
+takes input only when it starts. A stage turn that ends cleanly while input no
+turn has received is waiting enters that same stage again, so the run does not
+move on past it.
+
 The Board marks a run with input no turn has read yet **Unread input**. Input
 reaches exactly one successful turn, then lives on the run page as saved
 history, **Read at** that turn's stage. Save durable direction in the canvas
@@ -944,17 +971,16 @@ as the tabs do and links each. A page is titled and crumbed by stage then tab
 Diff tab the branch the diff is on. The comment count above the tabs covers
 all of them, and each tab shows its own.
 
-A canvas page takes comments on its passages. Select text, or hover or focus
-a block and press `c`, and the comment box opens beside it: in the right rail
-on a wide window, under the block on a narrow one. `Ctrl`/`⌘`+`Enter` saves.
-A saved comment is held: no agent sees it, and it does not release a gate
-park, until it is sent. Held comments reach an agent in one of two ways.
-**Send to agent**, or `moe input send`, sends every held comment on the run in
-one act. And a stage turn that ends cleanly while input no turn has received
-is waiting, held comments included, releases what is held and enters that
-same stage again, so the run does not move on past them. Until a comment is
-sent you can edit or withdraw it. An unsaved draft stays in the browser across
-reloads. The CLI does the same:
+A canvas page takes comments on its passages. Select text, or hover or focus a
+block and press `c`, and the comment box opens beside it: in the right rail on a
+wide window, under the block on a narrow one. `Ctrl`/`⌘`+`Enter` saves. A saved
+comment is held: no agent sees it, and it does not release a gate park, until it
+is sent. Held comments reach an agent in one of two ways. **Send to agent**, or
+`moe input send`, sends every held comment on the run in one act. And a stage
+turn that ends cleanly while comments are held releases them and [enters that
+same stage again](#prose-both-directions). Until a comment is sent you can edit
+or withdraw it. An unsaved draft stays in the browser across reloads. The CLI
+does the same:
 
 ```
 moe input add moe/change-auth-defaults --at design:42-45 "Why hourly?"
@@ -991,10 +1017,9 @@ per turn; the answer shows under the comment as the turn writes it and is kept
 when the turn ends. A comment whose passage has since been rewritten is marked
 as referring to changed text.
 
-Input sent while an interactive stage session is open reaches that session
-without anyone typing in the terminal: Claude Code is woken by a stop hook,
-Codex is given a new turn or steered into the running one. The run page lists
-each comment by its address, linked to the passage.
+A sent comment reaches the agent [as other input
+does](#prose-both-directions). The run page lists each comment by its address,
+linked to the passage.
 
 ### Comments on the run's diff
 
@@ -1140,8 +1165,9 @@ running process's memory rather than history — a restart starts it over, and
 the durable record of a ride is the run it rode.
 
 The tick decides nothing you did not write down. The walk is a pure reading of
-the docket and the board, every hold is a journal fact, and every release from
-a hold is a journal commit, so a restart walks to the same answer.
+the docket and the board, every hold is a journal fact, and a release from a
+hold is a journal commit or a deadline the journal recorded, such as a quota
+retry's, so a restart walks to the same answer.
 
 Recorded pushed PRs are polled at this cadence outside the journal lock, in
 every project. A pushed run's board row shows what the last poll saw:
