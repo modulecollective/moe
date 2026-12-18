@@ -169,12 +169,6 @@ type statusPartsVM struct {
 	WhenText, WhenTitle string
 }
 
-// HasMeta reports whether the line prints anything in a row's meta
-// column: a dot or word, who runs it, a stage or an age.
-func (p statusPartsVM) HasMeta() bool {
-	return p.Status != (statusVM{}) || p.Who != "" || p.Stage != "" || p.WhenText != ""
-}
-
 // liveAgeRE splits a live status's first detail part into an optional
 // restated stage and its age: "design 4m ago", "build just now", "2h ago".
 var liveAgeRE = regexp.MustCompile(`^(?:(\S+) )?(\d+[mhd]) ago$|^(?:(\S+) )?just now$`)
