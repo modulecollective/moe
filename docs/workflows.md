@@ -1035,14 +1035,15 @@ nominations with their stage and reason, and paths with saved base feedback.
 path and press Enter to jump to it. Opening a file gives it a bookmarkable URL.
 A saved base comment adds its path to the list.
 
-Each row in **Files** has a **Read** box, your own checklist for keeping your
-place. Only checking or unchecking it changes the mark: opening, commenting,
-sending and refreshing never do. The mark approves nothing and reaches no
-agent, gate or journal. It lives in this browser's site data for the server, so
-another browser starts empty and clearing site data loses it. A mark belongs to
-one version of its row: a changed file, or a new merge base for a file listed
-only by nomination or comment, starts unchecked, and returning to the same
-version restores it.
+Each row in **Files** ends in an eye, your own checklist for keeping your
+place: a slashed eye while the file is unread, an open eye once you mark it
+read. Only clicking the eye, or pressing Space on it, changes the mark:
+opening, commenting, sending and refreshing never do. The mark approves nothing
+and reaches no agent, gate or journal. It lives in this browser's site data for
+the server, so another browser starts empty and clearing site data loses it. A
+mark belongs to one version of its row: a changed file, or a new merge base for
+a file listed only by nomination or comment, starts unread, and returning to
+the same version restores it.
 
 Use this to review a package before making changes. In Design's first gate, add
 a `review_files` array of entries such as
