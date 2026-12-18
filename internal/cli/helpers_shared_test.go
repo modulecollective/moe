@@ -208,6 +208,9 @@ func docketRuns(t *testing.T, root string, lines ...string) {
 	t.Helper()
 	body := ""
 	for _, l := range lines {
+		if _, _, err := docket.SplitRef(l); err == nil {
+			l = "- " + l
+		}
 		body += l + "\n"
 	}
 	gittest.WriteAndCommit(t, root, docket.FileName, body, "docket")

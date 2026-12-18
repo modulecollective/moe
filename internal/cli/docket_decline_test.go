@@ -33,7 +33,7 @@ func TestQuotaDeferredRepairHoldsTheDocket(t *testing.T) {
 	docketRuns(t, root, "moe/fix-ci", "beta/c")
 	prs := []ownedPRChecks{p}
 
-	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/fix-ci\nbeta/c\n"), prs); w.Picked() == nil || w.Picked().Entry.Key() != "moe/fix-ci" {
+	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/fix-ci\n- beta/c\n"), prs); w.Picked() == nil || w.Picked().Entry.Key() != "moe/fix-ci" {
 		t.Fatalf("before the deferral the repair is not the pick: %+v", w.Items)
 	}
 	q := &docketQuota{root: root}
@@ -43,7 +43,7 @@ func TestQuotaDeferredRepairHoldsTheDocket(t *testing.T) {
 	}
 
 	sc := mustBoardScan(t, root)
-	w := walkDocket(sc, parseEntries(t, "moe/fix-ci\nbeta/c\n"), prs)
+	w := walkDocket(sc, parseEntries(t, "- moe/fix-ci\n- beta/c\n"), prs)
 	if w.Picked() != nil || w.Items[0].State != docketWaiting || w.Items[0].Wait != waitQuota || w.Items[1].State != docketQueued {
 		t.Fatalf("a deferred repair at the head should stop the docket: %+v", w.Items)
 	}
@@ -72,7 +72,7 @@ func TestQuotaDeferredRepairHoldsTheDocket(t *testing.T) {
 	if _, err := overrides.SetAgent(root, "codex", nil); err != nil {
 		t.Fatal(err)
 	}
-	w = walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/fix-ci\nbeta/c\n"), prs)
+	w = walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/fix-ci\n- beta/c\n"), prs)
 	if pick := w.Picked(); pick == nil || pick.Entry.Key() != "moe/fix-ci" || !pick.Repair || w.Items[1].State != docketQueued {
 		t.Fatalf("repair did not clear after the override: %+v", w.Items)
 	}
@@ -124,7 +124,7 @@ func TestQuotaDeferralCommitsNothingStaged(t *testing.T) {
 func TestOpenIdeaLeavesTheDocket(t *testing.T) {
 	root := walkBoard(t)
 	seedIdea(t, root, "beta", "spark")
-	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "beta/spark\nmoe/a\n"), nil)
+	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- beta/spark\n- moe/a\n"), nil)
 	if it := w.Items[0]; it.State != docketLeaving || it.Reason != "its idea is in_progress" {
 		t.Fatalf("an open idea at the head should leave: %+v", it)
 	}
@@ -152,11 +152,11 @@ func TestPushedEntryWaitsItsTurn(t *testing.T) {
 		reasonA      string
 		reasonFix    string
 	}{
-		{"below its project's open run, the head is stuck on the PR", "moe/a\nmoe/fix-ci\n", []ownedPRChecks{p},
+		{"below its project's open run, the head is stuck on the PR", "- moe/a\n- moe/fix-ci\n", []ownedPRChecks{p},
 			"", "moe/fix-ci's PR", "waits behind moe/a"},
-		{"moved up, a red PR is the repair pick", "moe/fix-ci\nmoe/a\n", []ownedPRChecks{p},
+		{"moved up, a red PR is the repair pick", "- moe/fix-ci\n- moe/a\n", []ownedPRChecks{p},
 			"moe/fix-ci", "", "waits behind moe/fix-ci"},
-		{"moved up, a green PR awaits merge and holds the docket", "moe/fix-ci\nmoe/a\n", []ownedPRChecks{green},
+		{"moved up, a green PR awaits merge and holds the docket", "- moe/fix-ci\n- moe/a\n", []ownedPRChecks{green},
 			"", repairURL + " is not merged: MoE recorded no head", "waits behind moe/fix-ci"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

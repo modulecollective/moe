@@ -422,7 +422,7 @@ func TestFirstPartyBytesStayInBudget(t *testing.T) {
 	s := sampleBoardServer(t)
 	page := size("static/style.css") + size("static/live.js") + len(getBody(t, s, "/"))
 	chat := page + size("static/copy.js") + size("static/moe.js") + size("static/moe.css")
-	t.Logf("board page %d bytes, chat %d bytes", page, chat)
+	t.Logf("board page %d bytes, chat %d bytes; Board-only board.css %d and docket.js %d bytes", page, chat, size("static/board.css"), size("static/docket.js"))
 	if page > 60<<10 {
 		t.Errorf("a page costs %d bytes, over 60 KB", page)
 	}
@@ -434,6 +434,11 @@ func TestFirstPartyBytesStayInBudget(t *testing.T) {
 		for _, m := range regexp.MustCompile(`(?:src|href)="(/static/[^"]+)"`).FindAllStringSubmatch(body, -1) {
 			switch m[1] {
 			case "/static/style.css", "/static/live.js", "/static/copy.js", "/static/moe.js", "/static/moe.css", "/static/favicon.svg", "/static/docket.js":
+			case "/static/board.css":
+				// The Board's Docket and Backlog sheet, on the Board only.
+				if path != "/" {
+					t.Errorf("%s requests %s", path, m[1])
+				}
 			case "/static/run.css", "/static/run.js":
 				// The staged run header's sheet and script, on its page only.
 				if !strings.HasPrefix(path, "/run/") {

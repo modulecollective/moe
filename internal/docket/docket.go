@@ -1,12 +1,17 @@
 // Package docket owns the bureaucracy's docket: the operator's ordered list
-// of the runs the machine may start. It lives at the bureaucracy
-// root beside overrides.json, one entry per line:
+// of the runs the machine may start. It lives at the bureaucracy root beside
+// overrides.json as docket.md, one Markdown bullet per entry:
 //
-//	<project>/<slug>
+//   - <project>/<slug>
 //
 // The order is strict: the walker starts only the first entry, and while
 // that one cannot move, nothing below it starts. Admission is what the file
 // stores: nothing off it is started by the clock.
+//
+// The bullet grammar is shared with the Backlog layout (backlog.md), which
+// also takes headings and notes; the docket takes bullets alone. A
+// bureaucracy still holding the old docket.txt refuses every read and write
+// until `moe docket migrate` converts it.
 //
 // Update is a locked, atomic replace shared by the CLI, web page, conversation
 // and walker. Rewrite folds edits into another journal commit under the same
@@ -23,6 +28,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/project"
@@ -33,10 +39,19 @@ import (
 )
 
 // FileName is the docket's path relative to the bureaucracy root.
-const FileName = "docket.txt"
+const FileName = "docket.md"
+
+// LegacyFileName is the docket's old path and bare-line format. Only
+// Migrate reads it; every other reader and writer refuses while it exists.
+const LegacyFileName = "docket.txt"
 
 // ErrStale refuses a write whose caller read an older docket.
 var ErrStale = errors.New("docket changed since it was read; refresh and try again")
+
+// ErrLegacy refuses a docket read or write while the old docket.txt is
+// still present: treating the missing docket.md as an empty queue would
+// lose the consent docket.txt records.
+var ErrLegacy = errors.New("docket: " + LegacyFileName + " is the old docket format; stop `moe serve` and run `moe docket migrate`")
 
 // Entry is one docket line.
 type Entry struct {
@@ -51,25 +66,36 @@ type Entry struct {
 func (e Entry) Key() string { return e.Project + "/" + e.Slug }
 
 // String renders the entry's canonical line.
-func (e Entry) String() string { return e.Key() }
+func (e Entry) String() string { return "- " + e.Key() }
 
 // lineError names the line a refusal is about.
 type lineError struct {
+	File   string
 	Line   int
 	Text   string
 	Reason string
 }
 
 func (e *lineError) Error() string {
-	if e.Line == 0 {
-		return fmt.Sprintf("docket: %s: %s", e.Text, e.Reason)
+	file := e.File
+	if file == "" {
+		file = "docket"
 	}
-	return fmt.Sprintf("docket line %d (%s): %s", e.Line, e.Text, e.Reason)
+	if e.Line == 0 {
+		return fmt.Sprintf("%s: %s: %s", file, e.Text, e.Reason)
+	}
+	return fmt.Sprintf("%s line %d (%s): %s", file, e.Line, e.Text, e.Reason)
 }
 
 // Refuse marks a refusal for one entry, naming its line.
 func Refuse(e Entry, format string, args ...any) error {
-	return refusal.Mark(&lineError{Line: e.Line, Text: e.String(), Reason: fmt.Sprintf(format, args...)})
+	return refusal.Mark(&lineError{Line: e.Line, Text: e.Key(), Reason: fmt.Sprintf(format, args...)})
+}
+
+// LineRefusal marks a refusal of one line of a list file ("docket",
+// "backlog"), naming the line.
+func LineRefusal(file string, n int, text, format string, args ...any) error {
+	return refusal.Mark(&lineError{File: file, Line: n, Text: text, Reason: fmt.Sprintf(format, args...)})
 }
 
 // SplitRef splits "<project>/<slug>" and checks both halves.
@@ -81,10 +107,119 @@ func SplitRef(ref string) (projectID, slug string, err error) {
 	return p, s, nil
 }
 
-// Parse reads the docket's bytes. Blank lines are ignored; anything after
-// the reference, a malformed reference or a duplicate refuses the whole file
-// and names the line. Whether a reference names live work is the caller's check.
+// Kind is what one line of a list file holds.
+type Kind int
+
+const (
+	KindBlank    Kind = iota
+	KindBullet        // "- <project>/<slug>"
+	KindGroup         // "# Name"
+	KindSubgroup      // "## Name"
+	KindNote          // "> text"
+)
+
+// Line is one classified line of a list file.
+type Line struct {
+	Kind  Kind
+	N     int    // 1-based line number
+	Text  string // the line, trimmed, for refusals
+	Entry Entry  // KindBullet
+	Value string // a heading's name or a note's text, trimmed
+}
+
+// ClassifyLine reads one line of the shared list grammar: a blank line, an
+// unindented bullet holding exactly one reference, a "# " or "## " heading,
+// or a "> " note. Anything else (indentation, a bare reference, words after
+// the reference, a deeper heading, prose) is a refusal naming the line.
+// Whether headings and notes are allowed, and where, is the file's own rule.
+func ClassifyLine(file string, n int, raw string) (Line, error) {
+	raw = strings.TrimRight(raw, " \t\r")
+	l := Line{N: n, Text: strings.TrimSpace(raw)}
+	bad := func(format string, args ...any) (Line, error) {
+		return Line{}, LineRefusal(file, n, l.Text, format, args...)
+	}
+	if l.Text == "" {
+		return l, nil
+	}
+	if !utf8.ValidString(raw) {
+		return bad("is not valid UTF-8")
+	}
+	if raw != strings.TrimLeft(raw, " \t") {
+		return bad("is indented; every line starts at the margin (no nesting)")
+	}
+	switch {
+	case strings.HasPrefix(raw, "- "):
+		fields := strings.Fields(raw[2:])
+		if len(fields) == 0 {
+			return bad("bullet names no run")
+		}
+		p, s, err := SplitRef(fields[0])
+		if err != nil {
+			return bad("%v", err)
+		}
+		if len(fields) > 1 {
+			return bad("unexpected %q after the reference (one - <project>/<slug> per line)", fields[1])
+		}
+		l.Kind, l.Entry = KindBullet, Entry{Project: p, Slug: s, Line: n}
+		l.Text = l.Entry.Key()
+	case strings.HasPrefix(raw, "### ") || strings.HasPrefix(raw, "###"):
+		return bad("only # groups and ## subgroups are allowed")
+	case strings.HasPrefix(raw, "## ") || raw == "##":
+		l.Kind, l.Value = KindSubgroup, strings.TrimSpace(strings.TrimPrefix(raw, "##"))
+		if l.Value == "" {
+			return bad("heading has no name")
+		}
+	case strings.HasPrefix(raw, "# ") || raw == "#":
+		l.Kind, l.Value = KindGroup, strings.TrimSpace(strings.TrimPrefix(raw, "#"))
+		if l.Value == "" {
+			return bad("heading has no name")
+		}
+	case strings.HasPrefix(raw, ">"):
+		l.Kind, l.Value = KindNote, strings.TrimSpace(strings.TrimPrefix(raw, ">"))
+		if l.Value == "" {
+			return bad("note is empty")
+		}
+	case strings.HasPrefix(raw, "#"):
+		return bad("a heading needs a space after its # marks")
+	default:
+		if _, _, err := SplitRef(strings.Fields(raw)[0]); err == nil {
+			return bad("is a bare reference; write it as a bullet: - %s", strings.Fields(raw)[0])
+		}
+		return bad("is not a - <project>/<slug> bullet")
+	}
+	return l, nil
+}
+
+// Parse reads the docket's bytes: one "- <project>/<slug>" bullet per
+// line. Blank lines are ignored; a heading, a note, a malformed line or a
+// duplicate refuses the whole file and names the line. Whether a
+// reference names live work is the caller's check.
 func Parse(body []byte) ([]Entry, error) {
+	var out []Entry
+	seen := map[string]int{}
+	for i, raw := range strings.Split(string(body), "\n") {
+		l, err := ClassifyLine("docket", i+1, raw)
+		if err != nil {
+			return nil, err
+		}
+		switch l.Kind {
+		case KindBlank:
+			continue
+		case KindGroup, KindSubgroup, KindNote:
+			return nil, LineRefusal("docket", l.N, l.Text, "the docket is a flat list of - <project>/<slug> bullets; headings and notes belong in the Backlog")
+		}
+		if first, dup := seen[l.Entry.Key()]; dup {
+			return nil, LineRefusal("docket", l.N, l.Text, "duplicate of line %d", first)
+		}
+		seen[l.Entry.Key()] = l.N
+		out = append(out, l.Entry)
+	}
+	return out, nil
+}
+
+// ParseLegacy reads docket.txt's old grammar, one bare reference per line,
+// strictly. Only Migrate calls it.
+func ParseLegacy(body []byte) ([]Entry, error) {
 	var out []Entry
 	seen := map[string]int{}
 	for i, raw := range strings.Split(string(body), "\n") {
@@ -94,24 +229,35 @@ func Parse(body []byte) ([]Entry, error) {
 		}
 		fields := strings.Fields(line)
 		n := i + 1
-		bad := func(format string, args ...any) error {
-			return refusal.Mark(&lineError{Line: n, Text: line, Reason: fmt.Sprintf(format, args...)})
-		}
 		p, s, err := SplitRef(fields[0])
 		if err != nil {
-			return nil, bad("%v", err)
+			return nil, LineRefusal(LegacyFileName, n, line, "%v", err)
 		}
 		e := Entry{Project: p, Slug: s, Line: n}
 		if len(fields) > 1 {
-			return nil, bad("unexpected %q after the reference (one <project>/<slug> per line)", fields[1])
+			return nil, LineRefusal(LegacyFileName, n, line, "unexpected %q after the reference", fields[1])
 		}
 		if first, dup := seen[e.Key()]; dup {
-			return nil, bad("duplicate of line %d", first)
+			return nil, LineRefusal(LegacyFileName, n, line, "duplicate of line %d", first)
 		}
 		seen[e.Key()] = n
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+// StripEditorComments blanks every line an editor buffer marks as a
+// comment ("//" at the margin, after spaces), keeping line numbers. A
+// "#" line is a heading, never a comment, so a group pasted into the
+// docket's editor is refused rather than dropped.
+func StripEditorComments(body string) string {
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "//") {
+			lines[i] = ""
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // format renders entries as the file's bytes, one canonical line each.
@@ -124,8 +270,13 @@ func format(entries []Entry) []byte {
 	return []byte(b.String())
 }
 
-// hash is the content hash a writer passes back to prove what it read. A
+// Format renders entries as docket.md's canonical bytes.
+func Format(entries []Entry) []byte { return format(entries) }
+
+// Hash is the content hash a writer passes back to prove what it read. A
 // missing file hashes as empty.
+func Hash(body []byte) string { return hash(body) }
+
 func hash(body []byte) string {
 	sum := sha256.Sum256(body)
 	return hex.EncodeToString(sum[:8])
@@ -154,6 +305,11 @@ func IndexOf(entries []Entry, key string) int {
 // Read parses the checkout's docket without a lock, for readers: the walk,
 // the board, `moe docket`. Writers read under the lock through Update.
 func Read(root string) (Doc, error) {
+	if _, err := os.Lstat(filepath.Join(root, LegacyFileName)); err == nil {
+		return Doc{}, refusal.Mark(ErrLegacy)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Doc{}, fmt.Errorf("docket: %w", err)
+	}
 	body, err := os.ReadFile(filepath.Join(root, FileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return Doc{Hash: hash(nil)}, nil
@@ -211,7 +367,7 @@ func Update(root string, c Change) (Result, error) {
 // the committed file, refuses a stale hash, applies the edit, checks new and
 // changed entries, and commits the replacement as one journal commit.
 func UpdateLocked(root string, c Change) (Result, error) {
-	body, _, err := journal.Read(root, FileName)
+	body, err := readLocked(root)
 	if err != nil {
 		return Result{}, err
 	}
@@ -273,7 +429,7 @@ func UpdateLocked(root string, c Change) (Result, error) {
 // Rewrite returns the edited docket and stamps its membership changes on
 // the caller's commit trailers. The caller holds the repository lock.
 func Rewrite(root string, tr *trailers.Block, fn func([]Entry) []Entry) ([]byte, bool, error) {
-	body, _, err := journal.Read(root, FileName)
+	body, err := readLocked(root)
 	if err != nil {
 		return nil, false, err
 	}
@@ -312,6 +468,73 @@ func Settle(root string, tr *trailers.Block, key string) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	return body, true, nil
+}
+
+// ReadLocked is the committed docket for a writer holding the repository
+// lock, refused while docket.txt is still present.
+func ReadLocked(root string) (Doc, error) {
+	body, err := readLocked(root)
+	if err != nil {
+		return Doc{}, err
+	}
+	entries, err := Parse(body)
+	if err != nil {
+		return Doc{}, err
+	}
+	return Doc{Entries: entries, Hash: hash(body), Body: body}, nil
+}
+
+func readLocked(root string) ([]byte, error) {
+	if _, legacy, err := journal.Read(root, LegacyFileName); err != nil {
+		return nil, err
+	} else if legacy {
+		return nil, refusal.Mark(ErrLegacy)
+	}
+	body, _, err := journal.Read(root, FileName)
+	return body, err
+}
+
+// Migrate converts docket.txt to docket.md in one journal commit: the same
+// keys in the same order, and the old path deleted. It records no
+// membership change, because none happened. Starting with no docket.txt
+// is a no-op whether or not docket.md exists; both present, or a
+// malformed docket.txt, refuses without writing. The caller holds the
+// repository lock.
+func Migrate(root string) (Result, error) {
+	old, legacy, err := journal.Read(root, LegacyFileName)
+	if err != nil {
+		return Result{}, err
+	}
+	cur, exists, err := journal.Read(root, FileName)
+	if err != nil {
+		return Result{}, err
+	}
+	if !legacy {
+		entries, err := Parse(cur)
+		if err != nil {
+			return Result{}, err
+		}
+		return Result{Doc: Doc{Entries: entries, Hash: hash(cur), Body: cur}}, nil
+	}
+	if exists {
+		return Result{}, refusal.Mark(fmt.Errorf("docket: both %s and %s exist; keep one by hand, then migrate", LegacyFileName, FileName))
+	}
+	entries, err := ParseLegacy(old)
+	if err != nil {
+		return Result{}, err
+	}
+	out, parsed, err := checkedFormat(entries)
+	if err != nil {
+		return Result{}, err
+	}
+	committed, err := journal.Commit(root, journal.Change{
+		Message: "Docket: migrate " + LegacyFileName + " to " + FileName,
+		Files:   map[string][]byte{FileName: out, LegacyFileName: nil},
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{Doc: Doc{Entries: parsed, Hash: hash(out), Body: out}, Changed: committed.Changed, Commit: committed.Commit}, nil
 }
 
 func recordMembership(tr *trailers.Block, current, next []Entry) {

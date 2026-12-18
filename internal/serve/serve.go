@@ -107,6 +107,15 @@ type Options struct {
 	ReadDocket func() (DocketView, error)
 	EditDocket func(expect string, op DocketOp) error
 
+	// BacklogLayout joins the saved Backlog layout to a gather's rows; it
+	// is called once per board gather, so the cached snapshot carries the
+	// rows and their layout together. nil lays the Backlog out newest
+	// first with no layout controls. EditBacklog applies one web post
+	// (BacklogOp), refusing a stale revision with backlog.ErrStale or, for
+	// a docket write, docket.ErrStale; nil hides the controls.
+	BacklogLayout func(rows []dash.Row) BacklogLayout
+	EditBacklog   func(op BacklogOp) error
+
 	// CanvasCheckout returns the checkout root serve should read
 	// (project, run, stage) from: the live session's worktree, else the
 	// bureaucracy root. The cli wrapper closes over the bureaucracy root
@@ -371,7 +380,7 @@ func New(opts Options) (*server, error) {
 
 	addr := resolveAddr(opts.Addr, opts.Port)
 
-	tmpl, err := template.New("").Funcs(template.FuncMap{"tip": tip, "dict": dict, "status": displayStatus, "sentence": sentence, "linkattrs": linkAttrs}).ParseFS(assets, "templates/*.html")
+	tmpl, err := template.New("").Funcs(template.FuncMap{"tip": tip, "dict": dict, "list": func(v ...string) []string { return v }, "destq": destQuery, "status": displayStatus, "sentence": sentence, "linkattrs": linkAttrs}).ParseFS(assets, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("serve: parse templates: %w", err)
 	}
@@ -704,6 +713,7 @@ func (s *server) registerRoutes() {
 	s.router.HandleFunc("GET /run-status", s.handleRunStatuses)
 	s.router.HandleFunc("POST /agent", s.handleAgent)
 	s.router.Handle("POST /docket", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.handleDocket)))
+	s.router.Handle("POST /backlog", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.handleBacklog)))
 	s.router.HandleFunc("POST /serve/pause", s.handlePause)
 	s.router.HandleFunc("POST /serve/unpause", s.handlePause)
 	// Chore pages. A chore isn't a run, so it has its own /chore
@@ -851,6 +861,7 @@ func (s *server) handleDash(w http.ResponseWriter, r *http.Request) {
 			section.Others[i].DocketHash = hash
 		}
 	}
+	vm.BacklogSection = s.backlogSection(now, snap, vm.Backlog, section.Hash, r.URL.Query())
 	vm.Completed.setMore(r)
 	if r.URL.Query().Get("fragment") != "" {
 		// A show-more fetch wants COMPLETED rows and nothing else.

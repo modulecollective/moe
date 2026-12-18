@@ -268,6 +268,7 @@ func (s *server) handleProjectHub(w http.ResponseWriter, r *http.Request) {
 		}
 		vm.Live = dash.Live(rows)
 		vm.rowBuckets = newRowBuckets(now, rows, completedCap(r))
+		headingBreaks(rows, vm.Backlog)
 		vm.Completed.setMore(r)
 	}
 

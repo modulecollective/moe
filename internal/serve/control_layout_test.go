@@ -211,7 +211,7 @@ func TestRunHeaderGroupsSlots(t *testing.T) {
 	writeDocket := func() {
 		body := ""
 		if docketed {
-			body = "alpha/fix-it\n"
+			body = "- alpha/fix-it\n"
 		}
 		if err := os.WriteFile(filepath.Join(root, docket.FileName), []byte(body), 0o644); err != nil {
 			t.Fatal(err)

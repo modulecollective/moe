@@ -12,7 +12,7 @@ import (
 )
 
 // requireFlipCarriesDocket checks the commit holding a capture's status
-// flip: its files include docket.txt and the docket reads want after it.
+// flip: its files include docket.md and the docket reads want after it.
 func requireFlipCarriesDocket(t *testing.T, root, commit, slug, want string, trailers ...string) {
 	t.Helper()
 	files := strings.Fields(gittest.Output(t, root, "show", "--name-only", "--format=", commit))
@@ -39,14 +39,14 @@ func docketHead(t *testing.T, root string) string {
 // one off the docket writes the commit it always did.
 func TestCloseCaptureSettlesDocket(t *testing.T) {
 	root := newCaptureBureaucracy(t, dash.IntentWorkflow, "alpha", "mine", "# mine\n")
-	gittest.WriteAndCommit(t, root, docket.FileName, "alpha/before\nalpha/mine\nalpha/after\n", "docket")
+	gittest.WriteAndCommit(t, root, docket.FileName, "- alpha/before\n- alpha/mine\n- alpha/after\n", "docket")
 	if err := CloseCapture(root, "alpha", "mine"); err != nil {
 		t.Fatal(err)
 	}
-	requireFlipCarriesDocket(t, root, "HEAD", "mine", "alpha/before\nalpha/after\n", "MoE-Docket-Removed: alpha/mine")
+	requireFlipCarriesDocket(t, root, "HEAD", "mine", "- alpha/before\n- alpha/after\n", "MoE-Docket-Removed: alpha/mine")
 
 	root = newCaptureBureaucracy(t, dash.IntentWorkflow, "alpha", "free", "# free\n")
-	gittest.WriteAndCommit(t, root, docket.FileName, "alpha/other\n", "docket")
+	gittest.WriteAndCommit(t, root, docket.FileName, "- alpha/other\n", "docket")
 	before := docketHead(t, root)
 	if err := CloseCapture(root, "alpha", "free"); err != nil {
 		t.Fatal(err)

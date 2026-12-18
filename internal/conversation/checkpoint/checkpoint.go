@@ -22,7 +22,7 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-// Directory is the conversation's tracked state, beside docket.txt at the
+// Directory is the conversation's tracked state, beside docket.md at the
 // bureaucracy root.
 const Directory = "conversation"
 const Version = 1

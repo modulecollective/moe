@@ -156,6 +156,9 @@ type Row struct {
 	// first-stage canvas (Inputs.TitleByRun). Empty on every other row,
 	// and on a Backlog row whose canvas has no heading.
 	Title string
+	// Group and Subgroup are a Backlog row's heading in the saved layout
+	// (backlog.md); both empty for a row in Ungrouped and every other row.
+	Group, Subgroup string `json:",omitempty"`
 }
 
 // QuotaWait describes a deferred ride from its journal retry record.

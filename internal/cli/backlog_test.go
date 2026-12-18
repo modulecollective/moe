@@ -410,7 +410,7 @@ func TestBriefEditReleasesADesignGatePark(t *testing.T) {
 	groomFixture(t, root, "parked")
 	docketRuns(t, root, "moe/parked")
 	commitDesignTurn(t, root, "moe", "parked", blockedDesignGate("Waiting."), time.Now().Add(-time.Hour))
-	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/parked\n"), nil); w.Picked() != nil {
+	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/parked\n"), nil); w.Picked() != nil {
 		t.Fatalf("the park did not hold: %+v", w.Items)
 	}
 	turn, _, err := run.LatestWorkTurnSHA(root, "moe", "parked", "design")
@@ -427,7 +427,7 @@ func TestBriefEditReleasesADesignGatePark(t *testing.T) {
 	if after, _, err := run.LatestWorkTurnSHA(root, "moe", "parked", "design"); err != nil || after != turn {
 		t.Fatalf("the edit moved the latest work turn: %q -> %q %v", turn, after, err)
 	}
-	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/parked\n"), nil); w.Picked() == nil {
+	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/parked\n"), nil); w.Picked() == nil {
 		t.Fatalf("a brief edit did not release the park: %+v", w.Items)
 	}
 }

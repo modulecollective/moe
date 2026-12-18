@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modulecollective/moe/internal/backlog"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
@@ -36,6 +37,66 @@ type dashSnapshot struct {
 	Observations map[string]runObservation
 	// Runs is the scanned metadata, keyed by project/run.
 	Runs map[string]*run.Metadata
+	// Backlog is the saved layout projected onto the Backlog rows, which
+	// Rows already carries in its order.
+	Backlog backlogSnapshot
+}
+
+// backlogSnapshot is one read of backlog.md joined to the placed Backlog
+// rows: the revision a layout write must carry back, the heading tree and
+// the reading order. A layout that cannot be read or parsed reports Err
+// and leaves the rows in recency order.
+type backlogSnapshot struct {
+	Hash string
+	Err  error
+	View backlog.View
+}
+
+// arrangeBacklog orders the Backlog bucket of rows by the saved layout,
+// after placement: the rows dash.Place put there, each exactly once,
+// unlisted ones first and newest first, then saved root bullets, then each
+// group. Rows outside the Backlog keep their places.
+func arrangeBacklog(rows []dash.Row, d backlog.Doc) backlogSnapshot {
+	var shown []string
+	first := -1
+	byKey := map[string]dash.Row{}
+	for i, r := range rows {
+		if r.Bucket != dash.BucketBacklog {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		key := r.Project + "/" + r.Run
+		shown = append(shown, key)
+		byKey[key] = r
+	}
+	snap := backlogSnapshot{Hash: d.Hash, Err: d.Err}
+	layout := d.Layout
+	if d.Err != nil {
+		layout = nil
+	}
+	snap.View = backlog.Project(layout, shown)
+	if first < 0 {
+		return snap
+	}
+	heading := map[string][2]string{}
+	for _, g := range snap.View.Groups {
+		for _, k := range g.Runs {
+			heading[k] = [2]string{g.Name, ""}
+		}
+		for _, sg := range g.Subgroups {
+			for _, k := range sg.Runs {
+				heading[k] = [2]string{g.Name, sg.Name}
+			}
+		}
+	}
+	for i, key := range snap.View.Order() {
+		r := byKey[key]
+		r.Group, r.Subgroup = heading[key][0], heading[key][1]
+		rows[first+i] = r
+	}
+	return snap
 }
 
 // dashFilter is the board's --project / --workflow pair, so the gatherer
@@ -208,6 +269,7 @@ func gatherDashSnapshot(root string, now time.Time, filter dashFilter) (dashSnap
 		TitleByRun:       titleByRun,
 	})
 
+	layout := arrangeBacklog(rows, backlog.Read(root))
 	byKey := runsByKey(mds)
 	observations := observeRows(root, rows, mds, now, progressByRun, idx, owners)
 	for i := range rows {
@@ -247,6 +309,7 @@ func gatherDashSnapshot(root string, now time.Time, filter dashFilter) (dashSnap
 		DocketError:    docketErr,
 		Observations:   observations,
 		Runs:           byKey,
+		Backlog:        layout,
 	}, nil
 }
 

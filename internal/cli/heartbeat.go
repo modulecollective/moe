@@ -136,6 +136,12 @@ func (g *heartbeatGate) Due(log io.Writer) []serve.HeartbeatDecision {
 		fmt.Fprintf(log, "heartbeat: bureaucracy sync: %v\n", err)
 		return []serve.HeartbeatDecision{{Project: serve.DocketSubject, Held: true, Reason: "bureaucracy sync failed"}}
 	}
+	// An unmigrated docket.txt would read as an empty docket: stand the
+	// whole tick down before any bookkeeping acts on that.
+	if _, err := docket.Read(g.root); errors.Is(err, docket.ErrLegacy) {
+		fmt.Fprintf(log, "heartbeat: %v\n", err)
+		return []serve.HeartbeatDecision{{Project: serve.DocketSubject, Held: true, Reason: err.Error()}}
+	}
 	g.reap(log)
 	g.gc(log)
 

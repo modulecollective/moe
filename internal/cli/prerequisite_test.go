@@ -220,7 +220,7 @@ func TestFilingExitLines(t *testing.T) {
 	for _, id := range []string{"docketed-fix", "judgment"} {
 		fileRun(t, root, "beta", id, "beta/study")
 	}
-	gittest.WriteAndCommit(t, root, docket.FileName, "beta/docketed-fix\n", "docket the fix")
+	gittest.WriteAndCommit(t, root, docket.FileName, "- beta/docketed-fix\n", "docket the fix")
 	operatorSourceBlocked(t, root, "study", "Waiting on `docketed-fix`.", time.Now().Add(-time.Hour))
 	md := mustLoad(t, root, "beta", "study")
 	// The run is not on the docket: --before would be refused, and nothing
@@ -234,7 +234,7 @@ func TestFilingExitLines(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
 	}
-	gittest.WriteAndCommit(t, root, docket.FileName, "beta/docketed-fix\nbeta/study\n", "docket the run")
+	gittest.WriteAndCommit(t, root, docket.FileName, "- beta/docketed-fix\n- beta/study\n", "docket the run")
 	got = stageNotReadyMessage(root, "sdlc", md, "design", []string{"gate not satisfied"})
 	for _, want := range []string{
 		"next: moe sdlc design beta/study",

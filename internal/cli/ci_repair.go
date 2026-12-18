@@ -207,14 +207,11 @@ func claimCIRepair(root string, observed ownedPRChecks, reserved ...*session.Ses
 		}
 		md := sc.byKey[current.Run]
 		// A record present only in the checkout cannot grant consent.
-		body, _, err := journal.Read(root, docket.FileName)
+		before, err := docket.ReadLocked(root)
 		if err != nil {
 			return err
 		}
-		entriesBefore, err := docket.Parse(body)
-		if err != nil {
-			return err
-		}
+		entriesBefore := before.Entries
 		// Only the docket's head starts: an entry put above it since the
 		// walk holds it.
 		for _, entry := range entriesBefore {

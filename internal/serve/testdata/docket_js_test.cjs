@@ -75,7 +75,7 @@ function stubDoc(refs) {
     getElementById: id => (id === 'docket-move' ? form : id === 'docket' ? section : null),
     querySelectorAll: sel => {
       if (sel === '.docket-row') return rows;
-      if (sel.startsWith('.docket-row.drop-')) return rows.filter(r => r.classList.has('drop-before') || r.classList.has('drop-after'));
+      if (sel.startsWith('.drop-before')) return [...rows, section].filter(r => r.classList.has('drop-before') || r.classList.has('drop-after') || r.classList.has('drop-target'));
       return [];
     },
   };

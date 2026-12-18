@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/push"
@@ -1120,13 +1119,16 @@ func mergePath(ctx context.Context, root string, md *run.Metadata, pj *project.M
 			}
 			return run.StageAndCommit(root, msg, paths...)
 		}()
-		if err != nil && slices.Contains(paths, docket.FileName) {
-			// The pending record owes no docket edit and no docket
-			// trailer: the walk's drop commit is the entry's one
-			// receipt. The block is fresh per push, so this run's key
-			// is the only one on it.
-			err = errors.Join(err, restoreDocketFromHead(root, paths))
-			paths = slices.DeleteFunc(paths, func(p string) bool { return p == docket.FileName })
+		if err != nil && slices.ContainsFunc(paths, func(p string) bool { return slices.Contains(sharedLists, p) }) {
+			// The pending record owes no docket or Backlog edit and no
+			// docket trailer: the walk's drop commit is the entry's one
+			// receipt, and the next layout write retires the position.
+			// Restoring both from HEAD keeps them writable, and a retry
+			// never replays this record's copy over a newer edit. The
+			// block is fresh per push, so this run's key is the only one
+			// on it.
+			err = errors.Join(err, restoreListsFromHead(root, paths))
+			paths = dropSharedLists(paths)
 			tr.DocketRemoved = nil
 			msg = subject + "\n\n" + tr.String()
 		}
@@ -1207,8 +1209,9 @@ func recordMergeAndBump(shipCtx context.Context, root string, md *run.Metadata, 
 // failed. Deliberately not gitignored: it shows up in `git status` as
 // the honest marker of owed work, and — with the staged-but-uncommitted
 // record paths beside it — wedges the repo's dirty-tree gates until the
-// resume runs. Those paths are all run-scoped: docket.txt is restored
-// from HEAD rather than left pending, so other runs' docket writes go on.
+// resume runs. Those paths are all run-scoped: docket.md and backlog.md
+// are restored from HEAD rather than left pending, so other runs' writes
+// to either list go on.
 const mergeRecordPendingName = "merge-record.pending"
 
 // pendingMergeRecord is everything the resume needs to make the commit

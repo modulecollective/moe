@@ -27,6 +27,7 @@ import (
 	"strings"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/backlog"
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
@@ -143,16 +144,27 @@ func OpenWithOrigin(root, projectID string, opts run.Options, origin *actionorig
 	return md, nil
 }
 
-// settleDocket returns the docket edit for a capture leaving play, for
-// its status flip commit to carry: md's entry is dropped. A capture off
-// the docket returns nil and leaves tr alone. The caller holds the
-// repository lock.
+// settleDocket returns the list edits for a capture leaving play, for its
+// status flip commit to carry: md's docket entry and saved Backlog
+// position are dropped. A capture on neither returns nil and leaves tr
+// alone. The caller holds the repository lock.
 func settleDocket(root string, tr *trailers.Block, md *run.Metadata) (map[string][]byte, error) {
-	body, docketed, err := docket.Settle(root, tr, md.Project+"/"+md.ID)
-	if err != nil || !docketed {
+	key := md.Project + "/" + md.ID
+	body, docketed, err := docket.Settle(root, tr, key)
+	if err != nil {
 		return nil, err
 	}
-	return map[string][]byte{docket.FileName: body}, nil
+	files := map[string][]byte{}
+	if docketed {
+		files[docket.FileName] = body
+	}
+	if layout, ok := backlog.Settle(root, key); ok {
+		files[backlog.FileName] = layout
+	}
+	if len(files) == 0 {
+		return nil, nil
+	}
+	return files, nil
 }
 
 // ErrNotAdvanceable is returned by MarkAdvanced when the run or the

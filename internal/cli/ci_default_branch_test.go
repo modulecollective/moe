@@ -107,7 +107,7 @@ func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 	}
 	assertParkedDoor(t, root, "moe", fix, "MoE-Consent: dynamic")
 	doc, _ := docket.Read(root)
-	if string(doc.Body) != "moe/"+fix+"\nmoe/a\nbeta/c\n" {
+	if string(doc.Body) != "- moe/"+fix+"\n- moe/a\n- beta/c\n" {
 		t.Fatalf("docket = %q", doc.Body)
 	}
 	admission := gittest.Output(t, root, "log", "-1", "--format=%H", "--", docket.FileName)
@@ -158,7 +158,7 @@ func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 	if got := redFixes(t, root, "moe")[fix]; got != "sdlc:closed" {
 		t.Fatalf("green left the fix %s", got)
 	}
-	if d, _ := docket.Read(root); string(d.Body) != "moe/a\nbeta/c\n" {
+	if d, _ := docket.Read(root); string(d.Body) != "- moe/a\n- beta/c\n" {
 		t.Fatalf("docket after green: %q", d.Body)
 	}
 	removal := gittest.Output(t, root, "log", "-1", "--format=%H", "--", docket.FileName)
@@ -206,7 +206,7 @@ func TestRedDefaultBranchFilesOneFixFirst(t *testing.T) {
 	if got := redFixes(t, root, "moe"); len(got) != 2 {
 		t.Fatalf("fixes after a started fix: %v (want the closed fix and the started one)", got)
 	}
-	if d, _ := docket.Read(root); string(d.Body) != "moe/a\n" {
+	if d, _ := docket.Read(root); string(d.Body) != "- moe/a\n" {
 		t.Fatalf("a started fix filed a successor onto the docket: %q", d.Body)
 	}
 }
@@ -259,7 +259,7 @@ func TestRedDefaultBranchWatchesARecentMerge(t *testing.T) {
 		t.Fatalf("gamma fixes: %v\n%s", fixes, log)
 	}
 	for id := range fixes {
-		if d, _ := docket.Read(root); string(d.Body) != "gamma/"+id+"\n" {
+		if d, _ := docket.Read(root); string(d.Body) != "- gamma/"+id+"\n" {
 			t.Fatalf("docket = %q", d.Body)
 		}
 	}

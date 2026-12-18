@@ -72,7 +72,7 @@ func docketServer(t *testing.T, f *docketFake, rows []dash.Row) (*server, string
 	seedRun(t, root, "beta", "other", "sdlc")
 	body := ""
 	for _, e := range f.view.Entries {
-		body += e.Ref + "\n"
+		body += "- " + e.Ref + "\n"
 	}
 	if err := os.WriteFile(filepath.Join(root, docket.FileName), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -214,7 +214,7 @@ func TestBoardBacklogRowsDragOntoTheDocket(t *testing.T) {
 		body := getBody(t, s, path)
 		backlog := htmlSection(t, body, `<section id="backlog"`, "</section>")
 		for _, ref := range []string{"alpha/parked", "beta/spark"} {
-			if !strings.Contains(backlog, `<li class="row" draggable="true" data-docket-add="`+ref+`">`) {
+			if !strings.Contains(backlog, `<li class="row bl-row" draggable="true" data-docket-add="`+ref+`" data-bl-ref="`+ref+`">`) {
 				t.Errorf("%s Backlog row %s does not drag onto the docket:\n%s", path, ref, backlog)
 			}
 		}
@@ -392,7 +392,7 @@ func TestRunPageOfRetiredWorkflowRenders(t *testing.T) {
 // Docket rows have a drop-after indicator and give their × a narrow grid
 // column of their own at every width.
 func TestDocketRowStyles(t *testing.T) {
-	scopes := cssScopes(t, "style.css")
+	scopes := cssScopes(t, "board.css")
 	top := scopes[""]
 	if r, ok := hasSelector(top, ".docket-row.drop-after"); !ok || !strings.Contains(r.Body, "inset 0 -2px") {
 		t.Errorf("no drop-after indicator: %+v", r)
@@ -407,7 +407,7 @@ func TestDocketRowStyles(t *testing.T) {
 		t.Errorf("the docket's × should take the third column: %+v", r)
 	}
 	width := ""
-	for _, r := range top {
+	for _, r := range cssScopes(t, "style.css")[""] {
 		if _, w, ok := strings.Cut(r.Body, "--actions-w: "); ok {
 			width, _, _ = strings.Cut(w, ";")
 		}
@@ -451,9 +451,10 @@ func TestDocketEntriesAreOneLineAndRidingHasNoStateWord(t *testing.T) {
 }
 
 func TestDocketLineAndDoneDotStyles(t *testing.T) {
-	top := cssScopes(t, "style.css")[""]
-	idle, ok := hasSelector(top, ".dot-idle")
-	done, ok2 := hasSelector(top, ".dot-done")
+	top := cssScopes(t, "board.css")[""]
+	shared := cssScopes(t, "style.css")[""]
+	idle, ok := hasSelector(shared, ".dot-idle")
+	done, ok2 := hasSelector(shared, ".dot-done")
 	if !ok || !ok2 || idle.Body == done.Body || strings.Contains(strings.Join(done.Selectors, ","), ".dot-idle") {
 		t.Errorf("done and idle dots should differ: %+v %+v", idle, done)
 	}
@@ -465,7 +466,7 @@ func TestDocketLineAndDoneDotStyles(t *testing.T) {
 	if !ok || !strings.Contains(main.Body, "display: flex") || !strings.Contains(main.Body, "flex-wrap: wrap") {
 		t.Errorf(".docket-main should be a wrapping flex line: %+v", main)
 	}
-	for _, scope := range cssScopes(t, "style.css") {
+	for _, scope := range cssScopes(t, "board.css") {
 		for _, r := range scope {
 			for _, sel := range r.Selectors {
 				for _, gone := range []string{".docket-head", ".docket-body", ".docket-reason"} {

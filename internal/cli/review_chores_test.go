@@ -72,7 +72,7 @@ func TestReviewBootstrapPresence(t *testing.T) {
 			head := gittest.HeadSHA(t, root)
 			applyReviewChores(root, md, io.Discard)
 			if state == "absent" || state == "empty" {
-				expectReviewDocket(t, root, "moe/seed-digital-twin\n")
+				expectReviewDocket(t, root, "- moe/seed-digital-twin\n")
 			} else {
 				expectReviewDocket(t, root, "")
 				if got := gittest.HeadSHA(t, root); got != head {
@@ -148,7 +148,7 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 			root, md := reviewFixture(t)
 			docketRuns(t, root, "moe/work")
 			commitReview(t, root, md, `{"status":"ready"}`)
-			want := "moe/work\n"
+			want := "- moe/work\n"
 			owner := base
 			if scenario == "unrelated" {
 				seedGitHubProject(t, root, "beta")
@@ -175,12 +175,12 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 					setRunStatus(t, root, "moe", base, run.StatusPushed)
 				case "queued":
 					docketRuns(t, root, "moe/"+base+"", "moe/work")
-					want = "moe/" + base + "\n" + want
+					want = "- moe/" + base + "\n" + want
 				case "undocketed":
 					reviewChoreCommand(t, "docket", "add", "moe/"+base)
 					reviewChoreCommand(t, "docket", "rm", "moe/"+base)
 				case "unrecorded docket history":
-					gittest.WriteAndCommit(t, root, docket.FileName, want+"moe/"+base+"\n", "Old unrecorded docket add")
+					gittest.WriteAndCommit(t, root, docket.FileName, want+"- moe/"+base+"\n", "Old unrecorded docket add")
 					gittest.WriteAndCommit(t, root, docket.FileName, want, "Old unrecorded docket removal")
 				case "ambiguous":
 					if _, err := run.New(root, "moe", run.Options{ID: base + "-2026-12-02", Workflow: sdlcWorkflow}); err != nil {
@@ -212,7 +212,7 @@ func TestReviewBootstrapLegacyOwners(t *testing.T) {
 				}
 			case "queued", "undocketed":
 			default:
-				want += "moe/" + owner + "\n"
+				want += "- moe/" + owner + "\n"
 			}
 			expectReviewDocket(t, root, want)
 			if scenario != "unrelated" && gittest.Output(t, root, "log", "--format=%H", "--grep=^MoE-Kind: open$") != before {
@@ -242,7 +242,7 @@ func TestReviewChoreRefusesDanglingDocketEntries(t *testing.T) {
 	}
 	// Hand-edited entries can outlive missing metadata. The blank line
 	// also makes Rewrite report changed bytes without adding an entry.
-	body := "\nmoe/judged\nmoe/seed-digital-twin\n"
+	body := "\n- moe/judged\n- moe/seed-digital-twin\n"
 	head := gittest.WriteAndCommit(t, root, docket.FileName, body, "operator docket edit")
 	var out bytes.Buffer
 	applyReviewChores(root, md, &out)
@@ -267,7 +267,7 @@ func TestReviewChoreCommitFailureAndConcurrentRetry(t *testing.T) {
 	gittest.Run(t, root, "commit", "-m", "judged definition")
 
 	hook := filepath.Join(t.TempDir(), "pre-commit")
-	gittest.WriteFile(t, hook, "#!/bin/sh\nif git diff --cached --name-only | grep -qx docket.txt; then echo 'admission refused by test hook' >&2; exit 1; fi\n")
+	gittest.WriteFile(t, hook, "#!/bin/sh\nif git diff --cached --name-only | grep -qx docket.md; then echo 'admission refused by test hook' >&2; exit 1; fi\n")
 	if err := os.Chmod(hook, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestReviewChoreCommitFailureAndConcurrentRetry(t *testing.T) {
 		}
 		t.Log(strings.TrimSpace(outputs[i].String()))
 	}
-	expectReviewDocket(t, root, "moe/judged\nmoe/seed-digital-twin\n")
+	expectReviewDocket(t, root, "- moe/judged\n- moe/seed-digital-twin\n")
 	for _, name := range []string{"judged", chore.SeedDigitalTwin} {
 		sha := gittest.Output(t, root, "log", "--format=%H", "--grep=^MoE-Chore: moe/"+name+"$")
 		msg := gittest.Output(t, root, "show", "-s", "--format=%B", sha)
@@ -323,7 +323,7 @@ func TestReviewChoreCommitFailureAndConcurrentRetry(t *testing.T) {
 	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Removed: moe/seed-digital-twin")
 	head := gittest.HeadSHA(t, root)
 	applyReviewChores(root, md, io.Discard)
-	expectReviewDocket(t, root, "moe/judged\n")
+	expectReviewDocket(t, root, "- moe/judged\n")
 	if gittest.HeadSHA(t, root) != head {
 		t.Fatal("replay after removal committed")
 	}
@@ -352,7 +352,7 @@ func TestReviewChoreOwnershipControls(t *testing.T) {
 	}
 	commitReview(t, root, reviewed, `{"status":"ready"}`)
 	applyReviewChores(root, reviewed, io.Discard)
-	expectReviewDocket(t, root, key+"\n")
+	expectReviewDocket(t, root, "- "+key+"\n")
 	dst := owner.ID
 	dstKey := "moe/" + dst
 
@@ -434,7 +434,7 @@ func TestReviewChoreAdoptionPreservesProvenance(t *testing.T) {
 				if err := chore.Create(root, "moe", id, chore.Spec{OnceIfMissing: "digital-twin"}); err != nil {
 					t.Fatal(err)
 				}
-				gittest.WriteFile(t, filepath.Join(root, docket.FileName), "moe/"+id+"\n")
+				gittest.WriteFile(t, filepath.Join(root, docket.FileName), "- moe/"+id+"\n")
 				gittest.Run(t, root, "add", docket.FileName)
 				gittest.Run(t, root, "commit", "-m", "Docket existing owner\n\n"+(trailers.Block{Project: "moe", Run: id, Chore: "moe/" + id, Consent: "none"}).String())
 			} else {
@@ -442,7 +442,7 @@ func TestReviewChoreAdoptionPreservesProvenance(t *testing.T) {
 				applyReviewChores(root, reviewed, io.Discard)
 				assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: moe/"+id)
 			}
-			expectReviewDocket(t, root, "moe/"+id+"\n")
+			expectReviewDocket(t, root, "- moe/"+id+"\n")
 			after, err := runProvenance(root, md.Project, md.ID)
 			if err != nil || !reflect.DeepEqual(after, before) {
 				t.Fatalf("adoption changed provenance from %+v to %+v: %v", before, after, err)
@@ -610,7 +610,7 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 				return
 			}
 			if scenario == "ready" {
-				expectReviewDocket(t, root, "moe/reviewed\nmoe/judged\nmoe/custom-once\nmoe/seed-digital-twin\n")
+				expectReviewDocket(t, root, "- moe/reviewed\n- moe/judged\n- moe/custom-once\n- moe/seed-digital-twin\n")
 				if !strings.Contains(calls, "`custom-once` — `catalogue`") || !strings.Contains(calls, "`judged` — when this change affects docs") {
 					t.Fatalf("review prompt omitted installed conditions: %s", calls)
 				}
@@ -634,7 +634,7 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 					reviewChoreCommand(t, "docket", "rm", ref)
 				}
 			} else {
-				expectReviewDocket(t, root, "moe/seed-digital-twin\n")
+				expectReviewDocket(t, root, "- moe/seed-digital-twin\n")
 			}
 			seed := "moe/" + chore.SeedDigitalTwin
 			if scenario == "superseded" {
@@ -652,7 +652,7 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 				reviewChoreCommand(t, "chore", "edit", "--once-if-missing", "new-target", seed)
 				reviewChoreCommand(t, "chore", "rm", seed)
 				gittest.WriteFile(t, filepath.Join(root, "projects/moe/digital-twin/operator-note"), "keep this\n")
-				expectReviewDocket(t, root, seed+"\n")
+				expectReviewDocket(t, root, "- "+seed+"\n")
 			}
 			reviewChoreCommand(t, "control", "pause", seed)
 			reviewChoreCommand(t, "docket", "ride")
@@ -675,7 +675,7 @@ func TestReviewBootstrapThroughStages(t *testing.T) {
 					mustLoad(t, root, "moe", chore.SeedDigitalTwin).Status != run.StatusInProgress {
 					t.Fatalf("malformed gate advanced or closed the seed: %s\n%s", ride, calls)
 				}
-				expectReviewDocket(t, root, seed+"\n")
+				expectReviewDocket(t, root, "- "+seed+"\n")
 				return
 			}
 			if md := mustLoad(t, root, "moe", chore.SeedDigitalTwin); md.Status != run.StatusClosed {

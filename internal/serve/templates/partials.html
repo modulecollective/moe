@@ -187,7 +187,7 @@
   </form>{{end}}
 
 {{/* A Board Backlog row carries DocketHash: it drags onto the Docket. */}}
-{{define "runrow"}}<li class="row"{{with .DocketHash}} draggable="true" data-docket-add="{{$.Project}}/{{$.Run}}"{{end}}>
+{{define "runrow"}}{{with .HeadingBreak}}<li class="bl-ctx">{{.}}</li>{{end}}<li class="row"{{with .DocketHash}} draggable="true" data-docket-add="{{$.Project}}/{{$.Run}}"{{end}}>
   {{if .Copy}}<span class="row-name">{{end}}<a class="slug" href="{{.URL}}">{{.Project}}/{{.Run}}</a>{{if .Copy}}{{template "copyslug" (print .Project "/" .Run)}}</span>{{end}}
   {{template "rowbody" .}}
 </li>{{end}}

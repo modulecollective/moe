@@ -32,6 +32,10 @@ type DocketEntryView struct {
 	// ShowQuotaWait allows the row's recorded retry to describe a waiting
 	// head.
 	ShowQuotaWait bool
+	// Returnable is an entry whose run would land in the Backlog if
+	// undocketed (open, unowned, asking nothing): the Board lets it be
+	// dragged straight into a Backlog position.
+	Returnable bool
 }
 
 // DocketOp is one web post against the docket. Action is add, rm or move.

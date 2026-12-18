@@ -90,7 +90,7 @@ esac
 	tick := func(want string) {
 		t.Helper()
 		ticks++
-		gittest.WriteAndCommit(t, root, docket.FileName, fmt.Sprintf("widget/d%d\n", ticks), "docket the next run")
+		gittest.WriteAndCommit(t, root, docket.FileName, fmt.Sprintf("- widget/d%d\n", ticks), "docket the next run")
 		s.heartbeatTick()
 		c, ok := s.children.get("heartbeat:docket")
 		if !ok || c == previous {

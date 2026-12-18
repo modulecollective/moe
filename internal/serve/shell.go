@@ -98,6 +98,8 @@ type navSnapshot struct {
 	activeProjects int
 	err            error
 	nav            navVM
+	// backlog is the saved layout joined to rows by the same gather.
+	backlog *BacklogLayout
 }
 
 type navCache struct {
@@ -139,6 +141,9 @@ func (s *server) gatherSnapshotLocked(now time.Time) *navSnapshot {
 		snap.rows, snap.projectCount, snap.activeProjects, snap.err = s.opts.GatherDash()
 		if snap.err != nil {
 			s.logf("nav gather: %v", snap.err)
+		} else if s.opts.BacklogLayout != nil {
+			l := s.opts.BacklogLayout(snap.rows)
+			snap.backlog = &l
 		}
 	}
 	snap.nav = s.buildNav(snap.rows)

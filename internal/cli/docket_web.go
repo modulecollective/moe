@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/modulecollective/moe/internal/backlog"
+	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/refusal"
 	"github.com/modulecollective/moe/internal/serve"
@@ -28,7 +30,12 @@ func readServeDocket(root string) (serve.DocketView, error) {
 	w := walkDocket(sc, doc.Entries, nil)
 	prs := freshPRStates(root, sc.idx, time.Now())
 	out := serve.DocketView{Hash: doc.Hash}
+	others := docketKeys(doc.Entries)
 	for _, it := range w.Items {
+		key := it.Entry.Key()
+		delete(others, key)
+		returnable, err := backlogShown(root, others, key)
+		others[key] = true
 		if it.Repair && it.State == docketWaiting {
 			it = refinePushedHead(it, prs)
 		}
@@ -37,6 +44,7 @@ func readServeDocket(root string) (serve.DocketView, error) {
 			// For pushed runs the journal's pre-claim retry is the evidence
 			// available to the Board, which walks without live PR checks.
 			ShowQuotaWait: it.State == docketWaiting && (it.Wait == waitQuota || it.Repair),
+			Returnable:    returnable && err == nil,
 		})
 	}
 	return out, nil
@@ -101,4 +109,28 @@ func docketWebEdit(op serve.DocketOp, e docket.Entry) (func([]docket.Entry) ([]d
 		}, "Docket: move " + key, nil
 	}
 	return nil, "", refusal.Mark(fmt.Errorf("docket: unknown action %q", op.Action))
+}
+
+// serveBacklogLayout joins the saved layout to a board gather's rows, for
+// the Board's Backlog section.
+func serveBacklogLayout(root string, rows []dash.Row) serve.BacklogLayout {
+	snap := arrangeBacklog(slices.Clone(rows), backlog.Read(root))
+	out := serve.BacklogLayout{Hash: snap.Hash, View: snap.View}
+	if snap.Err != nil {
+		out.Error = snap.Err.Error()
+	}
+	return out
+}
+
+// editServeBacklog applies one web post to the Backlog.
+func editServeBacklog(root string, op serve.BacklogOp) error {
+	return editBacklog(root, backlogOp{
+		Action: op.Action,
+		At:     backlog.Place{Group: op.Group, Subgroup: op.Subgroup},
+		Name:   op.Name, Note: op.Note, DropNote: op.DropNote,
+		Ref:    op.Ref,
+		To:     backlog.Place{Group: op.ToGroup, Subgroup: op.ToSubgroup},
+		Before: op.Before, Ungrouped: op.Ungrouped,
+		LayoutHash: op.Layout, DocketHash: op.Docket, Members: op.Members,
+	}, trailers.Block{})
 }

@@ -62,19 +62,19 @@ func TestDocketWalkTable(t *testing.T) {
 	}{
 		{name: "empty docket", docket: "", pick: ""},
 		{name: "the head rides; every other entry is queued behind it",
-			docket: "moe/a\nmoe/b\nbeta/c\n", pick: "moe/a",
+			docket: "- moe/a\n- moe/b\n- beta/c\n", pick: "moe/a",
 			states: map[string]string{"moe/b": docketQueued, "beta/c": docketQueued},
 			reason: map[string]string{"moe/b": "waits behind moe/a", "beta/c": "waits behind moe/a"}},
 		{name: "a stuck head stops the docket, other projects too",
-			docket: "moe/a\nmoe/b\nbeta/c\n", held: []string{"moe/a"}, pick: "",
+			docket: "- moe/a\n- moe/b\n- beta/c\n", held: []string{"moe/a"}, pick: "",
 			states: map[string]string{"moe/a": docketHeld, "moe/b": docketQueued, "beta/c": docketQueued},
 			reason: map[string]string{"moe/a": "held by the operator", "beta/c": "waits behind moe/a"}},
 		{name: "moved above a stuck entry it rides",
-			docket: "beta/c\nmoe/a\nmoe/b\n", held: []string{"moe/a"}, pick: "beta/c",
+			docket: "- beta/c\n- moe/a\n- moe/b\n", held: []string{"moe/a"}, pick: "beta/c",
 			states: map[string]string{"moe/a": docketQueued, "moe/b": docketQueued},
 			reason: map[string]string{"moe/a": "waits behind beta/c"}},
 		{name: "entries that left do not count as the head",
-			docket: "moe/gone\nbeta/c\n", pick: "beta/c",
+			docket: "- moe/gone\n- beta/c\n", pick: "beta/c",
 			states: map[string]string{"moe/gone": docketLeaving}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -144,7 +144,7 @@ func TestDocketIsTheAdmission(t *testing.T) {
 	if hold := kickFloorHold(root, "moe/mine", sc); hold != "" {
 		t.Fatalf("on the docket: hold %q", hold)
 	}
-	if w := walkDocket(sc, parseEntries(t, "moe/mine\n"), nil); w.Picked() == nil || w.Summary() != "next: moe/mine (ride)" {
+	if w := walkDocket(sc, parseEntries(t, "- moe/mine\n"), nil); w.Picked() == nil || w.Summary() != "next: moe/mine (ride)" {
 		t.Fatalf("walk: %+v", w.Items)
 	}
 }
@@ -160,7 +160,7 @@ func TestDocketEntriesLeave(t *testing.T) {
 	seedIdea(t, root, "beta", "closed-idea")
 	setRunStatus(t, root, "beta", "closed-idea", run.StatusClosed)
 	seedIdea(t, root, "beta", "open-idea")
-	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/a\nmoe/b\nbeta/c\nbeta/d\nbeta/closed-idea\nbeta/open-idea\nmoe/gone\n"), nil)
+	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/a\n- moe/b\n- beta/c\n- beta/d\n- beta/closed-idea\n- beta/open-idea\n- moe/gone\n"), nil)
 	want := map[string]string{
 		"moe/a":            "its run is merged",
 		"moe/b":            "its run is closed",
@@ -203,7 +203,7 @@ func TestDocketEntriesLeave(t *testing.T) {
 		t.Fatalf("drop made %s commits", n)
 	}
 	doc, _ := docket.Read(root)
-	if string(doc.Body) != "beta/c\nbeta/d\n" {
+	if string(doc.Body) != "- beta/c\n- beta/d\n" {
 		t.Fatalf("after drop: %q", doc.Body)
 	}
 }
@@ -240,13 +240,13 @@ func TestDocketGateParkHoldsUntilANote(t *testing.T) {
 				commitDesignTurn(t, root, "moe", "parked", blockedDesignGate("Waiting."), at)
 			}
 			for range 2 { // a later tick, and a restart: both re-derive from the journal
-				w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/parked\n"), nil)
+				w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/parked\n"), nil)
 				if w.Picked() != nil || !strings.Contains(w.Items[0].Reason, "parked at its "+stage+" gate") {
 					t.Fatalf("parked %s picked: %+v", stage, w.Items)
 				}
 			}
 			addOn(t, root, "moe", "parked", "Try again with the narrower scope.")
-			if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/parked\n"), nil); w.Picked() == nil {
+			if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/parked\n"), nil); w.Picked() == nil {
 				t.Fatalf("a note did not release the %s park: %+v", stage, w.Items)
 			}
 		})
@@ -294,7 +294,7 @@ func TestDocketGateParkReleaseFollowsJournalOrder(t *testing.T) {
 			if !tc.noteBelow {
 				note()
 			}
-			w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/parked\n"), nil)
+			w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/parked\n"), nil)
 			if got := w.Picked() != nil; got != tc.released {
 				t.Fatalf("released = %v, want %v: %+v", got, tc.released, w.Items)
 			}
@@ -329,12 +329,12 @@ func TestDocketGateParkHoldsThroughBookkeeping(t *testing.T) {
 		}
 	}
 
-	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/parked\n"), nil)
+	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/parked\n"), nil)
 	if w.Picked() != nil || !strings.Contains(w.Items[0].Reason, "parked at its design gate") {
 		t.Fatalf("bookkeeping released the park: %+v", w.Items)
 	}
 	addOn(t, root, "moe", "parked", "Try again with the narrower scope.")
-	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/parked\n"), nil); w.Picked() == nil {
+	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/parked\n"), nil); w.Picked() == nil {
 		t.Fatalf("a note did not release the park: %+v", w.Items)
 	}
 }
@@ -366,12 +366,12 @@ func TestDocketReapHoldHoldsThroughBookkeeping(t *testing.T) {
 		t.Fatalf("bookkeeping did not land after the reap:\n%s", got)
 	}
 
-	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/reaped\n"), nil)
+	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/reaped\n"), nil)
 	if w.Picked() != nil || !strings.Contains(w.Items[0].Reason, "was reaped") {
 		t.Fatalf("bookkeeping released the reap hold: %+v", w.Items)
 	}
 	atTime(t, at.Add(2*time.Minute), func() { addOn(t, root, "moe", "reaped", "Try again.") })
-	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/reaped\n"), nil); w.Picked() == nil {
+	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/reaped\n"), nil); w.Picked() == nil {
 		t.Fatalf("a note did not release the reap hold: %+v", w.Items)
 	}
 }
@@ -408,7 +408,7 @@ func TestDocketQuotaWaitHoldsTheDocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	gittest.Run(t, root, "commit", "--allow-empty", "-m", "quota retry\n\n"+trailers.Block{Project: "moe", Consent: "dynamic", QuotaRetry: string(payload)}.String())
-	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/a\nbeta/c\n"), nil)
+	w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/a\n- beta/c\n"), nil)
 	if w.Picked() != nil || w.Items[0].State != docketWaiting || w.Items[0].Wait != waitQuota || !strings.Contains(w.Items[0].Reason, "deferred for quota until") || w.Items[1].State != docketQueued {
 		t.Fatalf("quota wait: %+v", w.Items)
 	}
@@ -508,7 +508,7 @@ func TestDocketRideParkIsNotAFailure(t *testing.T) {
 	if got := kickStages(*stages); len(got) != 1 || got[0] != "brief:design" {
 		t.Fatalf("rode %v", got)
 	}
-	if doc, _ := docket.Read(root); string(doc.Body) != "moe/brief\n" {
+	if doc, _ := docket.Read(root); string(doc.Body) != "- moe/brief\n" {
 		t.Fatalf("a park moved the docket: %q", doc.Body)
 	}
 }

@@ -139,6 +139,9 @@ type dashRowVM struct {
 	// Copy puts a copy button after the row's slug: the Board's Backlog
 	// and Closed rows (newDashVM). Other pages' rows leave it off.
 	Copy bool
+	// HeadingBreak, on a project hub's Backlog row, is the saved heading
+	// that starts at this row ("Release prep › Search").
+	HeadingBreak string
 }
 
 // statusPartsVM is one run's status line in the order every board row
@@ -712,7 +715,9 @@ func eventRunURL(ev activityEvent) string {
 type dashVM struct {
 	rowBuckets
 	// Docket is the board's Docket section.
-	Docket         *docketSectionVM
+	Docket *docketSectionVM
+	// BacklogSection is the Board's Backlog laid out by its saved layout.
+	BacklogSection *backlogSectionVM
 	ProjectCount   int
 	ActiveProjects int
 }

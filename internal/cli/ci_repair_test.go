@@ -55,7 +55,7 @@ func pushedRepairFixture(t *testing.T) (string, ownedPRChecks) {
 	trailerstest.SeedRun(t, root, "moe", "fix-ci", sdlcWorkflow, run.StatusPushed)
 	seedGitHubProject(t, root, "moe")
 	gittest.Run(t, root, "commit", "--allow-empty", "-m", "push: moe/fix-ci\n\n"+trailer.String())
-	gittest.WriteAndCommit(t, root, docket.FileName, "moe/fix-ci\n", "docket fix-ci")
+	gittest.WriteAndCommit(t, root, docket.FileName, "- moe/fix-ci\n", "docket fix-ci")
 	p := redPR("moe/fix-ci", "head-one")
 	stubPRChecks(t, &p)
 	return root, p

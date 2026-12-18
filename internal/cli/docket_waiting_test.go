@@ -139,7 +139,7 @@ func TestDocketWalkClassifiesRedPushedHead(t *testing.T) {
 			root, p := pushedRepairFixture(t)
 			setRepairClock(t, &now)
 			tc.setup(t, root, &p)
-			w := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/fix-ci\n"), []ownedPRChecks{p})
+			w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/fix-ci\n"), []ownedPRChecks{p})
 			assertHead(t, w.Items[0], tc.state, tc.wait, tc.reason)
 			if tc.name == "exhausted" && !w.Items[0].RepairExhausted {
 				t.Fatalf("exhausted head lost RepairExhausted: %+v", w.Items[0])

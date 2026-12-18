@@ -157,6 +157,10 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 		},
 		ReadDocket: func() (serve.DocketView, error) { return readServeDocket(root) },
 		EditDocket: func(expect string, op serve.DocketOp) error { return editServeDocket(root, expect, op) },
+		BacklogLayout: func(rows []dash.Row) serve.BacklogLayout {
+			return serveBacklogLayout(root, rows)
+		},
+		EditBacklog: func(op serve.BacklogOp) error { return editServeBacklog(root, op) },
 		CanvasCheckout: func(project, runID, stage string) (string, error) {
 			md, err := run.Load(root, project, runID)
 			if err != nil {

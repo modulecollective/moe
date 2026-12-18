@@ -27,7 +27,7 @@ func docketAround(t *testing.T, root, key string) {
 	docketRuns(t, root, "tele/before", key, "tele/after")
 }
 
-// assertSettledIn checks that commit changed run.json and docket.txt
+// assertSettledIn checks that commit changed run.json and docket.md
 // together, carries wantTrailers, and left the docket reading want.
 func assertSettledIn(t *testing.T, root, commit, runJSON, want string, wantTrailers ...string) {
 	t.Helper()
@@ -71,7 +71,7 @@ func TestCloseDropsDocketEntryInTheCloseCommit(t *testing.T) {
 		t.Fatalf("close made %s commits, want 1", n)
 	}
 	runJSON := filepath.Join(run.Dir("tele", "drop-me"), "run.json")
-	assertSettledIn(t, root, "HEAD", runJSON, "tele/before\ntele/after\n",
+	assertSettledIn(t, root, "HEAD", runJSON, "- tele/before\n- tele/after\n",
 		"MoE-Run: drop-me", "MoE-Docket-Removed: tele/drop-me")
 	if strings.Contains(gittest.Output(t, root, "log", "-1", "--format=%B"), "MoE-Docket-Added") {
 		t.Fatal("a close added a docket entry")
@@ -126,7 +126,7 @@ func TestRejectedCloseCommitKeepsTheDocketEntry(t *testing.T) {
 	if md, err := run.Load(root, "tele", "stay"); err != nil || md.Status != run.StatusInProgress {
 		t.Fatalf("run after a rejected close: %+v %v", md, err)
 	}
-	if d, err := docket.Read(root); err != nil || string(d.Body) != "tele/before\ntele/stay\ntele/after\n" {
+	if d, err := docket.Read(root); err != nil || string(d.Body) != "- tele/before\n- tele/stay\n- tele/after\n" {
 		t.Fatalf("docket on disk after a rejected close = %q (%v)", d.Body, err)
 	}
 	if st := gittest.Output(t, root, "status", "--porcelain", "--", docket.FileName, run.Dir("tele", "stay")); st != "" {
@@ -148,7 +148,7 @@ func TestMergeRecordDropsDocketEntry(t *testing.T) {
 		t.Fatal("no merge record commit")
 	}
 	assertSettledIn(t, f.root, record, filepath.Join(run.Dir(f.projectID, f.runID), "run.json"),
-		"tele/before\ntele/after\n", "MoE-Merged: "+f.tipSHA, "MoE-Docket-Removed: "+key)
+		"- tele/before\n- tele/after\n", "MoE-Merged: "+f.tipSHA, "MoE-Docket-Removed: "+key)
 }
 
 // pendingDocketFixture is a docketed push fixture whose run sits between
@@ -173,12 +173,12 @@ func pendingDocketFixture(t *testing.T) (*pushFixture, string, func()) {
 	return f, key, lift
 }
 
-// assertDocketSettledAt checks docket.txt matches HEAD in index and
+// assertDocketSettledAt checks docket.md matches HEAD in index and
 // checkout, and reads want.
 func assertDocketSettledAt(t *testing.T, root, want string) {
 	t.Helper()
 	if st := gittest.Output(t, root, "status", "--porcelain", "--", docket.FileName); st != "" {
-		t.Fatalf("docket.txt is not settled:\n%s", st)
+		t.Fatalf("docket.md is not settled:\n%s", st)
 	}
 	if d, err := docket.Read(root); err != nil || string(d.Body) != want {
 		t.Fatalf("docket = %q (%v), want %q", d.Body, err, want)
@@ -199,7 +199,7 @@ func walkDropsLeftEntries(t *testing.T, root string) string {
 	return drop
 }
 
-// A record commit that fails after the ff-push leaves docket.txt at HEAD:
+// A record commit that fails after the ff-push leaves docket.md at HEAD:
 // the pending record owes no docket edit and no docket trailer, the
 // operator's docket writes go on, the walk drops the merged run's entry
 // with the one MoE-Docket-Removed receipt, and the resume then commits a
@@ -207,7 +207,7 @@ func walkDropsLeftEntries(t *testing.T, root string) string {
 func TestPendingMergeRecordLeavesTheDocketWritable(t *testing.T) {
 	f, key, lift := pendingDocketFixture(t)
 
-	assertDocketSettledAt(t, f.root, "beta/before\n"+key+"\nbeta/after\n")
+	assertDocketSettledAt(t, f.root, "- beta/before\n- "+key+"\n- beta/after\n")
 	p := readPendingRecord(t, f)
 	if slices.Contains(p.Paths, docket.FileName) || strings.Contains(p.Msg, "MoE-Docket") {
 		t.Fatalf("pending record still carries the docket drop: paths=%v\n%s", p.Paths, p.Msg)
@@ -225,12 +225,12 @@ func TestPendingMergeRecordLeavesTheDocketWritable(t *testing.T) {
 		t.Fatalf("docket rm while the record is pending: exit=%d\nstdout=%s\nstderr=%s", code, stdout, stderr)
 	}
 	assertDocketTrailers(t, f.root, "HEAD", "MoE-Docket-Removed: beta/after")
-	assertDocketSettledAt(t, f.root, "beta/before\n"+key+"\n")
+	assertDocketSettledAt(t, f.root, "- beta/before\n- "+key+"\n")
 
 	// So does the heartbeat's drop of the merged run's entry.
 	drop := walkDropsLeftEntries(t, f.root)
 	assertDocketTrailers(t, f.root, drop, "MoE-Docket-Removed: "+key)
-	assertDocketSettledAt(t, f.root, "beta/before\n")
+	assertDocketSettledAt(t, f.root, "- beta/before\n")
 	if !pendingRecordExists(f) {
 		t.Fatal("the walk cleared the pending marker")
 	}
@@ -254,7 +254,7 @@ func TestPendingMergeRecordLeavesTheDocketWritable(t *testing.T) {
 	if sha := push.MergedSHA(f.root, f.projectID, f.runID); sha != f.tipSHA {
 		t.Fatalf("MoE-Merged after resume: want %s, got %q", f.tipSHA, sha)
 	}
-	assertDocketSettledAt(t, f.root, "beta/before\n")
+	assertDocketSettledAt(t, f.root, "- beta/before\n")
 }
 
 // A resume before any walk records the merge without the docket, and the
@@ -270,11 +270,11 @@ func TestPendingMergeRecordResumeBeforeTheWalk(t *testing.T) {
 		t.Fatalf("resumed record %q changes %s", record, files)
 	}
 	assertDocketTrailers(t, f.root, record)
-	assertDocketSettledAt(t, f.root, "beta/before\n"+key+"\nbeta/after\n")
+	assertDocketSettledAt(t, f.root, "- beta/before\n- "+key+"\n- beta/after\n")
 
 	drop := walkDropsLeftEntries(t, f.root)
 	assertDocketTrailers(t, f.root, drop, "MoE-Docket-Removed: "+key)
-	assertDocketSettledAt(t, f.root, "beta/before\nbeta/after\n")
+	assertDocketSettledAt(t, f.root, "- beta/before\n- beta/after\n")
 }
 
 // moveHeadOnClose installs a commit-msg hook that, for the close commit
@@ -294,7 +294,7 @@ func moveHeadOnClose(t *testing.T, root, tree string) {
 }
 
 // A close whose commit outcome is unknown keeps run.json flipped for
-// reconciliation but restores docket.txt from HEAD, so the docket stays
+// reconciliation but restores docket.md from HEAD, so the docket stays
 // writable. When the close did not land, HEAD still lists the entry.
 func TestUnknownCloseOutcomeRestoresTheDocket(t *testing.T) {
 	root := seedCloseFixture(t, "tele", "lost", "sdlc", run.StatusInProgress)
@@ -313,7 +313,7 @@ func TestUnknownCloseOutcomeRestoresTheDocket(t *testing.T) {
 	if md, err := run.Load(root, "tele", "lost"); err != nil || md.Status != run.StatusClosed {
 		t.Fatalf("run.json after an unknown outcome: %+v %v", md, err)
 	}
-	assertDocketSettledAt(t, root, "tele/before\ntele/lost\ntele/after\n")
+	assertDocketSettledAt(t, root, "- tele/before\n- tele/lost\n- tele/after\n")
 	gittest.Run(t, root, "config", "--unset", "core.hooksPath")
 	if code := Run([]string{"docket", "rm", "tele/before"}, &out, &errb); code != 0 {
 		t.Fatalf("docket rm after an unknown close outcome: %s", errb.String())
@@ -337,10 +337,10 @@ func TestUnknownCloseOutcomeKeepsALandedDrop(t *testing.T) {
 	if !strings.Contains(errb.String(), git.ErrCommitOutcomeUnknown.Error()) {
 		t.Fatalf("close did not report an unknown outcome:\n%s", errb.String())
 	}
-	if got := gittest.Output(t, root, "show", "HEAD:"+docket.FileName); got != "tele/before\ntele/after" {
+	if got := gittest.Output(t, root, "show", "HEAD:"+docket.FileName); got != "- tele/before\n- tele/after" {
 		t.Fatalf("HEAD docket = %q, want the drop landed", got)
 	}
-	assertDocketSettledAt(t, root, "tele/before\ntele/after\n")
+	assertDocketSettledAt(t, root, "- tele/before\n- tele/after\n")
 }
 
 // Reconciling a docketed pushed run drops its entry in the sync commit,
@@ -366,7 +366,7 @@ func TestReconcileDropsDocketEntry(t *testing.T) {
 				t.Fatalf("HEAD is not the sync commit:\n%s", lastCommitMessage(t, f.root))
 			}
 			assertSettledIn(t, f.root, "HEAD", filepath.Join(run.Dir(f.projectID, f.runID), "run.json"),
-				"tele/before\ntele/after\n", "MoE-Docket-Removed: "+key)
+				"- tele/before\n- tele/after\n", "MoE-Docket-Removed: "+key)
 		})
 	}
 }
@@ -387,7 +387,7 @@ func TestServeCloseDropsDocketEntry(t *testing.T) {
 		t.Fatalf("close: %d %s", rr.Code, rr.Body.String())
 	}
 	assertSettledIn(t, root, "HEAD", filepath.Join(run.Dir("tele", "web-close"), "run.json"),
-		"tele/before\ntele/after\n", "MoE-Docket-Removed: tele/web-close")
+		"- tele/before\n- tele/after\n", "MoE-Docket-Removed: tele/web-close")
 
 	board := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(board, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -403,7 +403,7 @@ func TestServeCloseDropsDocketEntry(t *testing.T) {
 }
 
 // A record that fails before its commit, after the flip wrote the docket
-// drop, restores docket.txt the same way.
+// drop, restores docket.md the same way.
 func TestPendingMergeRecordBeforeCommitRestoresTheDocket(t *testing.T) {
 	f := newPushFixture(t)
 	key := f.projectID + "/" + f.runID
@@ -418,7 +418,7 @@ func TestPendingMergeRecordBeforeCommitRestoresTheDocket(t *testing.T) {
 		t.Fatalf("expected the ff-push to land and the record to fail before its commit: exit=%d\n%s", code, stderr)
 	}
 	t.Logf("push stderr:\n%s", stderr)
-	assertDocketSettledAt(t, f.root, "tele/before\n"+key+"\ntele/after\n")
+	assertDocketSettledAt(t, f.root, "- tele/before\n- "+key+"\n- tele/after\n")
 	if p := readPendingRecord(t, f); slices.Contains(p.Paths, docket.FileName) || strings.Contains(p.Msg, "MoE-Docket") {
 		t.Fatalf("pending record still carries the docket drop: paths=%v\n%s", p.Paths, p.Msg)
 	}

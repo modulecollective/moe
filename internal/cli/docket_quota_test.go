@@ -311,7 +311,7 @@ func TestDocketQuotaRetryProjectsAdvancePastReopenedDesign(t *testing.T) {
 func expectReadOnlyQuotaWalk(t *testing.T, root, reason string) {
 	t.Helper()
 	head := gittest.Output(t, root, "rev-parse", "HEAD")
-	walk := walkDocket(mustBoardScan(t, root), parseEntries(t, "moe/head\n"), nil)
+	walk := walkDocket(mustBoardScan(t, root), parseEntries(t, "- moe/head\n"), nil)
 	if reason == "" {
 		if walk.Picked() == nil {
 			t.Fatalf("head should be eligible: %s", walk.Summary())

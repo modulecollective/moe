@@ -83,7 +83,7 @@ func TestDocketAddRefusals(t *testing.T) {
 		}
 		assertDocketTrailers(t, root, "HEAD", tc.trailers...)
 	}
-	if doc, _ := docket.Read(root); string(doc.Body) != "moe/spark\nmoe/work\n" {
+	if doc, _ := docket.Read(root); string(doc.Body) != "- moe/spark\n- moe/work\n" {
 		t.Fatalf("docket = %q", doc.Body)
 	}
 	if stdout.String() != "docket: moe/spark at 1 of 2\n" {
@@ -162,7 +162,7 @@ func TestDocketMembershipViaWebAndChat(t *testing.T) {
 	}
 }
 
-// A web post changes the real docket.txt in one commit; a stale hash or an
+// A web post changes the real docket.md in one commit; a stale hash or an
 // entry that is not on the docket writes nothing.
 func TestEditServeDocketWritesTheFile(t *testing.T) {
 	root := walkBoard(t)
@@ -175,7 +175,7 @@ func TestEditServeDocketWritesTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc, _ := docket.Read(root)
-	if string(doc.Body) != "moe/b\nmoe/a\n" {
+	if string(doc.Body) != "- moe/b\n- moe/a\n" {
 		t.Fatalf("after move to the end: %q", doc.Body)
 	}
 	if subj := gittest.Output(t, root, "log", "-1", "--format=%s"); subj != "Docket: move moe/a" {
@@ -206,7 +206,7 @@ func TestEditServeDocketWritesTheFile(t *testing.T) {
 	if err := editServeDocket(root, doc.Hash, serve.DocketOp{Action: "add", Ref: "beta/c", Before: "moe/a"}); err != nil {
 		t.Fatal(err)
 	}
-	if doc, _ := docket.Read(root); string(doc.Body) != "moe/b\nbeta/c\nmoe/a\n" {
+	if doc, _ := docket.Read(root); string(doc.Body) != "- moe/b\n- beta/c\n- moe/a\n" {
 		t.Fatalf("after add: %q", doc.Body)
 	}
 	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: beta/c")
@@ -235,14 +235,14 @@ func TestDocketEditOffersWhatIsNotOnTheDocket(t *testing.T) {
 	docketRuns(t, root, "moe/a", "moe/b")
 	doc, _ := docket.Read(root)
 	buf := docketEditBuffer(root, doc)
-	want := docketEditStub + "\nmoe/a\nmoe/b\n" +
-		"\n# --- runs in progress, not on the docket ---\n# beta/c\n# beta/spark\n" +
-		"\n# --- pushed runs, not on the docket ---\n# beta/d\n"
+	want := docketEditStub + "\n- moe/a\n- moe/b\n" +
+		"\n// --- runs in progress, not on the docket ---\n// - beta/c\n// - beta/spark\n" +
+		"\n// --- pushed runs, not on the docket ---\n// - beta/d\n"
 	if buf != want {
 		t.Fatalf("edit buffer:\n%s\nwant:\n%s", buf, want)
 	}
 
-	edited := strings.NewReplacer("moe/a\n", "# moe/a\n", "# beta/spark\n", "beta/spark\n", "# beta/c\n", "beta/c\n").Replace(buf)
+	edited := strings.NewReplacer("- moe/a\n", "// - moe/a\n", "// - beta/spark\n", "- beta/spark\n", "// - beta/c\n", "- beta/c\n").Replace(buf)
 	seen := fakeChoreEditor(t, edited)
 	t.Chdir(root)
 	head := gittest.HeadSHA(t, root)
@@ -254,7 +254,7 @@ func TestDocketEditOffersWhatIsNotOnTheDocket(t *testing.T) {
 		t.Fatalf("the editor was handed:\n%s", got)
 	}
 	after, _ := docket.Read(root)
-	if string(after.Body) != "moe/b\nbeta/c\nbeta/spark\n" {
+	if string(after.Body) != "- moe/b\n- beta/c\n- beta/spark\n" {
 		t.Fatalf("after edit: %q", after.Body)
 	}
 	if n := gittest.Output(t, root, "rev-list", "--count", head+"..HEAD"); n != "1" {
@@ -263,17 +263,20 @@ func TestDocketEditOffersWhatIsNotOnTheDocket(t *testing.T) {
 	assertDocketTrailers(t, root, "HEAD", "MoE-Docket-Added: beta/c", "MoE-Docket-Added: beta/spark", "MoE-Docket-Removed: moe/a")
 
 	// A refused line writes nothing and keeps the edit.
-	fakeChoreEditor(t, "moe/b\nmoe/bet\n")
+	fakeChoreEditor(t, "- moe/b\n- moe/bet\n")
 	stderr.Reset()
 	if code := runDocketEdit(nil, &stdout, &stderr); code == 0 || !strings.Contains(stderr.String(), "(moe/bet): is a run of the intent workflow") || !strings.Contains(stderr.String(), "your edit is kept at") {
 		t.Fatalf("refused edit: %d %s", code, &stderr)
 	}
 	for body, want := range map[string]string{
-		"moe/b\n_cabinet/old\n":      "docket line 2 (_cabinet/old)",
-		"moe/b to:design\n":          `docket line 1 (moe/b to:design): unexpected "to:design" after the reference`,
-		"moe/b\nmoe/b\n":             "docket line 2 (moe/b): duplicate of line 1",
-		"moe/b soon\n":               `unexpected "soon"`,
-		"moe/b\nbeta/nothing-here\n": "docket line 2 (beta/nothing-here): names no run",
+		"- moe/b\n- _cabinet/old\n":      "docket line 2 (- _cabinet/old)",
+		"- moe/b to:design\n":            `docket line 1 (- moe/b to:design): unexpected "to:design" after the reference`,
+		"moe/b\n":                        "docket line 1 (moe/b): is a bare reference; write it as a bullet",
+		"- moe/b\n# Release prep\n":      "docket line 2 (# Release prep): the docket is a flat list",
+		"- moe/b\n> a note\n":            "docket line 2 (> a note): the docket is a flat list",
+		"- moe/b\n- moe/b\n":             "docket line 2 (moe/b): duplicate of line 1",
+		"- moe/b soon\n":                 `unexpected "soon"`,
+		"- moe/b\n- beta/nothing-here\n": "docket line 2 (beta/nothing-here): names no run",
 	} {
 		fakeChoreEditor(t, body)
 		stderr.Reset()

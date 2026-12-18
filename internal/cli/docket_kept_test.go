@@ -35,7 +35,7 @@ func TestOpenPRHoldsItsProjectsDocketEntries(t *testing.T) {
 		trailers.Block{Run: "dep-fix", Project: "beta", Workflow: sdlcWorkflow, PR: heldPRURL}.String())
 	want := "is held — beta/dep-fix's PR " + heldPRURL + " awaits merge"
 
-	for _, body := range []string{"beta/c\nmoe/a\n", "beta/spark\nmoe/a\n"} {
+	for _, body := range []string{"- beta/c\n- moe/a\n", "- beta/spark\n- moe/a\n"} {
 		w := walkDocket(mustBoardScan(t, root), parseEntries(t, body), nil)
 		if w.Picked() != nil || w.Items[0].State != docketHeld || w.Items[0].Reason != want || w.Items[1].State != docketQueued {
 			t.Fatalf("%q: %+v", body, w.Items)
@@ -48,7 +48,7 @@ func TestOpenPRHoldsItsProjectsDocketEntries(t *testing.T) {
 	}
 
 	setRunStatus(t, root, "beta", "dep-fix", run.StatusMerged)
-	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "beta/c\nmoe/a\n"), nil); w.Picked() == nil || w.Picked().Entry.Key() != "beta/c" {
+	if w := walkDocket(mustBoardScan(t, root), parseEntries(t, "- beta/c\n- moe/a\n"), nil); w.Picked() == nil || w.Picked().Entry.Key() != "beta/c" {
 		t.Fatalf("a merged PR still holds its project: %+v", w.Items)
 	}
 }
@@ -148,16 +148,16 @@ func TestEveryDocketRideCommitCarriesConsent(t *testing.T) {
 		return subjects
 	}
 
-	if got := ride(t, "moe/gone\nmoe/spark\n"); len(got) != 1 || got[0] != "Docket: drop moe/gone" {
+	if got := ride(t, "- moe/gone\n- moe/spark\n"); len(got) != 1 || got[0] != "Docket: drop moe/gone" {
 		t.Fatalf("drop: %q", got)
 	}
-	if doc, _ := docket.Read(root); string(doc.Body) != "moe/spark\n" {
+	if doc, _ := docket.Read(root); string(doc.Body) != "- moe/spark\n" {
 		t.Fatalf("the parked run's entry changed: %q", doc.Body)
 	}
 	if s := strings.Join(kickStages(*stages), " "); !strings.Contains(s, "spark:design") {
 		t.Fatalf("the parked run did not ride from design: %v", s)
 	}
-	if got := ride(t, "beta/done\n"); len(got) != 1 || !strings.HasPrefix(got[0], "Advance design") {
+	if got := ride(t, "- beta/done\n"); len(got) != 1 || !strings.HasPrefix(got[0], "Advance design") {
 		t.Fatalf("advance: %q", got)
 	}
 	if s := strings.Join(kickStages(*stages), " "); !strings.Contains(s, "done:build") || strings.Contains(s, "done:design") {

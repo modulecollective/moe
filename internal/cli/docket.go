@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/modulecollective/moe/internal/actionorigin"
+	"github.com/modulecollective/moe/internal/backlog"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/project"
@@ -32,8 +33,9 @@ func init() {
 	g.Default = "list"
 	g.Register(&command{Shared: []sharedOperation{docketListOperation}, Name: "list", Summary: "list docket entries with each one's state", Run: runDocketList})
 	g.Register(&command{Shared: []sharedOperation{docketAddOperation}, Name: "add", Summary: "append or place an entry (add <project>/<slug> [--before <ref>])", Run: runDocketAdd})
-	g.Register(&command{Shared: []sharedOperation{docketRmOperation}, Name: "rm", Summary: "remove an entry (rm <project>/<slug>)", Run: runDocketRm})
+	g.Register(&command{Shared: []sharedOperation{docketRmOperation}, Name: "rm", Summary: "remove an entry (rm <project>/<slug> [--group <name> [--subgroup <name>] [--before <ref>]])", Run: runDocketRm})
 	g.Register(&command{CLIOnly: true, Name: "edit", Summary: "edit the docket in $EDITOR and apply it as one write", Run: runDocketEdit})
+	g.Register(&command{CLIOnly: true, Name: "migrate", Summary: "convert the old docket.txt to docket.md, once, with serve stopped", Run: runDocketMigrate})
 	g.Register(&command{CLIOnly: true, Name: "ride", Summary: "refresh the journal, walk the docket once and ride the pick", Run: runDocketRide})
 	registerGroup(g)
 }
@@ -153,12 +155,48 @@ var docketAddOperation = runOperation(runArgument{fields: runRef.fields, also: [
 		return conversationDocketWrite(root, "add", q, a, origin, recovering)
 	}))
 
-var docketRmOperation = runOperation(runRef, sharedMutation("", "Remove an exact entry from the docket on an explicit request. A ride in flight keeps going; a run nothing runs and that asks nothing goes back to the backlog.",
-	properties{}, nil,
-	func(q docketEntryRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
-	func(_ context.Context, root string, q docketEntryRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
-		return conversationDocketWrite(root, "rm", q, a, origin, recovering)
+type docketRmRequest struct {
+	Project  string `json:"project"`
+	Run      string `json:"run"`
+	Group    string `json:"group,omitempty"`
+	Subgroup string `json:"subgroup,omitempty"`
+	Before   string `json:"before,omitempty"`
+}
+
+var docketRmOperation = runOperation(runArgument{fields: runRef.fields, also: []string{"before"}}, sharedMutation("", "Remove an exact entry from the docket on an explicit request. A ride in flight keeps going; a run nothing runs and that asks nothing goes back to the backlog, to its saved position. group (Ungrouped for the list under no heading), with optional subgroup and before (a run in that list), instead places it there in the same write; that needs a run that would land in the Backlog now.",
+	properties{"group": textProperty, "subgroup": textProperty, "before": textProperty}, nil,
+	func(q docketRmRequest) (string, error) { return qualifiedTarget(q.Project, q.Run) },
+	func(_ context.Context, root string, q docketRmRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
+		if q.Group == "" {
+			if q.Subgroup != "" || q.Before != "" {
+				return conversation.ActionResult{}, refusal.Mark(errors.New("docket: subgroup and before need group"))
+			}
+			return conversationDocketWrite(root, "rm", docketEntryRequest{Project: q.Project, Run: q.Run}, a, origin, recovering)
+		}
+		bound, err := origin.Bind(struct {
+			Kind   string
+			Target docketRmRequest
+		}{"docket-rm", q})
+		if err != nil {
+			return conversation.ActionResult{}, err
+		}
+		if origin != nil {
+			bound.ConversationTarget = "docket-rm/" + a.Target
+		}
+		if recovering {
+			return recoverOrigin(root, "docket", bound, a.Target)
+		}
+		if err := returnToBacklog(root, docketReturnOp(a.Target, q.Group, q.Subgroup, q.Before), bound); err != nil {
+			return conversation.ActionResult{}, err
+		}
+		return conversation.ActionResult{State: "recorded", Reference: a.Target, Detail: "Undocketed and placed in the Backlog; nothing was started."}, nil
 	}))
+
+// docketReturnOp is the directed return the CLI and conversation ask for,
+// against the current revisions.
+func docketReturnOp(ref, group, subgroup, before string) backlogOp {
+	return backlogOp{Action: "return", Ref: ref, To: backlog.Place{Group: strings.TrimSpace(group), Subgroup: strings.TrimSpace(subgroup)}, Before: strings.TrimSpace(before)}
+}
 
 func conversationDocketWrite(root, verb string, q docketEntryRequest, a conversation.Action, origin *actionorigin.Origin, recovering bool) (conversation.ActionResult, error) {
 	bound, err := origin.Bind(struct {
@@ -304,11 +342,26 @@ func runDocketAdd(args []string, stdout, stderr io.Writer) int {
 }
 
 func runDocketRm(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 {
-		moePrintln(stderr, "usage: moe docket rm <project>/<slug>")
+	fs := flag.NewFlagSet("docket rm", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	group := fs.String("group", "", "place the run in this Backlog group (Ungrouped for none)")
+	sub := fs.String("subgroup", "", "with --group: place it in this subgroup")
+	before := fs.String("before", "", "with --group: place it before this run in the destination")
+	fs.Usage = func() {
+		moePrintln(stderr, "usage: moe docket rm <project>/<slug> [--group <name> [--subgroup <name>] [--before <project>/<slug>]]")
+		moePrintln(stderr, "")
+		moePrintln(stderr, "Removes an entry. The run returns to its saved Backlog position; --group")
+		moePrintln(stderr, "places it in that group instead, in the same write.")
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
 		return 2
 	}
-	p, s, err := docket.SplitRef(args[0])
+	if fs.NArg() != 1 || *group == "" && (*sub != "" || *before != "") {
+		fs.Usage()
+		return 2
+	}
+	p, s, err := docket.SplitRef(fs.Arg(0))
 	if err != nil {
 		moePrintf(stderr, "docket rm: %v\n", err)
 		return 2
@@ -318,6 +371,14 @@ func runDocketRm(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	key := p + "/" + s
+	if *group != "" {
+		if err := returnToBacklog(root, docketReturnOp(key, *group, *sub, *before), trailers.Block{}); err != nil {
+			moePrintf(stderr, "docket rm: %v\n", err)
+			return 1
+		}
+		moePrintf(stdout, "docket: removed %s to %s\n", key, backlog.Place{Group: *group, Subgroup: *sub})
+		return 0
+	}
 	if _, err := docketWrite(root, "", "Docket: remove "+key, trailers.Block{}, func(cur []docket.Entry) ([]docket.Entry, error) {
 		return docketRemove(cur, key)
 	}); err != nil {
@@ -328,15 +389,15 @@ func runDocketRm(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-const docketEditStub = `# One entry per line: <project>/<slug>
-# Only the first entry starts; while it cannot, nothing below it does.
-# Lines starting with # are dropped before the docket is written.
+const docketEditStub = `// One entry per line: - <project>/<slug>
+// Only the first entry starts; while it cannot, nothing below it does.
+// Lines starting with // are dropped before the docket is written.
 `
 
 // docketEditBuffer is the text `moe docket edit` opens: the stub, the
 // docket's entries, then every run not on it as commented-out
-// lines, so moving work on is deleting a "# " and moving it off is
-// commenting a line out.
+// bullets, so moving work on is deleting a "// " and moving it off is
+// commenting a bullet out.
 func docketEditBuffer(root string, doc docket.Doc) string {
 	var b strings.Builder
 	b.WriteString(docketEditStub)
@@ -347,9 +408,9 @@ func docketEditBuffer(root string, doc docket.Doc) string {
 		if len(g.refs) == 0 {
 			continue
 		}
-		fmt.Fprintf(&b, "\n# --- %s, not on the docket ---\n", g.label)
+		fmt.Fprintf(&b, "\n// --- %s, not on the docket ---\n", g.label)
 		for _, ref := range g.refs {
-			b.WriteString("# " + ref + "\n")
+			b.WriteString("// - " + ref + "\n")
 		}
 	}
 	return b.String()
@@ -414,14 +475,7 @@ func runDocketEdit(args []string, stdout, stderr io.Writer) int {
 		}
 		return code
 	}
-	var kept []string
-	for line := range strings.SplitSeq(body, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "#") {
-			line = ""
-		}
-		kept = append(kept, line)
-	}
-	next, err := docket.Parse([]byte(strings.Join(kept, "\n")))
+	next, err := docket.Parse([]byte(docket.StripEditorComments(body)))
 	if err == nil {
 		_, err = docketWrite(root, doc.Hash, "Docket: edit", trailers.Block{}, func([]docket.Entry) ([]docket.Entry, error) {
 			return next, nil
@@ -434,6 +488,37 @@ func runDocketEdit(args []string, stdout, stderr io.Writer) int {
 	}
 	_ = os.RemoveAll(filepath.Dir(tmp))
 	moePrintln(stdout, "docket: written")
+	return 0
+}
+
+func runDocketMigrate(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 0 {
+		moePrintln(stderr, "usage: moe docket migrate")
+		moePrintln(stderr, "")
+		moePrintln(stderr, "Converts docket.txt (one bare <project>/<slug> per line) to docket.md")
+		moePrintln(stderr, "(one - <project>/<slug> bullet per line) in one commit. Stop `moe serve`")
+		moePrintln(stderr, "and every older moe first. A second run is a no-op.")
+		return 2
+	}
+	root, err := findRoot(stderr)
+	if err != nil {
+		return 1
+	}
+	var res docket.Result
+	err = repolock.With(root, repolock.Options{Purpose: "docket"}, func() error {
+		var err error
+		res, err = docket.Migrate(root)
+		return err
+	})
+	if err != nil {
+		moePrintf(stderr, "docket migrate: %v\n", err)
+		return 1
+	}
+	if !res.Changed {
+		moePrintf(stdout, "docket: nothing to migrate (%s is absent)\n", docket.LegacyFileName)
+		return 0
+	}
+	moePrintf(stdout, "docket: migrated %d entries to %s\n", len(res.Doc.Entries), docket.FileName)
 	return 0
 }
 
@@ -496,6 +581,12 @@ func docketRide(root string, stdout, stderr io.Writer) int {
 		if errors.Is(err, context.Canceled) {
 			return exitInterrupted
 		}
+		return 1
+	}
+	// An unmigrated docket.txt would read as an empty docket: refuse
+	// before bookkeeping opens chores it could not append.
+	if _, err := docket.Read(root); errors.Is(err, docket.ErrLegacy) {
+		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
 	docketBookkeeping(root, stdout, stderr)

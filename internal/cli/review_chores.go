@@ -12,7 +12,6 @@ import (
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/docket"
-	"github.com/modulecollective/moe/internal/journal"
 	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/repolock"
 	"github.com/modulecollective/moe/internal/run"
@@ -168,14 +167,11 @@ func reviewAbsenceAdmission(root string, d chore.Definition) (*run.Metadata, boo
 	if err != nil || ownership.spent {
 		return nil, false, err
 	}
-	body, _, err := journal.Read(root, docket.FileName)
+	doc, err := docket.ReadLocked(root)
 	if err != nil {
 		return nil, false, err
 	}
-	entries, err := docket.Parse(body)
-	if err != nil {
-		return nil, false, err
-	}
+	entries := doc.Entries
 	owner := ownership.open
 	if owner == nil {
 		if docket.IndexOf(entries, d.Key()) >= 0 {

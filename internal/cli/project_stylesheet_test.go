@@ -99,7 +99,7 @@ func TestProjectStylesheetStageAdmissions(t *testing.T) {
 		t.Fatalf("saved binding = %q, want claude", md.Agent)
 	}
 	turn("tele/aim", "intent", "codex", "local-x", "", "intent", "edit", "--chat", "tele/aim")
-	gittest.WriteAndCommit(t, root, docket.FileName, "tele/ride\n", "docket the ride")
+	gittest.WriteAndCommit(t, root, docket.FileName, "- tele/ride\n", "docket the ride")
 	turn("tele/ride", "design", "codex", "design-x", blocked, "docket", "ride")
 
 	server, err := serve.New(serveOptions(root, io.Discard, io.Discard))
