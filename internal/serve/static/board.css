@@ -61,6 +61,5 @@ html:not(.js) [data-run-menu] { display: none; }
 @keyframes bl-landed { from { background: var(--hover); } to { background: transparent; } }
 .bl-landed { animation: bl-landed 1s ease-out; }
 @media (prefers-reduced-motion: reduce) { .bl-landed { background: var(--hover); } }
-/* Without script the group menu shows its Edit form in place. */
+/* Without script Edit group has no form to open. */
 html:not(.js) [data-bl-edit] { display: none; }
-html:not(.js) .bl-edit[hidden] { display: grid; }
