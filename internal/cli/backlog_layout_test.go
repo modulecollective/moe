@@ -774,3 +774,27 @@ func TestNoteSaveSurvivesADocketReorder(t *testing.T) {
 		t.Fatalf("stale note save: %d %s", rec.Code, loc)
 	}
 }
+
+// The layout joins rows by the full key: beta/a, captured after the
+// layout was saved and sharing moe/a's slug, is unlisted and leads the
+// Backlog, while moe/a keeps its saved heading.
+func TestLayoutJoinsRowsByFullKey(t *testing.T) {
+	root := walkBoard(t)
+	gittest.WriteAndCommit(t, root, backlog.FileName, "# G\n- moe/a\n", "layout")
+	if _, err := run.New(root, "beta", run.Options{ID: "a", Workflow: "sdlc", SeedDocs: map[string]string{"design": "# later\n"}}); err != nil {
+		t.Fatal(err)
+	}
+	snap := gatherBoard(t, root, dashFilter{})
+	keys := backlogKeys(snap.Rows)
+	if len(keys) != 5 || keys[0] != "beta/a" || keys[4] != "moe/a" {
+		t.Fatalf("backlog %v", keys)
+	}
+	for _, r := range snap.Rows {
+		if r.Run == "a" && (r.Group == "G") != (r.Project == "moe") {
+			t.Fatalf("%s/%s under %q", r.Project, r.Run, r.Group)
+		}
+	}
+	if g, _ := snap.Backlog.View.Heading(backlog.Place{Group: "G"}); g.Count != 1 {
+		t.Fatalf("G counts %d", g.Count)
+	}
+}
