@@ -724,7 +724,6 @@ moe docket add <project>/<slug> [--before <project>/<slug>]
 moe docket rm <project>/<slug> [--group <name> [--subgroup <name>] [--before <project>/<slug>]]
 moe docket edit                                # the whole file in $EDITOR, applied as one write
 moe docket ride                                # the clock's step, by hand
-moe docket migrate                             # once, from an old docket.txt
 ```
 
 `moe docket add` appends a new entry, or with `--before` moves an entry ahead

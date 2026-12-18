@@ -9,9 +9,7 @@
 // stores: nothing off it is started by the clock.
 //
 // The bullet grammar is shared with the Backlog layout (backlog.md), which
-// also takes headings and notes; the docket takes bullets alone. A
-// bureaucracy still holding the old docket.txt refuses every read and write
-// until `moe docket migrate` converts it.
+// also takes headings and notes; the docket takes bullets alone.
 //
 // Update is a locked, atomic replace shared by the CLI, web page, conversation
 // and walker. Rewrite folds edits into another journal commit under the same
@@ -41,17 +39,8 @@ import (
 // FileName is the docket's path relative to the bureaucracy root.
 const FileName = "docket.md"
 
-// LegacyFileName is the docket's old path and bare-line format. Only
-// Migrate reads it; every other reader and writer refuses while it exists.
-const LegacyFileName = "docket.txt"
-
 // ErrStale refuses a write whose caller read an older docket.
 var ErrStale = errors.New("docket changed since it was read; refresh and try again")
-
-// ErrLegacy refuses a docket read or write while the old docket.txt is
-// still present: treating the missing docket.md as an empty queue would
-// lose the consent docket.txt records.
-var ErrLegacy = errors.New("docket: " + LegacyFileName + " is the old docket format; stop `moe serve` and run `moe docket migrate`")
 
 // Entry is one docket line.
 type Entry struct {
@@ -217,35 +206,6 @@ func Parse(body []byte) ([]Entry, error) {
 	return out, nil
 }
 
-// ParseLegacy reads docket.txt's old grammar, one bare reference per line,
-// strictly. Only Migrate calls it.
-func ParseLegacy(body []byte) ([]Entry, error) {
-	var out []Entry
-	seen := map[string]int{}
-	for i, raw := range strings.Split(string(body), "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" {
-			continue
-		}
-		fields := strings.Fields(line)
-		n := i + 1
-		p, s, err := SplitRef(fields[0])
-		if err != nil {
-			return nil, LineRefusal(LegacyFileName, n, line, "%v", err)
-		}
-		e := Entry{Project: p, Slug: s, Line: n}
-		if len(fields) > 1 {
-			return nil, LineRefusal(LegacyFileName, n, line, "unexpected %q after the reference", fields[1])
-		}
-		if first, dup := seen[e.Key()]; dup {
-			return nil, LineRefusal(LegacyFileName, n, line, "duplicate of line %d", first)
-		}
-		seen[e.Key()] = n
-		out = append(out, e)
-	}
-	return out, nil
-}
-
 // StripEditorComments blanks every line an editor buffer marks as a
 // comment ("//" at the margin, after spaces), keeping line numbers. A
 // "#" line is a heading, never a comment, so a group pasted into the
@@ -305,11 +265,6 @@ func IndexOf(entries []Entry, key string) int {
 // Read parses the checkout's docket without a lock, for readers: the walk,
 // the board, `moe docket`. Writers read under the lock through Update.
 func Read(root string) (Doc, error) {
-	if _, err := os.Lstat(filepath.Join(root, LegacyFileName)); err == nil {
-		return Doc{}, refusal.Mark(ErrLegacy)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return Doc{}, fmt.Errorf("docket: %w", err)
-	}
 	body, err := os.ReadFile(filepath.Join(root, FileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return Doc{Hash: hash(nil)}, nil
@@ -471,7 +426,7 @@ func Settle(root string, tr *trailers.Block, key string) ([]byte, bool, error) {
 }
 
 // ReadLocked is the committed docket for a writer holding the repository
-// lock, refused while docket.txt is still present.
+// lock.
 func ReadLocked(root string) (Doc, error) {
 	body, err := readLocked(root)
 	if err != nil {
@@ -485,56 +440,8 @@ func ReadLocked(root string) (Doc, error) {
 }
 
 func readLocked(root string) ([]byte, error) {
-	if _, legacy, err := journal.Read(root, LegacyFileName); err != nil {
-		return nil, err
-	} else if legacy {
-		return nil, refusal.Mark(ErrLegacy)
-	}
 	body, _, err := journal.Read(root, FileName)
 	return body, err
-}
-
-// Migrate converts docket.txt to docket.md in one journal commit: the same
-// keys in the same order, and the old path deleted. It records no
-// membership change, because none happened. Starting with no docket.txt
-// is a no-op whether or not docket.md exists; both present, or a
-// malformed docket.txt, refuses without writing. The caller holds the
-// repository lock.
-func Migrate(root string) (Result, error) {
-	old, legacy, err := journal.Read(root, LegacyFileName)
-	if err != nil {
-		return Result{}, err
-	}
-	cur, exists, err := journal.Read(root, FileName)
-	if err != nil {
-		return Result{}, err
-	}
-	if !legacy {
-		entries, err := Parse(cur)
-		if err != nil {
-			return Result{}, err
-		}
-		return Result{Doc: Doc{Entries: entries, Hash: hash(cur), Body: cur}}, nil
-	}
-	if exists {
-		return Result{}, refusal.Mark(fmt.Errorf("docket: both %s and %s exist; keep one by hand, then migrate", LegacyFileName, FileName))
-	}
-	entries, err := ParseLegacy(old)
-	if err != nil {
-		return Result{}, err
-	}
-	out, parsed, err := checkedFormat(entries)
-	if err != nil {
-		return Result{}, err
-	}
-	committed, err := journal.Commit(root, journal.Change{
-		Message: "Docket: migrate " + LegacyFileName + " to " + FileName,
-		Files:   map[string][]byte{FileName: out, LegacyFileName: nil},
-	})
-	if err != nil {
-		return Result{}, err
-	}
-	return Result{Doc: Doc{Entries: parsed, Hash: hash(out), Body: out}, Changed: committed.Changed, Commit: committed.Commit}, nil
 }
 
 func recordMembership(tr *trailers.Block, current, next []Entry) {

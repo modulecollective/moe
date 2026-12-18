@@ -130,9 +130,7 @@ journal activity in that project and workflow.
   [--subgroup <name>] [--before <project>/<slug>]]` and `moe docket edit` read
   and change the [docket](workflows.md#docket), `docket.md`, the one list of
   what the machine may start, worked strictly from the top. `moe docket ride`
-  walks it once and rides the pick, the heartbeat's step by hand. `moe docket
-  migrate` converts an old `docket.txt`; see [After An
-  Upgrade](#after-an-upgrade).
+  walks it once and rides the pick, the heartbeat's step by hand.
 - `moe backlog [list]`, `moe backlog edit` and `moe backlog docket <group>
   [--subgroup <name>] [--before <project>/<slug>]` read and arrange the
   Backlog's [groups](workflows.md#groups) in `backlog.md`, and put a group's
@@ -1148,19 +1146,6 @@ is the action, and `moe sdlc reopen` is unchanged.
 
 `moe ui` is gone, with no alias: use the web UI (`moe serve`). A
 `.moe/ui-drafts/` directory left by its chat drafts is safe to delete.
-
-The docket is `docket.md` now, one `- <project>/<slug>` bullet per entry. While
-the old `docket.txt` exists, every docket command, the Board's docket and
-Backlog writes, `moe backlog`, `moe docket ride` and the heartbeat refuse with
-the upgrade instruction rather than read an empty docket. Stop `moe serve` and
-any older binary, then run `moe docket migrate` once: it converts the entries
-in order, leaving entries included, and deletes `docket.txt` in one commit with
-no docket receipts. Running it again, or with neither file, changes nothing. It
-refuses when both files exist, when `docket.txt` has local edits, or on a line
-it cannot read: a line that still carries `to:<stage>` or `blocks` is refused
-with its line number. Edit `docket.txt` so each line is only `<project>/<slug>`,
-commit it, and migrate again. Order does what `blocks` did, since only the top
-entry starts. See [the docket](workflows.md#docket) for the rest.
 
 `moe input answer` is gone: `moe input add <project>/<run>` answers a run that
 is waiting for input.

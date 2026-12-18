@@ -220,8 +220,8 @@ The survey lasted ten days. Re-deriving the order each sweep meant an LLM turn
 deciding what the operator wanted next, a pulse project to hold its runs, tags
 to license each idea, a mode per project to fence it, and a design-only rung
 between them: five places that each said a little about consent. In December
-2026 all of it went for one file, `docket.txt`, whose order the operator sets
-and the heartbeat walks mechanically, one start per tick (`5e6cf12`,
+2026 all of it went for one file, the docket, whose order the operator sets and
+the heartbeat walks mechanically, one start per tick (`5e6cf12`,
 `convergence-and-chains`). The harness appends to it only under [rules the
 operator wrote or accepted](workflows.md#chores-reviews-and-a-red-branch). The
 judgments the survey made that needed an agent moved to the turn that already

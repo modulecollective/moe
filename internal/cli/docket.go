@@ -35,7 +35,6 @@ func init() {
 	g.Register(&command{Shared: []sharedOperation{docketAddOperation}, Name: "add", Summary: "append or place an entry (add <project>/<slug> [--before <ref>])", Run: runDocketAdd})
 	g.Register(&command{Shared: []sharedOperation{docketRmOperation}, Name: "rm", Summary: "remove an entry (rm <project>/<slug> [--group <name> [--subgroup <name>] [--before <ref>]])", Run: runDocketRm})
 	g.Register(&command{CLIOnly: true, Name: "edit", Summary: "edit the docket in $EDITOR and apply it as one write", Run: runDocketEdit})
-	g.Register(&command{CLIOnly: true, Name: "migrate", Summary: "convert the old docket.txt to docket.md, once, with serve stopped", Run: runDocketMigrate})
 	g.Register(&command{CLIOnly: true, Name: "ride", Summary: "refresh the journal, walk the docket once and ride the pick", Run: runDocketRide})
 	registerGroup(g)
 }
@@ -491,37 +490,6 @@ func runDocketEdit(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func runDocketMigrate(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 0 {
-		moePrintln(stderr, "usage: moe docket migrate")
-		moePrintln(stderr, "")
-		moePrintln(stderr, "Converts docket.txt (one bare <project>/<slug> per line) to docket.md")
-		moePrintln(stderr, "(one - <project>/<slug> bullet per line) in one commit. Stop `moe serve`")
-		moePrintln(stderr, "and every older moe first. A second run is a no-op.")
-		return 2
-	}
-	root, err := findRoot(stderr)
-	if err != nil {
-		return 1
-	}
-	var res docket.Result
-	err = repolock.With(root, repolock.Options{Purpose: "docket"}, func() error {
-		var err error
-		res, err = docket.Migrate(root)
-		return err
-	})
-	if err != nil {
-		moePrintf(stderr, "docket migrate: %v\n", err)
-		return 1
-	}
-	if !res.Changed {
-		moePrintf(stdout, "docket: nothing to migrate (%s is absent)\n", docket.LegacyFileName)
-		return 0
-	}
-	moePrintf(stdout, "docket: migrated %d entries to %s\n", len(res.Doc.Entries), docket.FileName)
-	return 0
-}
-
 func runDocketRide(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("docket ride", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -581,12 +549,6 @@ func docketRide(root string, stdout, stderr io.Writer) int {
 		if errors.Is(err, context.Canceled) {
 			return exitInterrupted
 		}
-		return 1
-	}
-	// An unmigrated docket.txt would read as an empty docket: refuse
-	// before bookkeeping opens chores it could not append.
-	if _, err := docket.Read(root); errors.Is(err, docket.ErrLegacy) {
-		moePrintf(stderr, "%v\n", err)
 		return 1
 	}
 	docketBookkeeping(root, stdout, stderr)
