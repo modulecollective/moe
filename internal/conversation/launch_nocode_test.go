@@ -78,7 +78,8 @@ func TestLaunchExitWithoutCodeSettlesAsFailure(t *testing.T) {
 			if tc.also != "" && !strings.Contains(got.Detail, tc.also) {
 				t.Fatalf("report = %+v, want the earlier evidence %q kept as context", got, tc.also)
 			}
-			if regexp.MustCompile(`exit \d|code \d|status \d|255`).MatchString(got.Detail) {
+			// The launch ID is a random digest that can itself contain "255".
+			if regexp.MustCompile(`exit \d|code \d|status \d|255`).MatchString(strings.ReplaceAll(got.Detail, l.ID, "")) {
 				t.Fatalf("report invented a numeric status: %q", got.Detail)
 			}
 			last := l.Events[len(l.Events)-1]
