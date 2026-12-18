@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/modulecollective/moe/internal/atomicfile"
 )
 
 // fakeRex is a stand-in `rex`: this test binary re-executed with
@@ -358,7 +360,10 @@ func fakeRexUpdate(dir string, fn func(*fakeRexState) error) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, body, 0o644)
+	// Cancelling a host kills its fakes mid-call, and even a wait poll
+	// rewrites the model. The kill also drops state.lock, so an in-place
+	// write could leave the next reader a truncated file.
+	return atomicfile.Write(path, body, 0o644)
 }
 
 func fakeRexAppend(dir, name, line string) {
