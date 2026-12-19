@@ -182,3 +182,161 @@ for (const canvas of [false, true]) {
     assert.deepEqual(page.navigations, []);
   });
 }
+
+// foldedPage is a writable Diff page over a DOM tree real enough for
+// placement: parents, siblings and slots. The textarea takes focus only when
+// no folded card hides it, as in a browser, and counts each focus it takes.
+function foldedPage({ wide = false, base = false } = {}) {
+  const slots = [];
+  const node = (props = {}) => {
+    const el = Object.defineProperties(element(), Object.getOwnPropertyDescriptors({
+      nodeType: 1, hidden: false, parentNode: null,
+      get nextElementSibling() {
+        const all = this.parentNode.children;
+        return all[all.indexOf(this) + 1] || null;
+      },
+      get parentElement() { return this.parentNode; },
+      insert(child, before) {
+        child.remove();
+        child.parentNode = this;
+        this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, child);
+      },
+      appendChild(child) { this.insert(child); },
+      prepend(child) { this.insert(child, this.children[0]); },
+      after(child) { this.parentNode.insert(child, this.nextElementSibling); },
+      remove() {
+        if (!this.parentNode) return;
+        this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1);
+        this.parentNode = null;
+      },
+      contains(other) {
+        for (; other; other = other.parentNode) if (other === this) return true;
+        return false;
+      },
+      closest(selector) {
+        for (let at = this; at; at = at.parentNode) if (selector.split(', ').some(s => at.is === s || at.also === s)) return at;
+        return null;
+      },
+      hasAttribute: () => false,
+    }));
+    return Object.assign(el, props);
+  };
+  const card = (f, path) => {
+    const head = node({ is: '.diff-file-head' });
+    head.classList.add('diff-file-head');
+    const file = node({
+      is: '.diff-file', also: 'details', open: true,
+      dataset: base ? { f, oldPath: path, path, base: 'c0', blob: 'b0' } : { f, path, status: 'M' },
+      hasAttribute: name => base && name === 'data-base-file',
+      querySelector: selector => selector === '.diff-file-head' ? head : null,
+    });
+    file.appendChild(head);
+    return { file, head };
+  };
+  const body = node();
+  const first = card('0', 'mod.go'), second = card('1', 'other.go');
+  const reader = node({ is: '.diff-reader', querySelector: () => first.file });
+  const button = node({ is: '[data-base-comment]' });
+  reader.appendChild(button);
+  reader.appendChild(first.file);
+  body.appendChild(reader);
+  body.appendChild(second.file);
+  body.querySelectorAll = selector => selector === '.diff-file' ? [first.file, second.file] : [];
+
+  const focused = [];
+  const text = node({
+    value: '',
+    focus(options) {
+      const details = this.closest('details');
+      if (!details || details.open) focused.push(options);
+    },
+  });
+  const controls = element();
+  const box = node({ hidden: true, querySelector: () => controls });
+  box.appendChild(text);
+  const aside = node();
+  aside.appendChild(box);
+  const list = node();
+  const layout = node({
+    dataset: { run: 'alpha/fix-it', comments: 'open' },
+    querySelector: selector => selector === '.comment-rail' ? aside : null,
+  });
+  const add = node(), quote = node(), error = node({ hidden: true });
+  const ids = {
+    'diff-layout': layout, 'diff-body': body, 'comment-rail': node({ querySelector: () => list }),
+    'comment-box': box, 'comment-box-text': text, 'comment-box-quote': quote, 'comment-box-error': error, 'comment-add': add,
+  };
+  const document = {
+    ...events(),
+    getElementById: id => ids[id] || null,
+    querySelector: () => null,
+    querySelectorAll: selector => selector === '.comment-slot' ? slots.filter(slot => slot.parentNode) : [],
+    createElement() {
+      const el = node();
+      Object.defineProperty(el, 'className', { set(name) { el.classList.add(name); if (name === 'comment-slot') slots.push(el); } });
+      return el;
+    },
+    createElementNS: () => node(),
+  };
+  const context = vm.createContext({
+    ...events(), document, location: new URL('http://moe.test/diff' + (base ? '?file=mod.go' : '')), URL, URLSearchParams,
+    matchMedia: () => ({ matches: wide, ...events() }), getSelection: () => null,
+    setTimeout: () => 1, clearTimeout() {}, setInterval() {},
+  });
+  for (const name of ['rail', 'diff']) vm.runInContext(scripts[name], context, { filename: name + '.js' });
+  return {
+    file: first.file, other: second.file, box, text, quote, error, aside, focused,
+    place: () => document.fire('moe:swapped'),
+    toggled: () => layout.fire('toggle', first.file),
+    comment(action) {
+      if (action === 'button') { document.fire('click', button); return; }
+      document.fire('mouseover', first.head);
+      assert.equal(add.hidden, false);
+      add.fire('click', add);
+    },
+  };
+}
+
+for (const { base, action } of [{ base: false, action: 'header' }, { base: true, action: 'header' }, { base: true, action: 'button' }]) {
+  const name = (base ? 'Base ' : 'patch ') + action;
+  test('commenting on a folded file opens its card under the header: ' + name, () => {
+    const page = foldedPage({ base });
+    page.file.open = page.other.open = false;
+    page.comment(action);
+    assert.ok(page.file.contains(page.box), 'the box sits in the card');
+    assert.equal(page.file.open, true);
+    assert.equal(page.focused.length, 1, 'the textarea took focus');
+    assert.equal(page.other.open, false, 'another folded card stays folded');
+    assert.equal(page.quote.textContent, 'mod.go' + (base ? ' (base)' : '') + ' — the whole file');
+  });
+
+  test('commenting on a folded file leaves it folded beside the rail: ' + name, () => {
+    const page = foldedPage({ base, wide: true });
+    page.file.open = false;
+    page.comment(action);
+    assert.ok(page.aside.contains(page.box), 'the box sits in the rail');
+    assert.equal(page.file.open, false);
+    assert.equal(page.focused.length, 1, 'the textarea took focus');
+  });
+}
+
+test('only a return to the draft reopens a card folded over it', () => {
+  const page = foldedPage({ base: true });
+  page.comment('button');
+  page.text.value = 'half a thought';
+  page.file.open = false;
+  page.toggled();
+  page.place();
+  assert.equal(page.file.open, false, 'placement leaves the fold alone');
+
+  page.comment('button');
+  assert.equal(page.file.open, true);
+  assert.equal(page.focused.length, 2);
+  assert.ok(!page.focused[1].preventScroll, 'a newly opened editor may scroll into view');
+  assert.equal(page.text.value, 'half a thought');
+  assert.match(page.error.textContent, /Save or cancel this draft/);
+  assert.equal(page.error.hidden, false);
+
+  page.comment('button');
+  assert.equal(page.focused[2].preventScroll, true, 'a visible draft does not jump');
+});

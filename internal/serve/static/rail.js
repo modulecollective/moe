@@ -123,7 +123,7 @@
       if (current && boxText.value.trim()) {
         boxError.textContent = 'Save or cancel this draft before opening another comment.';
         boxError.hidden = false;
-        boxText.focus({ preventScroll: true });
+        focusBox({ preventScroll: true });
         return;
       }
       showBox(Object.assign({ mode: 'new' }, address), text);
@@ -137,8 +137,18 @@
       boxRefresh.hidden = true;
       box.hidden = false;
       place();
-      boxText.focus();
+      focusBox();
       persist();
+    }
+    // focusBox puts the caret in the box. A box placed inside a folded card
+    // cannot take focus, so that card opens first, and focus then scrolls
+    // whatever options say. Only an operator's open or return comes here:
+    // place() must never open a card the operator folded.
+    function focusBox(options) {
+      const card = box.closest('details');
+      const folded = !!card && !card.open;
+      if (folded) card.open = true;
+      boxText.focus(folded ? {} : options);
     }
     function closeBox() {
       box.hidden = true; current = null; boxText.value = '';
