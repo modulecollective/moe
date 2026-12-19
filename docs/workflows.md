@@ -500,15 +500,17 @@ conversation](#moe-conversation) read the same order.
 
 On the Board every run is a card: its slug, **Copy** and, when it has an action,
 a **⋯** menu on the first line with its age at the far edge, then its note, then
-a status line. [Backlog](#backlog) says where a PR link goes. A group's header
-is a grip, one wide button with its name and the count of runs placed in it, and
-a **⋯** menu: **Add N to Docket**, **Edit group** and **Remove group** (**Remove
-group and note** when it has one). **New group** sits beside the Backlog title.
-**Ungrouped** shows only while it holds a run once there are groups. Edit group
-replaces the menu with the name and note fields; Save or Enter writes both,
-Cancel or Escape puts them back, and the text you typed survives a live refresh
-or a stale save. A note is plain text, shown as written. Removing a group lifts
-its runs to the end of Ungrouped; it never closes, starts or drops a run.
+a status line. In a narrow window a slug too long for that line ends in an
+ellipsis; Copy still copies all of it. [Backlog](#backlog) says where a PR link
+goes. A group's header is a grip, one wide button with its name and the count of
+runs placed in it, and a **⋯** menu: **Add N to Docket**, **Edit group** and
+**Remove group** (**Remove group and note** when it has one). **New group** sits
+beside the Backlog title. **Ungrouped** shows only while it holds a run once
+there are groups. Edit group replaces the menu with the name and note fields;
+Save or Enter writes both, Cancel or Escape puts them back, and the text you
+typed survives a live refresh or a stale save. A note is plain text, shown as
+written. Removing a group lifts its runs to the end of Ungrouped; it never
+closes, starts or drops a run.
 
 Drag a run card between cards, onto a group's header to append it there, into an
 empty list, or, while Ungrouped is hidden, onto the **Ungrouped** target that

@@ -416,6 +416,49 @@ func TestDocketRowStyles(t *testing.T) {
 	}
 }
 
+// On a narrow Board a card's name, controls and PR share one line and only
+// the linked name gives way, ending in an ellipsis. The age may wrap below.
+// Wide Boards and the other pages' cards keep wrapping the whole name.
+func TestNarrowBoardNamesEndInAnEllipsis(t *testing.T) {
+	scopes := cssScopes(t, "board.css")
+	for sel, want := range map[string]map[string]string{
+		".run-card":                    {"min-width": "0"},
+		".run-card-head":               {"flex-wrap": "wrap", "row-gap": ".5rem"},
+		".run-card-name":               {"display": "flex", "align-items": "center", "flex": "1 1 9rem"},
+		".docket-other .run-card-name": {"flex-basis": "11.25rem"},
+		".run-card-name > .slug":       {"min-width": "0", "white-space": "nowrap", "overflow": "hidden", "text-overflow": "ellipsis"},
+		".run-card-acts":               {"flex": "none", "position": "relative"},
+		".docket-pr":                   {"flex": "none"},
+	} {
+		r, ok := hasSelector(scopes[narrowMedia], sel)
+		if !ok {
+			t.Errorf("board.css %s has no %s rule", narrowMedia, sel)
+			continue
+		}
+		got := cssDecls(r.Body)
+		for prop, v := range want {
+			if got[prop] != v {
+				t.Errorf("%s %s = %q, want %q", sel, prop, got[prop], v)
+			}
+		}
+	}
+	for _, sheet := range []string{"style.css", "board.css"} {
+		for cond, rules := range cssScopes(t, sheet) {
+			for _, r := range rules {
+				clips := strings.Contains(r.Body, "text-overflow") || strings.Contains(r.Body, "overflow: hidden")
+				for _, sel := range r.Selectors {
+					if !clips || !strings.Contains(sel, "run-card") {
+						continue
+					}
+					if sheet != "board.css" || cond != narrowMedia || sel != ".run-card-name > .slug" {
+						t.Errorf("%s %q clips %s; only the narrow Board's linked name may", sheet, cond, sel)
+					}
+				}
+			}
+		}
+	}
+}
+
 // A docketed parked run reads as it does in Backlog, with its docket state as
 // its status. A riding entry keeps the run's own Running status.
 func TestDocketEntriesAreOneLineAndRidingHasNoStateWord(t *testing.T) {

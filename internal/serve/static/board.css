@@ -1,7 +1,7 @@
-/* board.css: the Board's Docket and Backlog, loaded on the Board only. The
+/* board.css: the Board's sections, loaded on the Board only. The
    cards themselves are style.css's run cards; this sheet adds the Board's
-   drag cues, group headers, menus and the landing tint. docket.js drives
-   them. */
+   narrow one-line names, drag cues, group headers, menus and the landing
+   tint. docket.js drives the last four. */
 /* Each section anchors its menus; the Docket's bottom padding is the drop
    target after the last entry. */
 #docket { position: relative; padding-bottom: 1rem; }
@@ -22,6 +22,23 @@
 .docket-notice.failed { color: var(--warn); }
 /* Without script the ⋯ menus have nothing to open. */
 html:not(.js) [data-run-menu] { display: none; }
+
+/* Narrow: a card's name, Copy, ⋯ and PR share one line. Only the name
+   gives way, ending in an ellipsis; the link alone clips, so focus rings
+   and drop lines stay whole. The age drops below when the line cannot
+   hold the group's basis, which leaves room for some of the name beside
+   its controls (an unranked Docket card has ⋯ as well); the row gap
+   clears the .5rem the buttons overhang their line, and the buttons sit
+   above the status text so it takes none of their tap area. */
+@media (max-width: 63.99rem) {
+  .run-card { min-width: 0; }
+  .run-card-head { flex-wrap: wrap; row-gap: .5rem; }
+  .run-card-name { display: flex; align-items: center; flex: 1 1 9rem; }
+  .docket-other .run-card-name { flex-basis: 11.25rem; }
+  .run-card-name > .slug { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .run-card-acts { flex: none; position: relative; }
+  .docket-pr { flex: none; }
+}
 
 /* Backlog groups. A header is the grip (the group's drag handle), one
    full-width fold button (name and visible count) and the ⋯ menu. A
