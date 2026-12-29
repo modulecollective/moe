@@ -285,6 +285,11 @@ func TestMaterializeMoeContextSkillWorkRootCodexOnly(t *testing.T) {
 		}
 	}
 
+	// Where the outside-activity chore's bands live.
+	if band := "projects/<p>/runs/outside-activity*/documents/design/content.md"; !strings.Contains(got, band) {
+		t.Errorf("rendered skill lacks the band glob %q", band)
+	}
+
 	// No claude copy under workRoot — claude discovers via sessionCwd.
 	stray := filepath.Join(root, ".claude", "skills", "moe-context", "SKILL.md")
 	if _, err := os.Stat(stray); err == nil {

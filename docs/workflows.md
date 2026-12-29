@@ -719,6 +719,52 @@ cadence, after any cooldown, and a judged chore's cooldown counts from the skip.
 On a one-time chore the skip spends automatic admission instead; see [Chore
 definitions](reference.md#chore-definitions).
 
+### Shipped templates
+
+The binary carries the text of two chores. A template is only a starting point:
+once installed it is an ordinary definition under the project's `chores/`
+directory, which you can edit, skip or remove like any other.
+
+- `seed-digital-twin` drafts a missing digital twin. A passing review installs
+  it; see [Chores, reviews and a red
+  branch](#chores-reviews-and-a-red-branch).
+- `outside-activity` summarises work that reached the project's default branch
+  without a MoE run. Nothing installs it. Add it to a project that other hands
+  also change.
+
+`moe chore new <project>/<name>` with a template's name opens the editor on the
+template instead of a blank form and says so; flags still override single
+fields. The web new-chore form links each template the project can still add.
+
+#### Outside activity
+
+The journal explains a project through the work MoE ran. Commits that arrive
+another way, such as history from before the project was registered, your own
+commits by hand, a collaborator's or a bot's, have no account there, and
+nothing brings the digital twin back in line after them.
+
+```sh
+moe chore new my-project/outside-activity
+```
+
+The template is a seven-day cadence with a seven-day cooldown. A chore that has
+never completed is due at once, so the first run covers everything from the
+root commit: the import. Each later run starts where the previous one ended.
+
+Each run writes one band. Its design canvas opens with the source range it
+covers and summarises the outside work in that range by theme, not by commit,
+leaving out what MoE landed. The same turn edits the project's digital twin and
+knowledge where the range changed what they say, and then closes the run at
+design, so a band never reaches build and ships no source change. A week with
+no outside work still closes with a canvas naming the tip it checked. The close
+is the completion the next cadence counts from.
+
+A band is written by an ordinary docket ride; neither `moe sync` nor `moe
+serve` writes one. After a known burst of outside work, `moe chore open --now
+my-project/outside-activity` takes a band early. Bands are the design canvases
+of the project's `outside-activity*` runs, oldest first by slug after the
+undated first one.
+
 ## Docket
 
 The docket is the one list of what the machine may start. It is a Markdown file

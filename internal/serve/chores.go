@@ -3,6 +3,7 @@ package serve
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -145,6 +146,27 @@ type choreFormVM struct {
 	Create bool
 	chore.Spec
 	ErrorBanner string
+	// Template is the shipped template the form was prefilled from.
+	// Templates are the ones a blank new form offers.
+	Template  string
+	Templates []string
+}
+
+// offeredChoreTemplates are the shipped templates the new-chore form
+// can start from: review-only ones are installed by a review, and a
+// name the project already defines has nothing left to create.
+func (s *server) offeredChoreTemplates(project string) []string {
+	var names []string
+	for _, name := range chore.TemplateNames() {
+		d, err := chore.DefaultDefinition(project, name)
+		if err != nil || d.ReviewOnly() {
+			continue
+		}
+		if _, err := chore.LoadSpec(s.opts.Root, project, name); errors.Is(err, chore.ErrNotFound) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func choreFormSpec(r *http.Request) chore.Spec {
@@ -165,7 +187,19 @@ func (s *server) handleChoreNewForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	s.renderChoreForm(w, r, choreFormVM{Project: project, Create: true})
+	vm := choreFormVM{Project: project, Create: true}
+	offered := s.offeredChoreTemplates(project)
+	if name := r.URL.Query().Get("template"); name != "" {
+		if !slices.Contains(offered, name) {
+			http.Error(w, "no shipped template "+name+" to add to "+project, http.StatusNotFound)
+			return
+		}
+		vm.Name, vm.Template = name, name
+		vm.Spec, _ = chore.TemplateSpec(name)
+	} else {
+		vm.Templates = offered
+	}
+	s.renderChoreForm(w, r, vm)
 }
 
 // handleChoreNewSubmit registers a chore and lands on its page. The

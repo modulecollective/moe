@@ -105,7 +105,8 @@ func runChoreNew(args []string, stdout, stderr io.Writer) int {
 		moePrintln(stderr, "usage: moe chore new <project>/<name> [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--once-if-missing PATH] [--workflow W]")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Opens $EDITOR on the chore's definition, flags prefilled, and commits")
-		moePrintln(stderr, "it on save. Set trigger, cadence, when or once-if-missing.")
+		moePrintln(stderr, "it on save. Set trigger, cadence, when or once-if-missing. A name that")
+		moePrintf(stderr, "matches a shipped template (%s) starts from it.\n", strings.Join(chore.TemplateNames(), ", "))
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(reorderFlags(fs, args)); err != nil {
@@ -125,6 +126,10 @@ func runChoreNew(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	s := chore.Spec{Prompt: "# " + name + "\n"}
+	template, shipped := chore.TemplateSpec(name)
+	if shipped {
+		s = template
+	}
 	flags.apply(&s)
 	// Everything that can be refused before the operator types: the
 	// name, the project, a taken name, the flag values one by one, and
@@ -151,6 +156,9 @@ func runChoreNew(args []string, stdout, stderr io.Writer) int {
 	if os.Getenv("VISUAL") == "" && os.Getenv("EDITOR") == "" {
 		moePrintln(stderr, "chore new: set $EDITOR or $VISUAL — chore new needs an editor")
 		return 1
+	}
+	if shipped {
+		moePrintf(stdout, "chore new: prefilled from the shipped %s template\n", name)
 	}
 	return choreEditorSave("chore new", projectID, name, s.Text(), "moe-chore-new-", true, func(edited chore.Spec) error {
 		return choreCreate(root, projectID, name, edited)

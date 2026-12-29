@@ -3,6 +3,7 @@ package chore
 import (
 	"embed"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/modulecollective/moe/internal/git"
@@ -14,6 +15,34 @@ const SeedDigitalTwin = "seed-digital-twin"
 
 //go:embed templates/*/*
 var templates embed.FS
+
+// TemplateNames lists the shipped templates, sorted.
+func TemplateNames() []string {
+	entries, err := templates.ReadDir("templates")
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// TemplateSpec is the shipped template of that name as a definition the
+// operator could have typed, for a new-chore form to start from.
+func TemplateSpec(name string) (Spec, bool) {
+	if !namePattern.MatchString(name) {
+		return Spec{}, false
+	}
+	s, err := loadSpec("", name, func(file string) ([]byte, error) {
+		return templates.ReadFile("templates/" + name + "/" + file)
+	})
+	return s, err == nil
+}
 
 // DefaultDefinition describes a shipped template before it is installed.
 // An executable definition is always loaded from the project.

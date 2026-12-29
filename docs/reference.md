@@ -790,19 +790,20 @@ moe chore edit <project>/<name> [same flags]
 moe chore rm   <project>/<name>
 ```
 
-`new` opens `$EDITOR` on the text form below, flags prefilled. `edit` with flags
-sets exactly those fields (an empty value clears one) and opens nothing; with
-none it opens the editor. A refused save keeps the edited text in a temp file
-and prints its path. Creation checks both definition paths for local changes,
-including an untracked prompt. Move the draft aside before retrying. `rm`
-removes the directory, leaving any open run intact, and Git history is the undo.
-The web chore page offers edit (delete is on the edit page) and the project page
-has a `new chore` link. An unchanged edit commits nothing. Saving a valid new
-form creates the chore even if its prefilled text is unchanged. A real edit,
-committed by any means, makes a mechanical chore due ("definition changed")
-unless it is cooling down or already has an open run; a judged chore's edited
-criterion waits for the next review. Rename with `rm` then `new`. A recreated
-name inherits its history.
+`new` opens `$EDITOR` on the text form below, flags prefilled; a name that
+matches a [shipped template](workflows.md#shipped-templates) starts from it.
+`edit` with flags sets exactly those fields (an empty value clears one) and
+opens nothing; with none it opens the editor. A refused save keeps the edited
+text in a temp file and prints its path. Creation checks both definition paths
+for local changes, including an untracked prompt. Move the draft aside before
+retrying. `rm` removes the directory, leaving any open run intact, and Git
+history is the undo. The web chore page offers edit (delete is on the edit page)
+and the project page has a `new chore` link. An unchanged edit commits nothing.
+Saving a valid new form creates the chore even if its prefilled text is
+unchanged. A real edit, committed by any means, makes a mechanical chore due
+("definition changed") unless it is cooling down or already has an open run; a
+judged chore's edited criterion waits for the next review. Rename with `rm` then
+`new`. A recreated name inherits its history.
 
 The editor buffer shows each `key: value` line even when blank. A line
 containing exactly `---` separates the fields from the verbatim prompt. For
