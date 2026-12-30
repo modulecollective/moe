@@ -21,8 +21,7 @@ import (
 //
 // It answers "is this thing going to fire, and when" — the schedule,
 // the due verdict, and a link to the run if one is already open — and
-// offers edit, plus "open now" when no run is open: the open commit
-// only, which an armed heartbeat rides on its next tick.
+// offers edit, plus "open now" to create a parked run.
 type choreVM struct {
 	Project     string
 	Name        string
@@ -337,9 +336,7 @@ func (s *server) handleChoreDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleChoreOpen opens the chore's run now, ahead of its schedule,
-// and lands on the run's page. It writes the open commit and spawns
-// nothing: the run carries MoE-Chore, so an armed heartbeat picks it up
-// on its next tick, and an unarmed one leaves it parked like any other.
+// and lands on the run's page. The run stays off the docket.
 func (s *server) handleChoreOpen(w http.ResponseWriter, r *http.Request) {
 	project, name := r.PathValue("project"), r.PathValue("name")
 	if s.opts.OpenChore == nil {

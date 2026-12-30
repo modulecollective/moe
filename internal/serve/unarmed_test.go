@@ -200,9 +200,8 @@ func TestUnarmedServeSDLCPageOffersTheMarkAndClose(t *testing.T) {
 }
 
 // TestChoreOpenSpawnsNothing: "open now" writes the open commit through
-// the callback and redirects to the run. Armed on purpose: the claim is
-// that the route itself starts no agent, not that a flag hides it — an
-// armed heartbeat rides the commit on its own next tick.
+// the callback and redirects to the run. Even with the heartbeat armed,
+// the route starts no agent.
 func TestChoreOpenSpawnsNothing(t *testing.T) {
 	calls := 0
 	s := newTestServer(t, Options{

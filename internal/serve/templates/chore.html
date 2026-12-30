@@ -6,7 +6,7 @@
     <a class="btn primary" data-slot="edit" href="/chore/{{.Project}}/{{.Name}}/edit" title="Change the schedule or prompt.">Edit</a>
     {{if .OpenRun}}<span class="slot" data-slot="open"><button class="btn" type="button" aria-disabled="true" title="A run is already open." aria-describedby="why-open">Open now</button><span class="slot-reason" id="why-open" role="tooltip">A run is already open.</span></span>
     {{else if .ScheduleProblem}}<span class="slot" data-slot="open"><button class="btn" type="button" aria-disabled="true" title="The chore state could not be checked." aria-describedby="why-open">Open now</button><span class="slot-reason" id="why-open" role="tooltip">The chore state could not be checked.</span></span>
-    {{else}}<form method="post" action="/chore/{{.Project}}/{{.Name}}/open" data-slot="open"><button class="btn" type="submit" title="Opens the run now, ahead of its schedule. Starts no agent; an armed heartbeat picks it up.">Open now</button></form>{{end}}
+    {{else}}<form method="post" action="/chore/{{.Project}}/{{.Name}}/open" data-slot="open"><button class="btn" type="submit" title="Opens a parked run now. Automatic rides require a docket entry.">Open now</button></form>{{end}}
     <form method="post" action="/chore/{{.Project}}/{{.Name}}/delete" data-slot="delete"><button class="btn danger" type="submit" title="Removes the definition in one commit. An open run carries on, and git history is the undo.">Delete</button></form>
   </div>
 </div>{{with .ActivityURL}}<p><a href="{{.}}">Outside activity</a></p>{{end}}
