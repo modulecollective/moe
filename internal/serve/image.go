@@ -20,10 +20,11 @@ import (
 
 // An image link in a Markdown file names a file in the same directory as
 // that file. Each page family that renders a file has one route naming
-// its directory, and every route ends in serveImage, the only code that
-// serves one:
+// its directory. Checkout reads and Activity's publication reads share
+// writeImage for response headers and content.
 //
 //	/run/{project}/{slug}/canvas/{stage}/image/{name}  the stage's canvas directory
+//	/projects/{project}/activity/{slug}/{revision}/image/{name}  the published Design directory
 //	/projects/{project}/knowledge/image/{name}         knowledge/ (its index)
 //	/projects/{project}/knowledge/topics/image/{name}  knowledge/topics/
 //	/projects/{project}/twin/image/{name}              digital-twin/
