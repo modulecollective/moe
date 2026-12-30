@@ -124,8 +124,8 @@ func loadSpec(projectID, name string, read func(string) ([]byte, error)) (Spec, 
 		}
 		return Spec{}, &InvalidError{Err: fmt.Errorf("chore %s/%s: read chore.json: %w", projectID, name, err)}
 	}
-	var cj choreJSON
-	if err := json.Unmarshal(b, &cj); err != nil {
+	cj, err := decodeChoreJSON(b)
+	if err != nil {
 		return Spec{}, fmt.Errorf("chore %s/%s: parse chore.json: %w", projectID, name, err)
 	}
 	return cj.spec(string(prompt)), nil

@@ -535,18 +535,45 @@ func TestProjectActivityInvalidCommittedEvidence(t *testing.T) {
 func TestProjectActivityMoveAndAddressReuse(t *testing.T) {
 	root := activityRecoveryJournal(t)
 	h := activityHandler(t, root)
+	assertWeekly := func(wantDue bool) {
+		t.Helper()
+		const key = "atlas/weekly"
+		check := reviewChoreCommand(t, "chore", "check", key)
+		list := reviewChoreCommand(t, "chore", "list", "--project", "atlas")
+		named, err := gatherNamedChoreState(root, "atlas", "weekly")
+		if err != nil || named.Due != wantDue || strings.Contains(check, "\tdue\t") != wantDue ||
+			strings.Contains(list, key) != wantDue {
+			t.Fatalf("weekly due=%v: named=%+v (%v), check=%q, list=%q", wantDue, named, err, check, list)
+		}
+		decisions, log := dueWithLog(t, newHeartbeatGate(root))
+		if len(decisions) == 0 || decisions[0].Ride != wantDue ||
+			wantDue && decisions[0].Reason != "a mechanical chore is due: "+key {
+			t.Fatalf("heartbeat due=%v: %+v, %s", wantDue, decisions, log)
+		}
+		for _, op := range []string{"chore_check", "chore_list"} {
+			result, err := testCatalogRead(root, op)(t.Context(), json.RawMessage(`{"project":"atlas"}`))
+			body, marshalErr := json.Marshal(result)
+			if err != nil || marshalErr != nil ||
+				strings.Contains(string(body), "definition changed") != wantDue {
+				t.Fatalf("%s due=%v: %s, %v, %v", op, wantDue, body, err, marshalErr)
+			}
+		}
+	}
 	reviewChoreCommand(t, "chore", "open", "atlas/weekly", "--park")
+	assertWeekly(false)
 	page := assertOutsideReaders(t, root, h, "atlas", nil, "")
 	if !strings.Contains(page, `href="/run/atlas/weekly">weekly</a>`) {
 		t.Fatal("outside run missing at its original address")
 	}
 	reviewChoreCommand(t, "run", "move", "atlas/weekly", "other")
+	assertWeekly(true)
 	for _, p := range []string{"atlas", "other"} {
 		if page := assertOutsideReaders(t, root, h, p, nil, ""); strings.Contains(page, "Open outside activity run") {
 			t.Fatalf("moved run counted in %s history", p)
 		}
 	}
 	reviewChoreCommand(t, "run", "move", "other/weekly", "atlas")
+	assertWeekly(false)
 	page = assertOutsideReaders(t, root, h, "atlas", nil, "")
 	if !strings.Contains(page, `href="/run/atlas/weekly">weekly</a>`) {
 		t.Fatal("return move lost the original association")
@@ -555,6 +582,7 @@ func TestProjectActivityMoveAndAddressReuse(t *testing.T) {
 	rewriteEditor(t, "# Replacement\n\nOrdinary work.\n")
 	reviewChoreCommand(t, "sdlc", "new", "replacement/weekly", "--seed", "--park")
 	reviewChoreCommand(t, "run", "move", "replacement/weekly", "atlas")
+	assertWeekly(true)
 	if page := assertOutsideReaders(t, root, h, "atlas", nil, ""); strings.Contains(page, "Open outside activity run") {
 		t.Fatal("replacement inherited the old address's association")
 	}
@@ -571,6 +599,8 @@ func TestProjectActivityMoveAndAddressReuse(t *testing.T) {
 	if strings.Contains(page, "Open outside activity run") {
 		t.Fatal("a mismatched open key became valid after moving")
 	}
+	reviewChoreCommand(t, "sdlc", "close", "other/weekly")
+	assertWeekly(true)
 	out := reviewChoreCommand(t, "chore", "open", "atlas/weekly", "--park")
 	if !strings.Contains(out, "atlas/weekly-") {
 		t.Fatalf("second open did not use a dated slug: %s", out)
@@ -580,7 +610,40 @@ func TestProjectActivityMoveAndAddressReuse(t *testing.T) {
 		strings.Contains(page, `href="/run/atlas/weekly">weekly</a>`) {
 		t.Fatal("wrong run shown after re-opening")
 	}
-	t.Log("move out, move back, occupied replacement close and fresh dated open agreed on all three readers")
+	state, err := gatherNamedChoreState(root, "atlas", "weekly")
+	if err != nil || !strings.HasPrefix(state.OpenRun, "weekly-") {
+		t.Fatalf("dated run: %+v, %v", state, err)
+	}
+	dueRun := "atlas/" + state.OpenRun
+	reviewChoreCommand(t, "run", "move", dueRun, "other")
+	assertWeekly(true)
+	docketBookkeeping(root, io.Discard, io.Discard)
+	doc, err := docket.Read(root)
+	if err != nil || len(doc.Entries) != 1 || !strings.HasPrefix(doc.Entries[0].Key(), "atlas/weekly-") || doc.Entries[0].Key() == dueRun {
+		t.Fatalf("automatic docket open after move: %q, %v", doc.Body, err)
+	}
+	t.Log("named and global CLI checks, registered reads, heartbeat, Activity and docket opening agreed across departure, return, address reuse and foreign close")
+}
+
+func TestProjectActivityJudgedOwnerAfterMove(t *testing.T) {
+	root := activityRecoveryJournal(t)
+	reviewChoreCommand(t, "chore", "edit", "atlas/weekly", "--cadence=", "--cooldown=7d", "--when=When the release changes")
+	reviewChoreCommand(t, "chore", "open", "atlas/weekly", "--now", "--park")
+	reviewChoreCommand(t, "run", "move", "atlas/weekly", "other")
+	reviewChoreCommand(t, "sdlc", "close", "other/weekly")
+	if got := reviewChoreCommand(t, "chore", "check", "atlas/weekly"); !strings.Contains(got, "\tjudged\t") {
+		t.Fatal(got)
+	}
+	// Provide the twin so unrelated bootstrap work does not enter the docket.
+	gittest.WriteAndCommit(t, root, "projects/atlas/digital-twin/vision.md", "# Existing twin", "Save twin")
+	md := activityRun(t, root, "atlas", "reviewed", trailers.Block{})
+	commitReview(t, root, md, `{"status":"ready","chores":["weekly"]}`)
+	applyReviewChores(root, md, io.Discard)
+	doc, err := docket.Read(root)
+	if err != nil || len(doc.Entries) != 1 || !strings.HasPrefix(doc.Entries[0].Key(), "atlas/weekly-") {
+		t.Fatalf("judged admission after move: %q, %v", doc.Body, err)
+	}
+	t.Log("a judged chore remained eligible at passing review after the moved run closed")
 }
 
 func TestProjectActivityEditedSchedule(t *testing.T) {
@@ -654,6 +717,80 @@ func TestProjectActivityMoveAfterChoreAdoption(t *testing.T) {
 	t.Log("production review adopted the parked owner, a move preserved spent admission, and a move back recovered the schedule link without publishing an outside band")
 }
 
+func TestReviewOneTimeDocketRemovalSurvivesMove(t *testing.T) {
+	for _, scenario := range []string{"automatic seed", "manual chore open", "matching parked run", "never queued"} {
+		t.Run(scenario, func(t *testing.T) {
+			root := activityRecoveryJournal(t)
+			h := activityHandler(t, root)
+			reviewed := activityRun(t, root, "atlas", "reviewed", trailers.Block{})
+			commitReview(t, root, reviewed, `{"status":"ready"}`)
+			key := "atlas/weekly"
+			owner := key
+			if scenario == "automatic seed" {
+				key = "atlas/seed-digital-twin"
+				owner = key
+				applyReviewChores(root, reviewed, io.Discard)
+			} else {
+				gittest.WriteAndCommit(t, root, "projects/atlas/digital-twin/vision.md", "# Existing twin", "Save twin")
+				reviewChoreCommand(t, "chore", "edit", key, "--cadence=", "--cooldown=", "--once-if-missing=knowledge")
+				if scenario == "matching parked run" {
+					owner = "atlas/weekly-2026-12-30"
+					rewriteEditor(t, "# Parked work\n\nA matching manual owner.\n")
+					reviewChoreCommand(t, "sdlc", "new", owner, "--seed", "--park")
+				} else {
+					reviewChoreCommand(t, "chore", "open", key, "--now", "--park")
+				}
+				if scenario != "never queued" {
+					reviewChoreCommand(t, "docket", "add", owner)
+				}
+			}
+			if scenario != "never queued" {
+				expectReviewDocket(t, root, "- "+owner+"\n")
+				reviewChoreCommand(t, "docket", "rm", owner)
+			}
+			reviewChoreCommand(t, "run", "move", owner, "other")
+			if scenario == "never queued" {
+				reviewChoreCommand(t, "docket", "add", "other/weekly")
+				reviewChoreCommand(t, "docket", "rm", "other/weekly")
+				applyReviewChores(root, reviewed, io.Discard)
+				doc, err := docket.Read(root)
+				if err != nil || len(doc.Entries) != 1 || !strings.HasPrefix(doc.Entries[0].Key(), key+"-") {
+					t.Fatalf("foreign docket history spent local admission: %q, %v", doc.Body, err)
+				}
+				return
+			}
+			assertSpent := func() {
+				t.Helper()
+				before := gittest.HeadSHA(t, root)
+				applyReviewChores(root, reviewed, io.Discard)
+				expectReviewDocket(t, root, "")
+				if gittest.HeadSHA(t, root) != before {
+					t.Fatal("a passing review admitted the removed owner again")
+				}
+			}
+			assertSpent()
+			if got := reviewChoreCommand(t, "chore", "check", key); !strings.Contains(got, "admission spent") {
+				t.Fatal(got)
+			}
+			if key == "atlas/weekly" {
+				page := assertOutsideReaders(t, root, h, "atlas", nil, "")
+				if !strings.Contains(page, "admission spent") || strings.Contains(page, "Open outside activity run") {
+					t.Fatal("Activity lost the spent admission or listed the departed run")
+				}
+			}
+			_, slug, _ := strings.Cut(owner, "/")
+			reviewChoreCommand(t, "run", "move", "other/"+slug, "atlas")
+			assertSpent()
+			reviewChoreCommand(t, "run", "move", owner, "other")
+			rewriteEditor(t, "# Replacement\n\nOrdinary work.\n")
+			reviewChoreCommand(t, "sdlc", "new", "replacement/"+slug, "--seed", "--park")
+			reviewChoreCommand(t, "run", "move", "replacement/"+slug, "atlas")
+			assertSpent()
+			t.Log("passing review kept the docket empty after departure, return and reuse of the old address")
+		})
+	}
+}
+
 func TestProjectActivityPartialSettingsManagement(t *testing.T) {
 	root := activityRecoveryJournal(t)
 	h := activityHandler(t, root)
@@ -723,4 +860,151 @@ func TestProjectActivityPartialSettingsManagement(t *testing.T) {
 		t.Fatal("restoring readable settings did not recover the page")
 	}
 	t.Log("both management links and the single-install redirect reached an editable chore while the bad settings were present")
+}
+
+func TestProjectActivityRegistrationEvidence(t *testing.T) {
+	root := activityRecoveryJournal(t)
+	h := activityHandler(t, root)
+	reviewChoreCommand(t, "chore", "rm", "atlas/weekly")
+	activityMerge(t, root, "atlas", "landing", "Independent landing", "")
+	const path = "projects/atlas/project.json"
+	for _, tc := range []struct{ body, problem string }{
+		{"{}", "has no remote"},
+		{`{"default_branch":"trunk"}`, "has no remote"},
+		{`{"remote":"/source"}`, "missing default branch"},
+		{"null", "has no remote"},
+	} {
+		gittest.WriteAndCommit(t, root, path, tc.body, "Damage project settings")
+		page := assertOutsideReaders(t, root, h, "atlas", nil, tc.problem)
+		mixed := do(t, h, "GET", "/projects/atlas/activity", nil).Body.String()
+		if !strings.Contains(page, "could not establish where the next summary should start") ||
+			!strings.Contains(page, "Set up outside activity") || strings.Contains(page, "starting with the first commit") ||
+			!strings.Contains(mixed, "Independent landing") {
+			t.Fatalf("settings %s hid independent evidence or advertised a first import", tc.body)
+		}
+	}
+	gittest.WriteAndCommit(t, root, path, `{"id":"atlas","remote":"/source","default_branch":"trunk"}`, "Restore project settings")
+	if page := assertOutsideReaders(t, root, h, "atlas", nil, ""); !strings.Contains(page, "starting with the first commit") {
+		t.Fatal("restoring the registration did not recover setup guidance")
+	}
+	t.Log("pinned registration failures stopped the CLI and registered lookups and qualified web setup until both fields were restored")
+}
+
+func TestProjectActivityQueueGuidanceWithBrokenRegister(t *testing.T) {
+	root := activityRecoveryJournal(t)
+	h := activityHandler(t, root)
+	const qualified = "when project and chore settings are readable across the register"
+	const unavailable = "Automatic queueing is unavailable while chore settings are incomplete"
+	assertQueueGuidance := func(want, omit string) string {
+		t.Helper()
+		page := do(t, h, "GET", "/projects/atlas/activity?source=outside", nil).Body.String()
+		if !strings.Contains(page, want) || strings.Contains(page, omit) ||
+			!strings.Contains(page, `href="/chore/atlas/weekly">Manage chore`) {
+			t.Fatalf("expected %q and management, without %q", want, omit)
+		}
+		return page
+	}
+	assertBlocked := func() {
+		t.Helper()
+		decisions, log := dueWithLog(t, newHeartbeatGate(root))
+		if len(decisions) == 0 || decisions[0].Ride {
+			t.Fatalf("broken register offered a ride: %+v, %s", decisions, log)
+		}
+		var diag bytes.Buffer
+		if got := openDueMechanicalChores(root, "atlas", &diag); len(got) != 0 || !strings.Contains(diag.String(), "read chore states") {
+			t.Fatalf("broken register opened %v: %s", got, &diag)
+		}
+	}
+	assertQueueGuidance(qualified, unavailable)
+	const sibling = "projects/atlas/chores/broken/"
+	gittest.WriteAndCommit(t, root, sibling+"prompt.md", "# Incomplete chore\n", "Save orphaned prompt")
+	if page := assertQueueGuidance(unavailable, qualified); !strings.Contains(page, "read chore.json") {
+		t.Fatal("missing sibling manifest was invisible")
+	}
+	assertBlocked()
+	for _, bad := range []string{"{bad", `{"cadence":"bad"}`, `{"cadence":"1d","cooldown":"7d"}`} {
+		gittest.WriteAndCommit(t, root, sibling+"chore.json", bad, "Break sibling schedule")
+		if page := assertQueueGuidance(unavailable, qualified); !strings.Contains(page, "outside chore settings") {
+			t.Fatalf("bad sibling %s lacked a diagnostic", bad)
+		}
+		assertBlocked()
+	}
+	// A recorded removal may leave other tracked content in the directory.
+	gittest.Run(t, root, "rm", "--", sibling+"chore.json")
+	gittest.Commit(t, root, "Remove sibling definition")
+	assertOutsideReaders(t, root, h, "atlas", nil, "")
+	const cross = "projects/other/chores/broken/chore.json"
+	gittest.WriteAndCommit(t, root, cross, `{"cadence":"bad"}`, "Break other project's register")
+	if page := assertQueueGuidance(qualified, unavailable); strings.Contains(page, "other/chores") {
+		t.Fatal("project-local page depended on a foreign chore definition")
+	}
+	assertBlocked()
+	gittest.WriteAndCommit(t, root, cross, `{"when":"When the release changes"}`, "Restore global register")
+	decisions, log := dueWithLog(t, newHeartbeatGate(root))
+	if len(decisions) == 0 || !decisions[0].Ride || decisions[0].Reason != "a mechanical chore is due: atlas/weekly" {
+		t.Fatalf("restored register did not recover discovery: %+v, %s", decisions, log)
+	}
+	docketBookkeeping(root, io.Discard, io.Discard)
+	expectReviewDocket(t, root, "- atlas/weekly\n")
+	t.Log("missing, malformed and invalid same-project settings and a broken foreign schedule blocked discovery and docket opening until recovery")
+}
+
+func TestProjectActivityReferencesUseQueryRevision(t *testing.T) {
+	root := activityRecoveryJournal(t)
+	h := activityHandler(t, root)
+	const atlas = "projects/atlas/project.json"
+	projectSettings := func(repo string) string {
+		return fmt.Sprintf(`{"id":"atlas","remote":"https://github.com/org/%s.git","default_branch":"trunk"}`, repo)
+	}
+	gittest.WriteAndCommit(t, root, atlas, projectSettings("before"), "Set original remote")
+	for _, ref := range [][2]string{{"atlas", "bare"}, {"atlas", "qualified"}, {"other", "foreign"}} {
+		activityRun(t, root, ref[0], ref[1], trailers.Block{})
+	}
+	band := activityRun(t, root, "atlas", "linked", trailers.Block{Chore: "atlas/weekly"})
+	activityBand(t, root, band, "# Linked summary"+activityGate+"\n## Summary\n\n"+
+		"See abc1234, `bare`, atlas/qualified, other/foreign and `newly-added`.\n")
+	activityReceipt(t, root, band, run.StatusClosed, trailers.Block{Closed: "operator"})
+	head := gittest.HeadSHA(t, root)
+	read := func() string {
+		t.Helper()
+		rr := do(t, h, "GET", "/projects/atlas/activity?source=outside", nil)
+		if rr.Code != 200 {
+			t.Fatalf("Activity returned %d", rr.Code)
+		}
+		return rr.Body.String()
+	}
+	oldLinks := []string{`href="https://github.com/org/before/commit/abc1234"`,
+		`<code><a href="/run/atlas/bare">bare</a></code>`,
+		`href="/run/atlas/qualified">atlas/qualified</a>`, `href="/run/other/foreign">other/foreign</a>`}
+	newLinks := []string{`href="https://github.com/org/after/commit/abc1234"`,
+		`<code><a href="/run/atlas/newly-added">newly-added</a></code>`}
+	assertLinks := func(body string, want, omit []string) {
+		t.Helper()
+		for _, href := range want {
+			if !strings.Contains(body, href) {
+				t.Errorf("missing %s", href)
+			}
+		}
+		for _, href := range omit {
+			if strings.Contains(body, href) {
+				t.Errorf("unexpected %s", href)
+			}
+		}
+	}
+	assertLinks(read(), oldLinks, newLinks)
+	gittest.WriteFile(t, filepath.Join(root, atlas), projectSettings("after"))
+	for _, ref := range [][2]string{{"atlas", "bare"}, {"atlas", "qualified"}, {"other", "foreign"}} {
+		gittest.WriteFile(t, filepath.Join(root, run.Dir(ref[0], ref[1]), "run.json"), "{bad")
+	}
+	if err := run.Save(root, &run.Metadata{Project: "atlas", ID: "newly-added", Workflow: sdlcWorkflow, Status: run.StatusInProgress}); err != nil {
+		t.Fatal(err)
+	}
+	assertLinks(read(), oldLinks, newLinks)
+	if got := gittest.HeadSHA(t, root); got != head {
+		t.Fatal("checkout edits or Activity read changed journal HEAD")
+	}
+	gittest.Run(t, root, "add", "--", "projects")
+	gittest.Commit(t, root, "Publish changed reference metadata")
+	assertLinks(read(), newLinks, oldLinks)
+	t.Log("fixed-HEAD checkout edits, damage and untracked metadata left all four links stable; committing the changes updated the links")
 }

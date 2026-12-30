@@ -184,7 +184,7 @@ func reviewAbsenceAdmission(root string, d chore.Definition) (*run.Metadata, boo
 	if err := checkDocketRun(docket.Entry{Project: owner.Project, Slug: owner.ID}, owner); err != nil {
 		return nil, false, err
 	}
-	if key := owner.Project + "/" + owner.ID; docket.IndexOf(entries, key) >= 0 || idx.DocketEvents[key] != "" {
+	if docket.IndexOf(entries, owner.Project+"/"+owner.ID) >= 0 {
 		return nil, false, nil
 	}
 	return owner, true, nil
@@ -215,11 +215,9 @@ func resolveAbsenceOwnership(root string, d chore.Definition, idx *run.JournalIn
 	})
 }
 
-func linkedAbsenceChore(idx *run.JournalIndex, ref string) string {
-	if adoption := idx.ChoreAdoptions[ref]; adoption.Key != "" {
-		return adoption.Key
-	}
-	return idx.ChoreOpens[ref].Key
+func legacyAbsenceOwner(d chore.Definition, ref string) bool {
+	slug, local := strings.CutPrefix(ref, d.Project+"/")
+	return local && slugBaseMatches([]string{slug}, d.Name)
 }
 
 func absenceOwnerCandidates(d chore.Definition, idx *run.JournalIndex, refs []string) []string {
@@ -231,8 +229,8 @@ func absenceOwnerCandidates(d chore.Definition, idx *run.JournalIndex, refs []st
 		if !sameProject || !run.ValidID(slug) {
 			return
 		}
-		linked := linkedAbsenceChore(idx, ref)
-		if linked == key || (linked == "" && slugBaseMatches([]string{slug}, d.Name)) {
+		if idx.OwnsChore(ref, key) ||
+			(idx.ChoreOpens[ref].Key == "" && idx.ChoreAdoptions[ref].Key == "" && legacyAbsenceOwner(d, ref)) {
 			candidates[ref] = true
 		}
 	}
@@ -252,14 +250,23 @@ func evaluateAbsenceOwnership(d chore.Definition, idx *run.JournalIndex, candida
 	key := d.Key()
 	result.lastCompleted = idx.ChoreSkipped[key]
 	result.spent = !result.lastCompleted.IsZero() || idx.ChoreAdmitted[key]
+	for ref := range idx.MovedDocketOwners {
+		if legacyAbsenceOwner(d, ref) {
+			result.spent = true
+			break
+		}
+	}
 	for _, ref := range candidates {
 		md, err := load(ref)
 		if err != nil {
 			return result, err
 		}
 		// An old idea run owns the way it always did: as itself.
-		if md.Workflow != sdlcWorkflow && md.Workflow != dash.IdeaWorkflow && linkedAbsenceChore(idx, ref) != key {
+		if md.Workflow != sdlcWorkflow && md.Workflow != dash.IdeaWorkflow && !idx.OwnsChore(ref, key) {
 			continue
+		}
+		if idx.DocketEvents[ref] != "" {
+			result.spent = true
 		}
 		if run.IsTerminal(md.Status) {
 			result.spent = true
@@ -337,10 +344,10 @@ func oneTimeChorePrompt(root string, md *run.Metadata) string {
 	}
 	runKey := md.Project + "/" + md.ID
 	for _, event := range []run.ChoreEvent{idx.ChoreOpens[runKey], idx.ChoreAdoptions[runKey]} {
-		name, sameProject := strings.CutPrefix(event.Key, md.Project+"/")
-		if !sameProject {
+		if !event.Owns(runKey) {
 			continue
 		}
+		name := strings.TrimPrefix(event.Key, md.Project+"/")
 		path, err := chore.AbsenceTargetAt(root, event.Revision, md.Project, name)
 		if err != nil {
 			return fmt.Sprintf("## One-time chore target\n\nCould not read the target for %s from its journal commit: %v.\n", event.Key, err)

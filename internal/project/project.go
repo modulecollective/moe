@@ -195,6 +195,13 @@ func Load(root, id string) (*Metadata, error) {
 	if err != nil {
 		return nil, fmt.Errorf("project: read %s: %w", path, err)
 	}
+	return ParseMetadata(id, b)
+}
+
+// ParseMetadata checks the registration fields shared by checkout and
+// snapshot readers.
+func ParseMetadata(id string, b []byte) (*Metadata, error) {
+	path := filepath.Join(Dir(id), "project.json")
 	md := &Metadata{}
 	if err := json.Unmarshal(b, md); err != nil {
 		return nil, fmt.Errorf("project: parse %s: %w", path, err)

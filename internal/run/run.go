@@ -1166,12 +1166,17 @@ type JournalIndex struct {
 	// address through moves. Each event keeps its original key and revision.
 	ChoreOpens     map[string]ChoreEvent
 	ChoreAdoptions map[string]ChoreEvent
-	// ChoreAdmitted retains the local admission receipt if its owner moves.
+	// ChoreAdmitted retains a typed owner's local admission past a move.
 	ChoreAdmitted map[string]bool
+	// MovedDocketOwners retains the old address of an undocketed run with
+	// no typed chore association. One-time chores also recognize legacy
+	// owners by slug, so a move must preserve that docket evidence.
+	MovedDocketOwners map[string]bool
 	// VacatedRuns identifies addresses still empty after a recorded move.
 	VacatedRuns map[string]bool
 	// DocketEvents records the newest membership trailer for each qualified
-	// entry. Absence is unknown. Live membership comes from the docket.
+	// entry's current occupant. Absence is unknown. Live membership comes
+	// from the docket.
 	DocketEvents map[string]string
 	// ChoreTouched maps "<project>/<chore>" to the most recent
 	// reachable commit time carrying MoE-Chore-Touched for that chore.
@@ -1196,6 +1201,19 @@ type WorkTurnKey struct {
 // ChoreEvent pins a chore association to the commit that recorded it.
 type ChoreEvent struct {
 	Key, Revision, Consent string
+}
+
+// Owns reports whether the recorded association is local to the run's
+// current address. An opening can still explain the seed after a move.
+func (e ChoreEvent) Owns(ref string) bool {
+	projectID, _, qualified := strings.Cut(ref, "/")
+	choreProject, _, choreQualified := strings.Cut(e.Key, "/")
+	return qualified && choreQualified && projectID == choreProject
+}
+
+func (idx *JournalIndex) OwnsChore(ref, key string) bool {
+	open, adoption := idx.ChoreOpens[ref], idx.ChoreAdoptions[ref]
+	return open.Key == key && open.Owns(ref) || adoption.Key == key && adoption.Owns(ref)
 }
 
 // BuildJournalIndex walks `git log` once and indexes every MoE-Run
@@ -1250,6 +1268,7 @@ func foldJournalIndex(commits []JournalCommit) (*JournalIndex, error) {
 	for i := len(commits) - 1; i >= 0; i-- {
 		if c := commits[i].parsed; c != nil {
 			w.foldChoreOwnership(c)
+			w.foldChoreDocket(c)
 		}
 	}
 	return w.idx, firstErr
@@ -1426,6 +1445,7 @@ func newJournalWalk() *journalWalk {
 			ChoreOpens:           make(map[string]ChoreEvent),
 			ChoreAdoptions:       make(map[string]ChoreEvent),
 			ChoreAdmitted:        make(map[string]bool),
+			MovedDocketOwners:    make(map[string]bool),
 			VacatedRuns:          make(map[string]bool),
 			DocketEvents:         make(map[string]string),
 			ChoreTouched:         make(map[string]time.Time),
@@ -1443,16 +1463,6 @@ func newJournalWalk() *journalWalk {
 func (w *journalWalk) fold(c *journalCommit) {
 	w.foldChores(c)
 	w.foldQuota(c)
-	for _, key := range c.docketRemoved {
-		if _, known := w.idx.DocketEvents[key]; !known {
-			w.idx.DocketEvents[key] = trailers.DocketRemoved
-		}
-	}
-	for _, key := range c.docketAdded {
-		if _, known := w.idx.DocketEvents[key]; !known {
-			w.idx.DocketEvents[key] = trailers.DocketAdded
-		}
-	}
 	if c.slug == "" {
 		return
 	}
@@ -1601,11 +1611,15 @@ func (w *journalWalk) foldChoreOwnership(c *journalCommit) {
 	idx := w.idx
 	key := c.runKey()
 	event := ChoreEvent{Key: c.chore, Revision: c.revision, Consent: c.consent}
-	choreProject, _, qualifiedChore := strings.Cut(c.chore, "/")
-	localChore := qualifiedChore && choreProject == c.project
+	localChore := event.Owns(key)
 	fromProject, fromSlug, _ := strings.Cut(c.movedFrom, "/")
 	switch {
 	case fromSlug == c.slug && fromProject != c.project && projectpkg.ValidID(fromProject):
+		if idx.DocketEvents[c.movedFrom] != "" && idx.ChoreOpens[c.movedFrom].Key == "" && idx.ChoreAdoptions[c.movedFrom].Key == "" {
+			idx.MovedDocketOwners[c.movedFrom] = true
+		}
+		delete(idx.DocketEvents, c.movedFrom)
+		delete(idx.DocketEvents, key)
 		for _, events := range []map[string]ChoreEvent{idx.ChoreOpens, idx.ChoreAdoptions} {
 			delete(events, key)
 			if prior, ok := events[c.movedFrom]; ok {
@@ -1616,6 +1630,7 @@ func (w *journalWalk) foldChoreOwnership(c *journalCommit) {
 		idx.VacatedRuns[c.movedFrom] = true
 		delete(idx.VacatedRuns, key)
 	case c.kind == trailers.KindOpen:
+		delete(idx.DocketEvents, key)
 		delete(idx.VacatedRuns, key)
 		delete(idx.ChoreOpens, key)
 		delete(idx.ChoreAdoptions, key)
@@ -1625,6 +1640,24 @@ func (w *journalWalk) foldChoreOwnership(c *journalCommit) {
 	case c.kind == trailers.KindChoreAdopt && localChore:
 		idx.ChoreAdoptions[key] = event
 		idx.ChoreAdmitted[c.chore] = true
+	}
+}
+
+func (w *journalWalk) foldChoreDocket(c *journalCommit) {
+	idx := w.idx
+	record := func(ref, event string) {
+		idx.DocketEvents[ref] = event
+		for _, owner := range []ChoreEvent{idx.ChoreOpens[ref], idx.ChoreAdoptions[ref]} {
+			if owner.Owns(ref) {
+				idx.ChoreAdmitted[owner.Key] = true
+			}
+		}
+	}
+	for _, ref := range c.docketAdded {
+		record(ref, trailers.DocketAdded)
+	}
+	for _, ref := range c.docketRemoved {
+		record(ref, trailers.DocketRemoved)
 	}
 }
 

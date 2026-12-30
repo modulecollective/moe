@@ -276,6 +276,13 @@ func (s *server) canvasReferenceResolver(currentProject string) func(md.Referenc
 	if projectMD, err := project.Load(s.opts.Root, currentProject); err == nil {
 		commitBase = githubCommitBase(projectMD.Remote)
 	}
+	return canvasReferences(currentProject, commitBase, func(projectID, slug string) bool {
+		_, err := run.Load(s.opts.Root, projectID, slug)
+		return err == nil
+	})
+}
+
+func canvasReferences(currentProject, commitBase string, runExists func(projectID, slug string) bool) func(md.Reference) string {
 	runs := make(map[string]string)
 	return func(ref md.Reference) string {
 		switch ref.Kind {
@@ -296,7 +303,7 @@ func (s *server) canvasReferenceResolver(currentProject string) func(md.Referenc
 				return href
 			}
 			runs[id] = ""
-			if _, err := run.Load(s.opts.Root, projectID, slug); err == nil {
+			if runExists(projectID, slug) {
 				runs[id] = "/run/" + id
 			}
 			return runs[id]

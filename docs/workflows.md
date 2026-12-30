@@ -921,12 +921,14 @@ accepted:
   eligible existing run keeps its identity. Existing docket positions stay
   in effect. The journal records membership changes as qualified
   `MoE-Docket-Added` and `MoE-Docket-Removed` trailers. A recorded removal
-  spends one-time admission. A refused nomination
-  leaves the review verdict in place. Queueing leaves execution to an eligible
-  ride. For both existing and new projects, the first eligible review lazily
-  installs the editable `seed-digital-twin` definition if the twin is absent or
-  empty. A removed definition stays removed. Registration and idle ticks leave
-  the definition alone.
+  spends one-time admission in the chore's project, even if its owner moves
+  away. Scheduling counts a run and its completion only while it belongs to
+  the chore's project. A refused nomination leaves the review verdict in
+  place. Queueing leaves execution to an eligible ride. For both existing and
+  new projects, the first eligible review lazily installs the editable
+  `seed-digital-twin` definition if the twin is absent or empty. A removed
+  definition stays removed. Registration and idle ticks leave the definition
+  alone.
 - **A red default branch.** For every project with a docket entry or a run
   merged in the last day, the heartbeat reads the default branch's latest CI.
   The day covers the merge that took the project's last entry off the docket

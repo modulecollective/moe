@@ -67,7 +67,9 @@
     {{range .Chores}}<section class="activity-state">
       <h2>{{.Name}}</h2>
       {{if $.OutsideIncomplete}}<p>Schedule state is unavailable while the activity history is incomplete.</p>
-      {{else if .Due}}<p>{{if not $.HasOutside}}The first summary is due. {{end}}The next docket ride can queue this chore.</p>
+      {{else if .Due}}<p>Due on this project's schedule.
+        {{if $.ChoreSettingsIncomplete}}Automatic queueing is unavailable while chore settings are incomplete.
+        {{else}}A docket ride can queue this chore when project and chore settings are readable across the register.{{end}}</p>
       {{else if .OpenRun}}{{if not .OpenRunListed}}<p>Open run <a href="{{.OpenRunURL}}">{{.OpenRun}}</a>.</p>{{end}}
       {{else}}<p>{{.Waiting}}.</p>{{end}}
       <div class="activity-links">

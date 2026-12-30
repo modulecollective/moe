@@ -47,6 +47,7 @@ type activityPage struct {
 	Chores                             []activityChore
 	Outside, Stale, HasOutside, Invite bool
 	OutsideIncomplete, BoundaryUnclear bool
+	ChoreSettingsIncomplete            bool
 }
 
 func activityURL(project, source, before string) string {
@@ -91,8 +92,9 @@ func (s *server) handleProjectActivity(w http.ResponseWriter, r *http.Request) {
 		Project: projectID, Branch: result.Branch, Problems: result.Problems,
 		Outside:    source == projectactivity.Outside,
 		HasOutside: result.HasOutside, Stale: result.Stale,
-		OutsideIncomplete: result.OutsideIncomplete || err != nil,
-		BoundaryUnclear:   result.BoundaryUnclear,
+		OutsideIncomplete:       result.OutsideIncomplete || err != nil,
+		BoundaryUnclear:         result.BoundaryUnclear,
+		ChoreSettingsIncomplete: result.ChoreSettingsIncomplete,
 	}
 	if source != projectactivity.MoE {
 		vm.OpenRuns = result.OpenRuns
@@ -125,7 +127,18 @@ func (s *server) handleProjectActivity(w http.ResponseWriter, r *http.Request) {
 		vm.Setup = choreTemplateURL(projectID)
 	}
 	vm.Invite = !vm.Stale && (vm.Outside || source == projectactivity.All && len(result.Entries) == 0)
-	refs := s.canvasReferenceResolver(projectID)
+	refs := canvasReferences(projectID, githubCommitBase(result.Remote), func(projectID, slug string) bool {
+		if result.Revision == "" {
+			return false
+		}
+		path := filepath.ToSlash(filepath.Join(run.Dir(projectID, slug), "run.json"))
+		body, exists, err := journal.ReadAt(s.opts.Root, result.Revision, path)
+		if err != nil || !exists {
+			return false
+		}
+		_, err = run.ParseSnapshotMetadata(projectID, slug, body)
+		return err == nil
+	})
 	for _, entry := range result.Entries {
 		row := activityRow{
 			Entry: entry, Date: entry.Published.Local().Format("Jan 2, 2006"),

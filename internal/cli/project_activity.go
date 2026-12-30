@@ -118,15 +118,17 @@ func projectActivity(root string, q activity.Query) (activity.Result, error) {
 	}
 	var p *project.Metadata
 	if err == nil {
-		err = json.Unmarshal(body, &p)
-		if err == nil && p == nil {
-			err = errors.New("expected a project settings object")
-		}
+		p, err = project.ParseMetadata(q.Project, body)
 	}
 	if err != nil {
 		historyProblem(fmt.Errorf("activity settings %s: %w", path, err))
 	} else {
-		result.Branch = p.DefaultBranch
+		result.Remote = p.Remote
+		if strings.TrimSpace(p.DefaultBranch) == "" {
+			historyProblem(fmt.Errorf("activity settings %s: missing default branch", path))
+		} else {
+			result.Branch = p.DefaultBranch
+		}
 	}
 	shallow, err := git.OutputLocal(root, "rev-parse", "--is-shallow-repository")
 	historyProblem(err)
@@ -220,6 +222,7 @@ func activityChores(root string, q activity.Query, idx *run.JournalIndex, result
 	if q.PageSize > 0 {
 		defs, err := chore.InstalledTemplateAt(root, result.Revision, q.Project, chore.OutsideActivity)
 		if err != nil {
+			result.ChoreSettingsIncomplete = true
 			problem(fmt.Errorf("outside chore settings: %w", err))
 		}
 		for _, d := range defs {
@@ -235,10 +238,10 @@ func activityChores(root string, q activity.Query, idx *run.JournalIndex, result
 	for _, key := range slices.Sorted(maps.Keys(idx.ChoreOpens)) {
 		open := idx.ChoreOpens[key]
 		slug, sameProject := strings.CutPrefix(key, projectPrefix)
-		name, validChore := strings.CutPrefix(open.Key, projectPrefix)
-		if !sameProject || !validChore {
+		if !sameProject || !open.Owns(key) {
 			continue
 		}
+		name := strings.TrimPrefix(open.Key, projectPrefix)
 		if installed[open.Key] {
 			record(slug)
 		}
@@ -253,7 +256,7 @@ func activityChores(root string, q activity.Query, idx *run.JournalIndex, result
 		}
 	}
 	for key, adoption := range idx.ChoreAdoptions {
-		if slug, ok := strings.CutPrefix(key, projectPrefix); ok && installed[adoption.Key] {
+		if slug, ok := strings.CutPrefix(key, projectPrefix); ok && adoption.Owns(key) && installed[adoption.Key] {
 			record(slug)
 		}
 	}
@@ -299,9 +302,9 @@ func activityChores(root string, q activity.Query, idx *run.JournalIndex, result
 				historyProblem(err)
 				delete(associated, slug)
 			}
-			for _, key := range []string{idx.ChoreOpens[ref].Key, idx.ChoreAdoptions[ref].Key} {
-				if installed[key] {
-					scheduleErrors[key] = err
+			for _, event := range []run.ChoreEvent{idx.ChoreOpens[ref], idx.ChoreAdoptions[ref]} {
+				if event.Owns(ref) && installed[event.Key] {
+					scheduleErrors[event.Key] = err
 				}
 			}
 			continue

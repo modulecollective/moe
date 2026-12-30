@@ -41,14 +41,14 @@ func choreConfigAt(root, revision, path string) (choreJSON, error) {
 	if !exists {
 		return choreJSON{}, fmt.Errorf("%s missing at %s: %w", path, revision, os.ErrNotExist)
 	}
-	cfg, err := decodeActivityChore(body)
+	cfg, err := decodeChoreJSON(body)
 	if err != nil {
 		return choreJSON{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return cfg, nil
 }
 
-func decodeActivityChore(body []byte) (choreJSON, error) {
+func decodeChoreJSON(body []byte) (choreJSON, error) {
 	var cfg *choreJSON
 	if err := json.Unmarshal(body, &cfg); err != nil {
 		return choreJSON{}, err
@@ -66,38 +66,40 @@ func InstalledTemplateAt(root, revision, projectID, template string) ([]Definiti
 		return nil, fmt.Errorf("invalid project %q", projectID)
 	}
 	base := project.Dir(projectID) + "/chores/"
-	paths, err := git.OutputLocal(root, "ls-tree", "--name-only", "-r", "-z", revision, "--", base)
+	paths, err := git.OutputLocal(root, "ls-tree", "-d", "--name-only", "-z", revision, "--", base)
 	if err != nil {
 		return nil, err
 	}
-	var configPaths []string
+	var dirs, filesToRead []string
 	for path := range strings.SplitSeq(paths, "\x00") {
-		if name, ok := strings.CutSuffix(strings.TrimPrefix(path, base), "/chore.json"); ok && namePattern.MatchString(name) {
-			configPaths = append(configPaths, path)
+		if path != "" {
+			dirs = append(dirs, path)
+			filesToRead = append(filesToRead, path+"/chore.json", path+"/prompt.md")
 		}
 	}
-	files, problems := journal.ReadFilesAt(root, revision, configPaths)
+	files, problems := journal.ReadFilesAt(root, revision, filesToRead)
 	var defs []Definition
-	for _, path := range configPaths {
-		name := strings.TrimSuffix(strings.TrimPrefix(path, base), "/chore.json")
-		file, ok := files[path]
-		if !ok {
-			problems = errors.Join(problems, fmt.Errorf("%s is missing from the activity snapshot", path))
+	for _, dir := range dirs {
+		name := strings.TrimPrefix(dir, base)
+		if !namePattern.MatchString(name) {
+			problems = errors.Join(problems, fmt.Errorf("invalid chore reference %q", projectID+"/"+name))
 			continue
 		}
-		var cfg choreJSON
-		err := file.Err
-		if err == nil {
-			cfg, err = decodeActivityChore([]byte(file.Body))
+		spec, err := loadSpec(projectID, name, func(file string) ([]byte, error) {
+			f, ok := files[dir+"/"+file]
+			if !ok {
+				return nil, os.ErrNotExist
+			}
+			return []byte(f.Body), f.Err
+		})
+		manifest := dir + "/chore.json"
+		if errors.Is(err, ErrNotFound) && definitionRemoved(root, revision, manifest) {
+			continue
 		}
 		if err != nil {
-			problems = errors.Join(problems, fmt.Errorf("%s: %w", path, err))
+			problems = errors.Join(problems, fmt.Errorf("%s: %w", manifest, err))
 			continue
 		}
-		if cfg.Template != template {
-			continue
-		}
-		spec := cfg.spec("")
 		d, err := spec.parse(projectID, name)
 		if err == nil {
 			err = validate(d)
@@ -106,7 +108,10 @@ func InstalledTemplateAt(root, revision, projectID, template string) ([]Definiti
 			problems = errors.Join(problems, err)
 			continue
 		}
-		d.EditedAt, err = definitionEditAt(root, revision, Dir(projectID, name))
+		if d.Template != template {
+			continue
+		}
+		d.EditedAt, err = definitionEditAt(root, revision, dir)
 		if err != nil {
 			problems = errors.Join(problems, fmt.Errorf("chore %s edit history: %w", d.Key(), err))
 		}

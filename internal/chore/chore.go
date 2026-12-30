@@ -156,8 +156,7 @@ func LoadProject(root, projectID string) ([]Definition, error) {
 			// or retain unmanaged files written after the commit. A missing
 			// manifest without that history is still a broken definition.
 			manifest := filepath.ToSlash(filepath.Join(Dir(projectID, e.Name()), "chore.json"))
-			change, gitErr := git.Output(root, "log", "-1", "--format=", "--name-status", "--no-renames", "--", manifest)
-			if gitErr == nil && strings.TrimSpace(change) == "D\t"+manifest {
+			if definitionRemoved(root, "HEAD", manifest) {
 				continue
 			}
 		}
@@ -168,6 +167,11 @@ func LoadProject(root, projectID string) ([]Definition, error) {
 		defs = append(defs, d)
 	}
 	return defs, errors.Join(problems...)
+}
+
+func definitionRemoved(root, revision, manifest string) bool {
+	change, err := git.OutputLocal(root, "log", "-1", "--format=", "--name-status", "--no-renames", revision, "--", ":(literal)"+manifest)
+	return err == nil && strings.TrimSpace(change) == "D\t"+manifest
 }
 
 // Load reads one named definition and its schedule's last edit.
@@ -254,7 +258,7 @@ func Evaluate(d Definition, mds []*run.Metadata, idx *run.JournalIndex, now time
 	s := State{Definition: d}
 	for _, md := range mds {
 		key := md.Project + "/" + md.ID
-		if idx.ChoreOpens[key].Key != d.Key() && idx.ChoreAdoptions[key].Key != d.Key() {
+		if !idx.OwnsChore(key, d.Key()) {
 			continue
 		}
 		if run.IsTerminal(md.Status) {
