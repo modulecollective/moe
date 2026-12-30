@@ -142,12 +142,13 @@ remote to publish to; [Publishing the
 journal](docs/reference.md#publishing-the-journal) covers `--remote` and the
 first `moe sync`.
 
-`moe serve` prints the address of the web UI; open it. Start on the Board for
-runs, the Backlog, the docket and the controls to steer work. Open a project hub
-to see its registered chores. MoE uses `claude` unless you choose otherwise.
-With only Codex installed, run `moe agent codex` once after `moe init`. The
-[model stylesheet](docs/reference.md#model-stylesheet) covers choosing a backend
-and model, and `moe help` lists every command.
+`moe serve` prints the address of the web UI. Start on the Board for runs, the
+Backlog, the docket and the controls to steer work. Open a project hub for its
+registered chores and [Activity](docs/workflows.md#project-activity). MoE uses
+`claude` unless you choose otherwise. With only Codex installed, run `moe agent
+codex` once after `moe init`. The [model
+stylesheet](docs/reference.md#model-stylesheet) covers choosing a backend and
+model, and `moe help` lists every command.
 
 ## The Workflows
 

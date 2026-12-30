@@ -746,14 +746,12 @@ journaled route with no push involved.
 
 ### Project Activity
 
-`moe project activity <project>` reads one committed journal revision and
-defaults to `--source all`. Entries contain the qualified run, publication
-time and revision, and repository-relative canvas path. MoE merges include
-the recorded landing ID. Outside summaries include the covered commit IDs and
-source dates when available. An incomplete read returns the entries it could
-verify with diagnostics and exits nonzero. Use a summary as the next boundary
-only after a successful lookup. Use the reported canvas at its publication
-revision to resolve an unclear range.
+`moe project activity <project>` reads one committed journal revision and defaults
+to `--source all`. Entries contain the qualified run, publication time and
+revision, and repository-relative canvas path. MoE merges include the recorded
+landing ID. Outside summaries with a readable range give the covered commit IDs
+and source dates in `range`. An incomplete read returns the entries it could
+verify with diagnostics and exits nonzero.
 
 ### Chore definitions
 
@@ -805,23 +803,29 @@ moe chore edit <project>/<name> [--trigger G] [--cadence D] [--cooldown D] [--wh
 moe chore rm   <project>/<name>
 ```
 
-`new` opens `$EDITOR` on the text form below. Use `--template outside-activity`
-to select that starting point for any name. By default a name that matches a
-[shipped template](workflows.md#shipped-templates) starts from it. Use
-`--blank` to bypass that lookup. Field flags override prefilled values and
-the editor supplies the saved text.
-`edit` with flags sets exactly those fields (an empty value clears one) and
-opens nothing; with none it opens the editor. A refused save keeps the edited
-text in a temp file and prints its path. Creation checks both definition paths
-for local changes, including an untracked prompt. Move the draft aside before
-retrying. `rm` removes the directory, leaving any open run intact, and Git
-history is the undo. The web chore page offers edit (delete is on the edit page)
-and the project page has a `new chore` link. An unchanged edit commits nothing.
-Saving a valid new form creates the chore even if its prefilled text is
-unchanged. A real edit, committed by any means, makes a mechanical chore due
-("definition changed") unless it is cooling down or already has an open run; a
-judged chore's edited criterion waits for the next review. Rename with `rm` then
-`new`. A recreated name inherits its history.
+`new` opens the text form below in your editor. Its only explicit
+`--template` choice is `outside-activity`, which works with any local name.
+By default it prefills either [shipped template](workflows.md#shipped-templates)
+when the name matches. Pass `--blank` to bypass name-based prefilling. Field
+flags override prefilled values and the editor supplies the saved text. Saving a
+valid new form creates the chore even if its prefilled text is unchanged.
+
+`edit` with flags sets exactly those fields (an empty value clears one). With no
+flags it opens the editor. A refused save keeps the edited text in a temp file
+and prints its path. Creation checks both definition paths for local changes,
+including an untracked prompt. Move the draft aside before retrying. An unchanged
+edit commits nothing. A real edit, committed by any means, makes a mechanical
+chore due ("definition changed") unless it is cooling down or already has an open
+run. A judged chore's edited criterion waits for the next review.
+
+`rm` removes the directory and leaves any open run intact. Git history is the
+undo. Rename with `rm` then `new`. A recreated name inherits its history.
+
+On the web, the project hub links to **New chore**. **Blank chore** starts
+without a template even if you type a shipped template name. See [Project
+Activity](workflows.md#project-activity) for the **Outside activity** setup. On
+the chore page, **Delete** sits beside **Edit** and **Open now**. See
+[Chores](workflows.md#chores) for opening conditions and how to start the run.
 
 The editor buffer shows each `key: value` line even when blank. A line
 containing exactly `---` separates the fields from the verbatim prompt. For
@@ -840,11 +844,6 @@ workflow:
 
 Prompt text, verbatim to the end of the buffer.
 ```
-
-The web chore page can also open a chore's run now: due-ness and cooldown are
-waived, an already-open run is not. It writes the open commit and starts no
-agent; put the run on the [docket](workflows.md#docket) or type a stage command
-to start work.
 
 ### Knowledge topics
 
@@ -1189,6 +1188,13 @@ proves nothing about the original job. Settle each held job by its kind.
 ### After An Upgrade
 
 These notes apply only to state or processes left by an older MoE binary.
+
+Summaries from the original outside-activity template remain readable on their
+run pages. To appear as an outside summary in Activity, a run needs the
+outside-activity association in its chore definition when it opens. Copying the
+prompt or using the same slug cannot recover the earlier entries. See
+[Project Activity](workflows.md#project-activity) to set up future summaries with
+the current template.
 
 Serve binds each Rex job to the server instance that started it. Before
 replacing serve, let its Rex rides and chat handoffs finish: a job an older

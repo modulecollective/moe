@@ -708,9 +708,13 @@ moe chore skip <project>/<chore>              # record the chore as done without
 the editor form, the web pages, what an edit makes due, and the [journaled
 route](reference.md#hooks-and-environments) through an sdlc run.
 
-`moe chore open` refuses if the chore isn't due, already has an open run, or is
-cooling down. Pass `--now` to open it anyway when it's cooling down or not yet
-due — it still refuses if a run is already open.
+`moe chore open` opens a seeded run off the docket and prints its run ID. Use that
+ID with `moe docket add <project>/<run>` to queue it or `moe sdlc design
+<project>/<run>` to start Design on an SDLC run. At a terminal, the usual prompt
+offers to start the first stage. See [SDLC](#sdlc) for what `--park` and `--ship`
+do in place of that prompt. Pass `--now` to waive the due and cooldown checks.
+An already-open run still prevents another open. On the chore page, **Open now**
+uses the same timing rules as `--now` and parks the run.
 
 `moe chore skip` records the chore as done now without opening a run, and
 refuses while a linked run is open; close that run instead. For recurring work,
@@ -729,8 +733,7 @@ skipped or removed like any other.
   it. See [Chores, reviews and a red branch](#chores-reviews-and-a-red-branch).
 - `outside-activity` summarises work that reached the project's default branch
   through contributors, bots, or commits that predate project registration.
-  Install it using **Outside activity** on the new-chore form or by selecting
-  the template in the CLI.
+  See [Project Activity](#project-activity) to set it up.
 
 #### Project Activity
 
@@ -740,25 +743,38 @@ order. Use **MoE merges** or **Outside activity** to filter. **Older activity**
 continues from the last visible run. Open a summary's range for the full
 commit IDs, source dates, a copy control, and its Design canvas.
 
-Select **Set up outside activity** to start from the shipped prompt. Choose a
-local name, cadence and cooldown, and edit the Markdown before adding the
-chore. The CLI opens the same starting point in your editor.
+Select **Set up outside activity** on Activity or **Outside activity** on the
+new-chore form. Choose a local name, cadence and cooldown, and edit the Markdown
+before adding the chore. Saving only registers the definition. For an installed
+chore, use **Manage summaries** on Activity or open its registration under
+**Chores** on the project hub. The CLI opens the same starting point in your
+editor.
 
 ```sh
 moe chore new my-project/weekly-brief --template outside-activity --cadence 14d
 ```
 
-The cadence and cooldown both default to seven days. The first run is due
-immediately and imports from the root commit. Later runs start at the previous
-summary's endpoint, including after a quiet check or after removing and
-reinstalling the chore under another name. Cadence and cooldown follow the
-local chore name. A docket ride can queue a due chore, or you can open it early
-with `moe chore open --now my-project/weekly-brief`.
+The cadence and cooldown both default to seven days. A newly installed chore
+with no run history is due immediately. See [automatic
+openings](#chores-reviews-and-a-red-branch) for how the chore joins a docket ride.
+To open it early, use [the usual chore flags](#chores).
+
+```sh
+moe chore open --now my-project/weekly-brief
+```
+
+The shipped prompt starts at the root commit only when the history lookup
+succeeds and finds no earlier summary. If the lookup succeeds and finds
+summaries, the next range starts at the newest one's endpoint, including the tip
+recorded by a quiet check. Reinstalling under another name keeps that boundary.
+Cadence and cooldown follow the local chore name. If the newest summary has a
+missing range, check its canvas at the publication revision. A failed lookup or
+an unresolved gap leaves Design blocked.
 
 The run summarises outside work by theme, updates the twin and knowledge when
-needed, then closes at Design. Quiet checks still record the tip checked.
-The private journal retains published summaries after chore removal.
-[Read the same published history from the CLI](reference.md#project-activity)
+needed, then closes at Design. The private journal retains published summaries
+after chore removal. See [the CLI lookup and its
+diagnostics](reference.md#project-activity) to read the same published history
 with serve running or stopped.
 
 ## Docket
@@ -911,9 +927,9 @@ own conditions; see [Ship route and merges](#ship-route-and-merges).
 Three things append to the docket without you, each on rules you wrote or
 accepted:
 
-- **A due mechanical chore.** Before each walk, every mechanically due chore
-  gets its seeded run opened and appended, exactly as `moe chore open`
-  would. It rides when it reaches the top of the docket.
+- **A due mechanical chore.** Before the walk, a docket ride opens seeded runs
+  for due mechanical chores and appends those runs to the docket. Each run
+  rides when it reaches the top.
 - **A chore admitted by review.** A passing SDLC review can nominate judged
   chores in its gate, for example `{"status":"ready","chores":["readme-sync"]}`.
   It also checks the project's one-time conditions without a nomination. A new
