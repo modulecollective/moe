@@ -746,9 +746,8 @@ commit IDs, source dates, a copy control, and its Design canvas.
 Select **Set up outside activity** on Activity or **Outside activity** on the
 new-chore form. Choose a local name, cadence and cooldown, and edit the Markdown
 before adding the chore. Saving only registers the definition. For an installed
-chore, use **Manage summaries** on Activity or open its registration under
-**Chores** on the project hub. The CLI opens the same starting point in your
-editor.
+chore, use **Manage chore** on the **Outside activity** tab or open it under
+**Chores** on the project hub. The CLI opens the same template in your editor.
 
 ```sh
 moe chore new my-project/weekly-brief --template outside-activity --cadence 14d
