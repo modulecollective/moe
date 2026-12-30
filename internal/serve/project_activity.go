@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	projectactivity "github.com/modulecollective/moe/internal/activity"
@@ -31,6 +32,11 @@ type activityRow struct {
 	Excerpt                                            string
 }
 
+type activityChore struct {
+	choreVM
+	OpenRunListed bool
+}
+
 type activityPage struct {
 	Project, Branch                    string
 	Tabs                               []activityTab
@@ -38,8 +44,9 @@ type activityPage struct {
 	Problems                           []string
 	Manage, Setup, Latest, Older       string
 	OpenRuns                           []string
-	Chores                             []choreVM
+	Chores                             []activityChore
 	Outside, Stale, HasOutside, Invite bool
+	OutsideIncomplete, BoundaryUnclear bool
 }
 
 func activityURL(project, source, before string) string {
@@ -84,6 +91,8 @@ func (s *server) handleProjectActivity(w http.ResponseWriter, r *http.Request) {
 		Project: projectID, Branch: result.Branch, Problems: result.Problems,
 		Outside:    source == projectactivity.Outside,
 		HasOutside: result.HasOutside, Stale: result.Stale,
+		OutsideIncomplete: result.OutsideIncomplete || err != nil,
+		BoundaryUnclear:   result.BoundaryUnclear,
 	}
 	if source != projectactivity.MoE {
 		vm.OpenRuns = result.OpenRuns
@@ -105,7 +114,7 @@ func (s *server) handleProjectActivity(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	for _, st := range result.Chores {
-		vm.Chores = append(vm.Chores, newChoreVM(now, st))
+		vm.Chores = append(vm.Chores, activityChore{newChoreVM(now, st), slices.Contains(vm.OpenRuns, st.OpenRun)})
 	}
 	switch {
 	case len(vm.Chores) == 1 && !vm.Outside && !(source == projectactivity.All && len(result.Entries) == 0):

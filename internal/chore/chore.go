@@ -56,6 +56,7 @@ type State struct {
 	CooldownBlocking bool
 	AbsenceState     string
 	OwnershipProblem string `json:",omitempty"`
+	ScheduleProblem  string `json:",omitempty"`
 }
 
 func (s State) ReasonString() string {
@@ -71,6 +72,8 @@ func (s State) Status() string {
 	switch {
 	case s.OwnershipProblem != "":
 		return "ownership unresolved — " + s.OwnershipProblem
+	case s.ScheduleProblem != "":
+		return "schedule unresolved — " + s.ScheduleProblem
 	case s.OpenRun != "":
 		return "open run " + s.Definition.Project + "/" + s.OpenRun
 	case s.CooldownBlocking:
@@ -147,7 +150,7 @@ func LoadProject(root, projectID string) ([]Definition, error) {
 		if !e.IsDir() {
 			continue
 		}
-		d, err := loadOne(root, projectID, e.Name())
+		d, err := Load(root, projectID, e.Name())
 		if errors.Is(err, ErrNotFound) {
 			// A committed removal can leave an empty directory until recovery
 			// or retain unmanaged files written after the commit. A missing
@@ -167,7 +170,11 @@ func LoadProject(root, projectID string) ([]Definition, error) {
 	return defs, errors.Join(problems...)
 }
 
-func loadOne(root, projectID, name string) (Definition, error) {
+// Load reads one named definition and its schedule's last edit.
+func Load(root, projectID, name string) (Definition, error) {
+	if !project.ValidID(projectID) || !namePattern.MatchString(name) {
+		return Definition{}, invalid("invalid chore reference %q", projectID+"/"+name)
+	}
 	s, err := LoadSpec(root, projectID, name)
 	if err != nil {
 		return Definition{Project: projectID, Name: name, Workflow: DefaultWorkflow}, err

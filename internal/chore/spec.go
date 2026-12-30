@@ -136,7 +136,7 @@ func (cj choreJSON) spec(prompt string) Spec {
 }
 
 // parse turns the wire strings into a Definition, without EditedAt and
-// before validate. It is the one step loadOne and the writer share.
+// before validate. It is the one step Load and the writer share.
 func (s Spec) parse(projectID, name string) (Definition, error) {
 	d := Definition{
 		Project: projectID, Name: name, Workflow: DefaultWorkflow,

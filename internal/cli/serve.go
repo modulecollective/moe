@@ -323,19 +323,15 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 			return wf.CheckStageGate(root, md, stage)
 		},
 		ProjectActivity: func(q activity.Query) (activity.Result, error) { return projectActivity(root, q) },
-		// GatherChore picks the named chore out of the per-project state
-		// gather. Keeps the workflow registry on the cli side of the seam.
 		GatherChore: func(project, name string) (chore.State, bool, error) {
-			states, err := gatherChoreStates(root, project)
-			if err != nil {
-				return chore.State{}, false, err
+			state, err := gatherNamedChoreState(root, project, name)
+			if state.ScheduleProblem != "" {
+				return state, true, nil
 			}
-			for _, st := range states {
-				if st.Definition.Name == name {
-					return st, true, nil
-				}
+			if errors.Is(err, chore.ErrNotFound) {
+				return chore.State{}, false, nil
 			}
-			return chore.State{}, false, nil
+			return state, err == nil, err
 		},
 		CreateChore: func(project, name string, s chore.Spec) error { return choreCreate(root, project, name, s) },
 		UpdateChore: func(project, name, revision string, s chore.Spec) error {

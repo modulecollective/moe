@@ -3,6 +3,8 @@ package serve
 import (
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git"
+	"github.com/modulecollective/moe/internal/project"
 )
 
 // choreVM backs the chore detail page (GET /chore/{project}/{name}). It
@@ -52,26 +55,28 @@ type choreVM struct {
 	// Waiting explains, for a chore that isn't going to fire yet, what it
 	// is waiting on — an open run, a cooldown, a judgment, or simply its
 	// schedule. Empty for a due chore, whose Due badge says it.
-	Waiting string
+	Waiting         string
+	ScheduleProblem bool
 }
 
 // newChoreVM projects a chore.State onto the detail-page view model.
 func newChoreVM(now time.Time, st chore.State) choreVM {
 	d := st.Definition
 	vm := choreVM{
-		Project:       d.Project,
-		Name:          d.Name,
-		Workflow:      d.Workflow,
-		Trigger:       d.Trigger,
-		Cadence:       humanChoreInterval(d.Cadence),
-		Cooldown:      humanChoreInterval(d.Cooldown),
-		When:          d.When,
-		OnceIfMissing: d.OnceIfMissing,
-		Judged:        d.Judged(),
-		Prompt:        d.Prompt,
-		Due:           st.Due,
-		Reasons:       st.ReasonString(),
-		LastCompleted: dash.HumanAgo(now, st.LastCompleted),
+		Project:         d.Project,
+		Name:            d.Name,
+		Workflow:        d.Workflow,
+		Trigger:         d.Trigger,
+		Cadence:         humanChoreInterval(d.Cadence),
+		Cooldown:        humanChoreInterval(d.Cooldown),
+		When:            d.When,
+		OnceIfMissing:   d.OnceIfMissing,
+		Judged:          d.Judged(),
+		Prompt:          d.Prompt,
+		Due:             st.Due,
+		ScheduleProblem: st.ScheduleProblem != "" || st.OwnershipProblem != "",
+		Reasons:         st.ReasonString(),
+		LastCompleted:   dash.HumanAgo(now, st.LastCompleted),
 	}
 	if d.Template == chore.OutsideActivity {
 		vm.ActivityURL = activityURL(d.Project, projectactivity.Outside, "")
@@ -177,9 +182,19 @@ func choreFormSpec(r *http.Request) chore.Spec {
 	}
 }
 
+// Chore setup needs a registered address. Its own definitions and
+// management links are readable even if project settings fail to decode.
+func (s *server) requireChoreProject(id string) error {
+	if !project.ValidID(id) {
+		return os.ErrNotExist
+	}
+	_, err := os.Stat(filepath.Join(s.opts.Root, project.Dir(id), "project.json"))
+	return err
+}
+
 func (s *server) handleChoreNewForm(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("project")
-	if err := s.requireKnownProject(project); err != nil {
+	if err := s.requireChoreProject(project); err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
@@ -229,7 +244,7 @@ func (s *server) handleChoreNewSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vm := choreFormVM{Project: project, Name: r.PostFormValue("name"), Create: true, Spec: choreFormSpec(r), Selection: r.PostFormValue("template"), Cancel: "/projects/" + project}
-	if err := s.requireKnownProject(project); err != nil {
+	if err := s.requireChoreProject(project); err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}

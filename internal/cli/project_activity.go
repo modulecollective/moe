@@ -7,11 +7,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -25,7 +25,7 @@ import (
 	"github.com/modulecollective/moe/internal/trailers"
 )
 
-var projectActivityOperation = sharedRead("", "Read project activity in journal publication order. Outside summaries include their covered source range and canvas. Inspect problems before using the newest summary as a boundary.",
+var projectActivityOperation = sharedRead("", "Read project activity in journal publication order. Outside summaries include their covered source range and canvas. An incomplete lookup fails. Use the newest summary as a boundary only after a successful lookup.",
 	properties{"project": textProperty, "source": enumProperty(activity.All, activity.MoE, activity.Outside)}, []string{"project"},
 	func(_ context.Context, root string, q struct {
 		Project string `json:"project"`
@@ -34,7 +34,17 @@ var projectActivityOperation = sharedRead("", "Read project activity in journal 
 		if q.Source == "" {
 			q.Source = activity.All
 		}
-		return projectActivity(root, activity.Query{Project: q.Project, Source: q.Source})
+		result, err := projectActivity(root, activity.Query{Project: q.Project, Source: q.Source})
+		if err == nil && len(result.Problems) > 0 {
+			// The tool bridge carries failure text to the caller. Include the
+			// partial result so an error does not discard readable entries.
+			body, marshalErr := json.Marshal(result)
+			if marshalErr != nil {
+				return result, errors.Join(errors.New(strings.Join(result.Problems, "\n")), marshalErr)
+			}
+			err = fmt.Errorf("incomplete project activity: %s", body)
+		}
+		return result, err
 	})
 
 func runProjectActivity(args []string, stdout, stderr io.Writer) int {
@@ -90,35 +100,43 @@ func projectActivity(root string, q activity.Query) (activity.Result, error) {
 		}
 		return result, fmt.Errorf("unknown project %q: %w", q.Project, os.ErrNotExist)
 	}
-	path := filepath.Join(project.Dir(q.Project), "project.json")
-	body, exists, err := journal.ReadAt(root, head, path)
-	if err != nil {
-		return result, err
-	}
-	if !exists {
-		return result, fmt.Errorf("unknown project %q: %w", q.Project, os.ErrNotExist)
-	}
-	var p project.Metadata
-	if err := json.Unmarshal(body, &p); err != nil {
-		return result, fmt.Errorf("activity settings: %w", err)
-	}
-	result.Branch = p.DefaultBranch
 	problem := func(err error) {
 		if err != nil {
 			result.Problems = append(result.Problems, err.Error())
 		}
 	}
+	historyProblem := func(err error) {
+		if err != nil {
+			result.OutsideIncomplete = true
+			problem(err)
+		}
+	}
+	path := filepath.ToSlash(filepath.Join(project.Dir(q.Project), "project.json"))
+	body, exists, err := journal.ReadAt(root, head, path)
+	if err == nil && !exists {
+		return result, fmt.Errorf("unknown project %q: %w", q.Project, os.ErrNotExist)
+	}
+	var p *project.Metadata
+	if err == nil {
+		err = json.Unmarshal(body, &p)
+		if err == nil && p == nil {
+			err = errors.New("expected a project settings object")
+		}
+	}
+	if err != nil {
+		historyProblem(fmt.Errorf("activity settings %s: %w", path, err))
+	} else {
+		result.Branch = p.DefaultBranch
+	}
 	shallow, err := git.OutputLocal(root, "rev-parse", "--is-shallow-repository")
-	problem(err)
+	historyProblem(err)
 	if strings.TrimSpace(shallow) == "true" {
-		problem(errors.New("activity history is incomplete in this shallow journal"))
+		historyProblem(errors.New("activity history is incomplete in this shallow journal"))
 	}
 	var outside map[string]string
 	if q.Source != activity.MoE || q.PageSize > 0 {
-		problem(indexErr)
-		if idx != nil {
-			outside = activityChores(root, q, idx, &result, problem)
-		}
+		historyProblem(indexErr)
+		outside = activityChores(root, q, idx, &result, problem, historyProblem)
 	}
 	var history []activity.Entry
 	turns, merges := map[string]bool{}, map[string]bool{}
@@ -150,7 +168,7 @@ func projectActivity(root string, q activity.Query) (activity.Result, error) {
 		entry.Canvas = filepath.ToSlash(run.ContentPath(q.Project, slug, "design"))
 		copy, err := readOutsideCopy(root, entry.Publication, entry.Canvas)
 		if err != nil {
-			problem(fmt.Errorf("outside summary %s: %w", entry.Run, err))
+			historyProblem(fmt.Errorf("outside summary %s: %w", entry.Run, err))
 		}
 		if !copy.published {
 			continue
@@ -158,6 +176,9 @@ func projectActivity(root string, q activity.Query) (activity.Result, error) {
 		entry.Title, entry.Body, entry.Range, entry.Quiet = copy.title, copy.body, copy.covered, copy.quiet
 		if entry.Title == "" {
 			entry.Title = entry.Slug
+		}
+		if !result.HasOutside {
+			result.BoundaryUnclear = entry.Range == nil
 		}
 		result.HasOutside = true
 		if q.Source != activity.MoE {
@@ -168,9 +189,12 @@ func projectActivity(root string, q activity.Query) (activity.Result, error) {
 		i := slices.IndexFunc(history, func(e activity.Entry) bool { return e.Slug == q.Before })
 		if i < 0 {
 			result.Stale = true
-			return result, nil
+			if !result.OutsideIncomplete {
+				return result, nil
+			}
+		} else {
+			history = history[i+1:]
 		}
-		history = history[i+1:]
 	}
 	if q.PageSize > 0 && len(history) > q.PageSize {
 		history = history[:q.PageSize]
@@ -190,7 +214,7 @@ func firstTrailer(c *run.JournalCommit, key string) string {
 	return ""
 }
 
-func activityChores(root string, q activity.Query, idx *run.JournalIndex, result *activity.Result, problem func(error)) map[string]string {
+func activityChores(root string, q activity.Query, idx *run.JournalIndex, result *activity.Result, problem, historyProblem func(error)) map[string]string {
 	associated := make(map[string]string)
 	installed := map[string]bool{}
 	if q.PageSize > 0 {
@@ -208,10 +232,11 @@ func activityChores(root string, q activity.Query, idx *run.JournalIndex, result
 	record := func(slug string) {
 		paths[slug] = filepath.ToSlash(filepath.Join(run.Dir(q.Project, slug), "run.json"))
 	}
-	for key, open := range idx.ChoreOpens {
+	for _, key := range slices.Sorted(maps.Keys(idx.ChoreOpens)) {
+		open := idx.ChoreOpens[key]
 		slug, sameProject := strings.CutPrefix(key, projectPrefix)
 		name, validChore := strings.CutPrefix(open.Key, projectPrefix)
-		if !sameProject || !run.ValidID(slug) || !validChore || !run.ValidID(name) {
+		if !sameProject || !validChore {
 			continue
 		}
 		if installed[open.Key] {
@@ -219,7 +244,7 @@ func activityChores(root string, q activity.Query, idx *run.JournalIndex, result
 		}
 		template, err := chore.TemplateAt(root, open.Revision, q.Project, name)
 		if err != nil {
-			problem(fmt.Errorf("chore open %s: %w", key, err))
+			historyProblem(fmt.Errorf("chore open %s: %w", key, err))
 			continue
 		}
 		if template == chore.OutsideActivity {
@@ -228,33 +253,62 @@ func activityChores(root string, q activity.Query, idx *run.JournalIndex, result
 		}
 	}
 	for key, adoption := range idx.ChoreAdoptions {
-		if slug, ok := strings.CutPrefix(key, projectPrefix); ok && run.ValidID(slug) && installed[adoption.Key] {
+		if slug, ok := strings.CutPrefix(key, projectPrefix); ok && installed[adoption.Key] {
 			record(slug)
 		}
 	}
-	var ordered []string
-	for _, path := range paths {
-		ordered = append(ordered, path)
+
+	var absenceRefs []string
+	var absenceErr error
+	if slices.ContainsFunc(result.Chores, func(st chore.State) bool { return st.Definition.OnceIfMissing != "" }) {
+		absenceRefs, absenceErr = activityRunRefs(root, result.Revision, q.Project)
 	}
-	sort.Strings(ordered)
-	files, err := journal.ReadFilesAt(root, result.Revision, ordered)
+	candidates := make(map[string][]string)
+	for _, st := range result.Chores {
+		d := st.Definition
+		if d.OnceIfMissing != "" {
+			refs := absenceOwnerCandidates(d, idx, absenceRefs)
+			candidates[d.Key()] = refs
+			for _, ref := range refs {
+				record(strings.TrimPrefix(ref, projectPrefix))
+			}
+		}
+	}
+	files, err := journal.ReadFilesAt(root, result.Revision, slices.Sorted(maps.Values(paths)))
 	problem(err)
 	var mds []*run.Metadata
-	for slug, path := range paths {
+	byRef := map[string]*run.Metadata{}
+	readErrors := map[string]error{}
+	scheduleErrors := map[string]error{}
+	for _, slug := range slices.Sorted(maps.Keys(paths)) {
+		path := paths[slug]
 		file, exists := files[path]
-		if !exists || file.Err != nil {
-			problem(fmt.Errorf("could not read run metadata for %s/%s: %v", q.Project, slug, file.Err))
-			delete(associated, slug)
-			continue
+		ref := projectPrefix + slug
+		err := file.Err
+		if !exists {
+			err = errors.New("run.json missing from the activity snapshot")
 		}
-		md := new(run.Metadata)
-		if err := json.Unmarshal([]byte(file.Body), md); err != nil || md.Project != q.Project || md.ID != slug {
-			problem(fmt.Errorf("invalid run metadata for %s/%s", q.Project, slug))
-			delete(associated, slug)
+		var md *run.Metadata
+		if err == nil {
+			md, err = run.ParseSnapshotMetadata(q.Project, slug, []byte(file.Body))
+		}
+		if err != nil {
+			err = fmt.Errorf("could not read run metadata for %s: %w", ref, err)
+			readErrors[ref] = err
+			if _, marked := associated[slug]; marked {
+				historyProblem(err)
+				delete(associated, slug)
+			}
+			for _, key := range []string{idx.ChoreOpens[ref].Key, idx.ChoreAdoptions[ref].Key} {
+				if installed[key] {
+					scheduleErrors[key] = err
+				}
+			}
 			continue
 		}
 		mds = append(mds, md)
-		if _, marked := associated[slug]; !marked || md.Workflow != "sdlc" {
+		byRef[ref] = md
+		if _, marked := associated[slug]; !marked || md.Workflow != sdlcWorkflow {
 			delete(associated, slug)
 		} else {
 			associated[slug] = md.Status
@@ -263,13 +317,43 @@ func activityChores(root string, q activity.Query, idx *run.JournalIndex, result
 			}
 		}
 	}
-	sort.Strings(result.OpenRuns)
-	slices.SortFunc(mds, func(a, b *run.Metadata) int { return strings.Compare(a.ID, b.ID) })
 	now := time.Now()
 	for i, st := range result.Chores {
-		result.Chores[i] = chore.Evaluate(st.Definition, mds, idx, now)
+		d := st.Definition
+		if d.OnceIfMissing == "" {
+			switch {
+			case scheduleErrors[d.Key()] != nil:
+				result.Chores[i].ScheduleProblem = scheduleErrors[d.Key()].Error()
+			case d.EditedAt.IsZero() && !d.ReviewOnly():
+				result.Chores[i].ScheduleProblem = "definition edit history is unavailable"
+			default:
+				result.Chores[i] = evaluateChoreState(root, d, mds, idx, now)
+			}
+			continue
+		}
+		ownership, err := evaluateAbsenceOwnership(d, idx, candidates[d.Key()], func(ref string) (*run.Metadata, error) {
+			return byRef[ref], readErrors[ref]
+		})
+		result.Chores[i] = absenceChoreState(d, ownership, errors.Join(absenceErr, err), func() string {
+			return "one-time — see chore details for the current path check"
+		})
 	}
 	return associated
+}
+
+func activityRunRefs(root, revision, projectID string) ([]string, error) {
+	base := project.Dir(projectID) + "/runs/"
+	out, err := git.OutputLocal(root, "ls-tree", "-d", "--name-only", "-z", revision, "--", base)
+	if err != nil {
+		return nil, err
+	}
+	var refs []string
+	for path := range strings.SplitSeq(out, "\x00") {
+		if slug := strings.TrimPrefix(path, base); run.ValidID(slug) {
+			refs = append(refs, projectID+"/"+slug)
+		}
+	}
+	return refs, nil
 }
 
 var fullActivitySHA = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
@@ -297,10 +381,13 @@ func readOutsideCopy(root, revision, path string) (outsideCopy, error) {
 	}
 	text := string(body)
 	gate, err := parseStageGate(text, "design", "")
-	if err != nil || gate.Status != "close" {
-		return outsideCopy{}, nil
+	if err != nil {
+		return outsideCopy{}, fmt.Errorf("could not read the Design gate: %w", err)
 	}
-	copy := parseOutsideCopy(text)
+	var copy outsideCopy
+	if gate.Status == "close" {
+		copy = parseOutsideCopy(text)
+	}
 	outsideCopyMemo.Store(key, copy)
 	return copy, nil
 }

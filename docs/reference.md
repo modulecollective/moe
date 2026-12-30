@@ -750,8 +750,10 @@ journaled route with no push involved.
 defaults to `--source all`. Entries contain the qualified run, publication
 time and revision, and repository-relative canvas path. MoE merges include
 the recorded landing ID. Outside summaries include the covered commit IDs and
-source dates when available. A failed or incomplete read exits nonzero. Use the
-reported canvas at its publication revision to resolve an unclear range.
+source dates when available. An incomplete read returns the entries it could
+verify with diagnostics and exits nonzero. Use a summary as the next boundary
+only after a successful lookup. Use the reported canvas at its publication
+revision to resolve an unclear range.
 
 ### Chore definitions
 

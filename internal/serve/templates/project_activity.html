@@ -26,7 +26,8 @@
     <p>A summary appears here when its run publishes a Design canvas and closes.</p>
   </section>{{end}}
   {{if and .Invite (not .HasOutside)}}{{template "activity_setup" .}}{{end}}
-  {{if .Stale}}<p class="empty">This activity page has moved. Return to Latest for the current timeline.</p>
+  {{if and .Stale .OutsideIncomplete}}<p class="empty">The starting point for this page could not be verified. Showing the latest readable entries.</p>{{end}}
+  {{if and .Stale (not .OutsideIncomplete)}}<p class="empty">This activity page has moved. Return to Latest for the current timeline.</p>
   {{else if .Rows}}<ol class="activity-timeline" aria-label="Published activity">
     {{range .Rows}}<li class="activity-item{{if .Quiet}} activity-quiet{{end}}" id="activity-{{.Slug}}">
       <time datetime="{{.Instant}}">{{.Date}}</time>
@@ -51,6 +52,7 @@
       </div>
     </li>{{end}}
   </ol>
+  {{else if .OutsideIncomplete}}
   {{else if not .Invite}}<p class="empty">No activity for this source.</p>
   {{else if and (not .Setup) (not .OpenRuns)}}<p class="empty">No published activity for this source yet.</p>{{end}}
   {{if or .Latest .Older}}<div class="activity-links activity-paging" role="group" aria-label="Activity pages">
@@ -64,14 +66,21 @@
 {{define "activity_setup"}}
     {{range .Chores}}<section class="activity-state">
       <h2>{{.Name}}</h2>
-      {{if .Due}}<p>{{if not $.HasOutside}}The first summary is due. {{end}}The next docket ride can queue this chore.</p>
-      {{else if .OpenRun}}{{if not $.OpenRuns}}<p>Open run <a href="{{.OpenRunURL}}">{{.OpenRun}}</a>.</p>{{end}}
+      {{if $.OutsideIncomplete}}<p>Schedule state is unavailable while the activity history is incomplete.</p>
+      {{else if .Due}}<p>{{if not $.HasOutside}}The first summary is due. {{end}}The next docket ride can queue this chore.</p>
+      {{else if .OpenRun}}{{if not .OpenRunListed}}<p>Open run <a href="{{.OpenRunURL}}">{{.OpenRun}}</a>.</p>{{end}}
       {{else}}<p>{{.Waiting}}.</p>{{end}}
-      <div class="activity-links"><a class="btn" href="/chore/{{.Project}}/{{.Name}}">Manage chore<span class="sr-only"> {{.Name}}</span></a><span class="muted">Cadence {{.Cadence}} · Cooldown {{.Cooldown}}</span></div>
+      <div class="activity-links">
+        <a class="btn" href="/chore/{{.Project}}/{{.Name}}">Manage chore<span class="sr-only"> {{.Name}}</span></a>
+        <span class="muted">{{if .OnceIfMissing}}Once if missing <code>{{.OnceIfMissing}}</code>
+          {{else if .Judged}}When {{.When}}
+          {{else}}{{if .Trigger}}Trigger <code>{{.Trigger}}</code> · {{end}}Cadence {{.Cadence}}{{end}}
+          {{if not .OnceIfMissing}} · Cooldown {{.Cooldown}}{{end}}</span>
+      </div>
     </section>{{end}}
     {{if .Setup}}<section class="activity-state">
-      {{if .HasOutside}}<h2>Continue from the last summary</h2><p>Published summaries stay in the private journal after the chore is removed.</p>
-      {{else if .Problems}}<h2>Outside summary setup</h2><p>The journal lookup could not establish where the next summary should start.</p>
+      {{if or .Problems .BoundaryUnclear}}<h2>Outside summary setup</h2><p>The journal lookup could not establish where the next summary should start.</p>
+      {{else if .HasOutside}}<h2>Continue from the last summary</h2><p>Published summaries stay in the private journal after the chore is removed.</p>
       {{else if .OpenRuns}}<h2>Set up future summaries</h2><p>The open run can still publish its summary in the private journal.</p>
       {{else}}<h2>Bring earlier work into the journal</h2><p>Summarise work that reached {{if .Branch}}<code>{{.Branch}}</code>{{else}}the default branch{{end}} outside MoE, starting with the first commit. Summaries stay in the private journal. The chore can update the twin and knowledge too.</p>{{end}}
       <div class="activity-links"><a class="btn primary" href="{{.Setup}}">Set up outside activity</a><span class="muted">Weekly by default</span></div>

@@ -27,7 +27,9 @@
     <label>Cooldown <span class="hint">Minimum gap between runs.</span><input type="text" name="cooldown" value="{{.Cooldown}}" autocapitalize="none" spellcheck="false"></label>
   </div>
   {{if .Outside}}<p class="muted">Use <code>7d</code> for a week. A positive cooldown cannot exceed a positive cadence.</p>{{end}}
-  <label>Prompt <span class="hint">Markdown that seeds the run’s first stage.</span><textarea name="prompt" rows="14">{{.Prompt}}</textarea></label>
+  {{/* The HTML parser discards the first newline after the textarea tag. */}}
+  <label>Prompt <span class="hint">Markdown that seeds the run’s first stage.</span><textarea name="prompt" rows="14">
+{{.Prompt}}</textarea></label>
   {{if .Outside}}<details{{if .ErrorBanner}} open{{end}}><summary>Other chore settings</summary><div class="stack">{{end}}
   <label>Trigger <span class="hint">A path glob. Use <code>*</code> for any change.</span><input type="text" name="trigger" value="{{.Trigger}}" autocapitalize="none" spellcheck="false"></label>
   <label>When <span class="hint">A condition a run's review judges. Use it without trigger or cadence.</span><input type="text" name="when" value="{{.When}}"></label>

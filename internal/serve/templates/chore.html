@@ -5,6 +5,7 @@
   <div class="action-bar" id="actions">
     <a class="btn primary" data-slot="edit" href="/chore/{{.Project}}/{{.Name}}/edit" title="Change the schedule or prompt.">Edit</a>
     {{if .OpenRun}}<span class="slot" data-slot="open"><button class="btn" type="button" aria-disabled="true" title="A run is already open." aria-describedby="why-open">Open now</button><span class="slot-reason" id="why-open" role="tooltip">A run is already open.</span></span>
+    {{else if .ScheduleProblem}}<span class="slot" data-slot="open"><button class="btn" type="button" aria-disabled="true" title="The chore state could not be checked." aria-describedby="why-open">Open now</button><span class="slot-reason" id="why-open" role="tooltip">The chore state could not be checked.</span></span>
     {{else}}<form method="post" action="/chore/{{.Project}}/{{.Name}}/open" data-slot="open"><button class="btn" type="submit" title="Opens the run now, ahead of its schedule. Starts no agent; an armed heartbeat picks it up.">Open now</button></form>{{end}}
     <form method="post" action="/chore/{{.Project}}/{{.Name}}/delete" data-slot="delete"><button class="btn danger" type="submit" title="Removes the definition in one commit. An open run carries on, and git history is the undo.">Delete</button></form>
   </div>
@@ -17,7 +18,7 @@
     <dt>Cooldown</dt><dd>{{.Cooldown}}</dd>
     <dt>Last completed</dt><dd>{{.LastCompleted}}</dd>
     {{with .NextEligible}}<dt>Next eligible</dt><dd>{{.}}</dd>{{end}}
-    <dt>Due</dt><dd>{{if .OnceIfMissing}}{{.Waiting}}{{else if .Judged}}Judged; a review decides{{else if .Due}}Yes: {{.Reasons}}{{else}}No{{end}}</dd>
+    <dt>Due</dt><dd>{{if or .ScheduleProblem .OnceIfMissing}}{{.Waiting}}{{else if .Judged}}Judged; a review decides{{else if .Due}}Yes: {{.Reasons}}{{else}}No{{end}}</dd>
   </dl>
 </section>
 {{if .Prompt}}<section><div class="section-head"><h2>Prompt</h2></div><pre class="prose" style="white-space:pre-wrap">{{.Prompt}}</pre></section>{{end}}

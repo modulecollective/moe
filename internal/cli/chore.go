@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -324,19 +325,12 @@ func openChoreWithOrigin(root, projectID, choreName string, mode choreOpenMode, 
 }
 
 func openChoreLocked(root, projectID, choreName string, mode choreOpenMode, bound trailers.Block) (*run.Metadata, error) {
-	states, err := gatherChoreStates(root, projectID)
+	state, err := gatherNamedChoreState(root, projectID, choreName)
+	if errors.Is(err, chore.ErrNotFound) {
+		return nil, refusal.Mark(fmt.Errorf("chore open: %w", &choreNotFoundError{Project: projectID, Name: choreName}))
+	}
 	if err != nil {
 		return nil, err
-	}
-	var state *chore.State
-	for i := range states {
-		if states[i].Definition.Name == choreName {
-			state = &states[i]
-			break
-		}
-	}
-	if state == nil {
-		return nil, refusal.Mark(fmt.Errorf("chore open: %w", &choreNotFoundError{Project: projectID, Name: choreName}))
 	}
 	if state.OwnershipProblem != "" {
 		return nil, fmt.Errorf("chore %s: %s", state.Definition.Key(), state.OwnershipProblem)
@@ -469,28 +463,44 @@ func skipChore(root, projectID, choreName string, origin *actionorigin.Origin, r
 		if recovering {
 			return actionorigin.ErrMissing
 		}
-		states, err := gatherChoreStates(root, projectID)
+		s, err := gatherNamedChoreState(root, projectID, choreName)
+		if errors.Is(err, chore.ErrNotFound) {
+			return refusal.Mark(&choreNotFoundError{Project: projectID, Name: choreName})
+		}
 		if err != nil {
 			return err
 		}
-		for _, s := range states {
-			if s.Definition.Name != choreName {
-				continue
-			}
-			if s.OwnershipProblem != "" {
-				return fmt.Errorf("chore %s: %s", key, s.OwnershipProblem)
-			}
-			if s.OpenRun != "" {
-				return refusal.Mark(&choreNotOpenableError{Key: key, Reason: fmt.Sprintf("has open run %s/%s — close it instead", projectID, s.OpenRun)})
-			}
-			return git.Run(root, "commit", "--allow-empty", "--only", "-m", "Skip chore "+key+"\n\n"+bound.String())
+		if s.OwnershipProblem != "" {
+			return fmt.Errorf("chore %s: %s", key, s.OwnershipProblem)
 		}
-		return refusal.Mark(&choreNotFoundError{Project: projectID, Name: choreName})
+		if s.OpenRun != "" {
+			return refusal.Mark(&choreNotOpenableError{Key: key, Reason: fmt.Sprintf("has open run %s/%s — close it instead", projectID, s.OpenRun)})
+		}
+		return git.Run(root, "commit", "--allow-empty", "--only", "-m", "Skip chore "+key+"\n\n"+bound.String())
 	})
 	if err != nil {
 		return fmt.Errorf("chore skip: %w", err)
 	}
 	return nil
+}
+
+func gatherNamedChoreState(root, projectID, name string) (chore.State, error) {
+	d, err := chore.Load(root, projectID, name)
+	if err != nil {
+		return chore.State{}, err
+	}
+	if err := requireProject(root, projectID); err != nil {
+		return chore.State{}, err
+	}
+	mds, err := run.ScanPrefix(root, projectID+"/")
+	if err != nil {
+		return chore.State{Definition: d, ScheduleProblem: err.Error()}, err
+	}
+	idx, err := run.BuildJournalIndex(root)
+	if err != nil {
+		return chore.State{Definition: d, ScheduleProblem: err.Error()}, err
+	}
+	return evaluateChoreState(root, d, mds, idx, time.Now()), nil
 }
 
 func gatherChoreStates(root, projectFilter string) ([]chore.State, error) {

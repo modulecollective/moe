@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -197,59 +199,69 @@ type absenceOwnership struct {
 // resolveAbsenceOwnership distinguishes a live owner from facts that spend
 // automatic admission.
 func resolveAbsenceOwnership(root string, d chore.Definition, idx *run.JournalIndex) (absenceOwnership, error) {
-	var result absenceOwnership
+	runsDir := filepath.Join(root, project.Dir(d.Project), "runs")
+	dirs, err := os.ReadDir(runsDir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return absenceOwnership{}, err
+	}
+	var refs []string
+	for _, dir := range dirs {
+		if dir.IsDir() {
+			refs = append(refs, d.Project+"/"+dir.Name())
+		}
+	}
+	return evaluateAbsenceOwnership(d, idx, absenceOwnerCandidates(d, idx, refs), func(ref string) (*run.Metadata, error) {
+		return loadAbsenceOwner(root, d.Project, ref)
+	})
+}
+
+func linkedAbsenceChore(idx *run.JournalIndex, ref string) string {
+	if adoption := idx.ChoreAdoptions[ref]; adoption.Key != "" {
+		return adoption.Key
+	}
+	return idx.ChoreOpens[ref].Key
+}
+
+func absenceOwnerCandidates(d chore.Definition, idx *run.JournalIndex, refs []string) []string {
 	key := d.Key()
 	prefix := d.Project + "/"
-	result.lastCompleted = idx.ChoreSkipped[key]
-	result.spent = !result.lastCompleted.IsZero()
-	linkedChore := func(ref string) string {
-		if adoption := idx.ChoreAdoptions[ref]; adoption.Key != "" {
-			return adoption.Key
-		}
-		return idx.ChoreOpens[ref].Key
-	}
-
 	candidates := make(map[string]bool)
 	add := func(ref string) {
 		slug, sameProject := strings.CutPrefix(ref, prefix)
 		if !sameProject || !run.ValidID(slug) {
 			return
 		}
-		linked := linkedChore(ref)
+		linked := linkedAbsenceChore(idx, ref)
 		if linked == key || (linked == "" && slugBaseMatches([]string{slug}, d.Name)) {
 			candidates[ref] = true
 		}
 	}
-	runsDir := filepath.Join(root, project.Dir(d.Project), "runs")
-	dirs, err := os.ReadDir(runsDir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return result, err
-	}
-	for _, dir := range dirs {
-		if dir.IsDir() {
-			add(prefix + dir.Name())
-		}
-	}
-	for ref := range idx.LastActivity {
+	for _, ref := range refs {
 		add(ref)
 	}
-	owners := make(map[string]*run.Metadata)
-	for ref := range candidates {
-		md, err := loadAbsenceOwner(root, d.Project, ref)
+	for ref := range idx.LastActivity {
+		if !idx.VacatedRuns[ref] {
+			add(ref)
+		}
+	}
+	return slices.Sorted(maps.Keys(candidates))
+}
+
+func evaluateAbsenceOwnership(d chore.Definition, idx *run.JournalIndex, candidates []string, load func(string) (*run.Metadata, error)) (absenceOwnership, error) {
+	var result absenceOwnership
+	key := d.Key()
+	result.lastCompleted = idx.ChoreSkipped[key]
+	result.spent = !result.lastCompleted.IsZero() || idx.ChoreAdmitted[key]
+	for _, ref := range candidates {
+		md, err := load(ref)
 		if err != nil {
 			return result, err
 		}
-		if idx.ChoreAdoptions[ref].Key == key {
-			result.spent = true
-		}
 		// An old idea run owns the way it always did: as itself.
-		if md.Workflow != sdlcWorkflow && md.Workflow != dash.IdeaWorkflow && linkedChore(ref) != key {
+		if md.Workflow != sdlcWorkflow && md.Workflow != dash.IdeaWorkflow && linkedAbsenceChore(idx, ref) != key {
 			continue
 		}
-		owners[ref] = md
-	}
-	for ref, owner := range owners {
-		if run.IsTerminal(owner.Status) {
+		if run.IsTerminal(md.Status) {
 			result.spent = true
 			if when := idx.LastActivity[ref]; when.After(result.lastCompleted) {
 				result.lastCompleted = when
@@ -259,7 +271,7 @@ func resolveAbsenceOwnership(root string, d chore.Definition, idx *run.JournalIn
 		if result.open != nil {
 			return result, fmt.Errorf("ambiguous owners for %s", key)
 		}
-		result.open = owner
+		result.open = md
 	}
 	return result, nil
 }
@@ -283,8 +295,12 @@ func evaluateChoreState(root string, d chore.Definition, mds []*run.Metadata, id
 	if d.OnceIfMissing == "" {
 		return chore.Evaluate(d, mds, idx, now)
 	}
-	st := chore.State{Definition: d}
 	ownership, err := resolveAbsenceOwnership(root, d, idx)
+	return absenceChoreState(d, ownership, err, func() string { return choreAbsenceState(root, d) })
+}
+
+func absenceChoreState(d chore.Definition, ownership absenceOwnership, err error, observe func() string) chore.State {
+	st := chore.State{Definition: d}
 	if err != nil {
 		st.OwnershipProblem = err.Error()
 		return st
@@ -296,7 +312,7 @@ func evaluateChoreState(root string, d chore.Definition, mds []*run.Metadata, id
 	case ownership.spent:
 		st.AbsenceState = "one-time — admission spent"
 	default:
-		st.AbsenceState = choreAbsenceState(root, d)
+		st.AbsenceState = observe()
 	}
 	return st
 }

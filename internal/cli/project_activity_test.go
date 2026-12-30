@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,8 +17,10 @@ import (
 
 	"github.com/modulecollective/moe/internal/activity"
 	"github.com/modulecollective/moe/internal/chore"
+	"github.com/modulecollective/moe/internal/docket"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
+	"github.com/modulecollective/moe/internal/project"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/serve"
 	"github.com/modulecollective/moe/internal/trailers"
@@ -366,8 +369,358 @@ func TestProjectActivityUnavailableOpenEvidence(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &result); err != nil || len(result.Problems) != 1 || len(result.Entries) != 0 {
 		t.Fatalf("outside lookup did not report incomplete evidence: %+v %v", result, err)
 	}
-	if page := do(t, activityHandler(t, root), "GET", "/projects/atlas/activity", nil).Body.String(); !strings.Contains(page, "Landed independently") || !strings.Contains(page, "Some activity could not be read") {
+	h := activityHandler(t, root)
+	assertOutsideReaders(t, root, h, "atlas", nil, "chore open atlas/orphaned-open")
+	if page := do(t, h, "GET", "/projects/atlas/activity", nil).Body.String(); !strings.Contains(page, "Landed independently") || !strings.Contains(page, "Some activity could not be read") {
 		t.Fatal("the mixed page lost its independently readable landing")
 	}
 	t.Log("missing definition at the typed open caused a nonzero lookup and an explicit gap; the independent landing remained visible")
+}
+
+func activityRecoveryJournal(t *testing.T) string {
+	t.Helper()
+	root := newMoeHome(t)
+	for _, id := range []string{"atlas", "other", "replacement"} {
+		gittest.WriteFile(t, filepath.Join(root, project.Dir(id), "project.json"),
+			fmt.Sprintf(`{"id":%q,"default_branch":"trunk","remote":"/source"}`, id))
+	}
+	gittest.Run(t, root, "add", "-A")
+	gittest.Commit(t, root, "Register projects")
+	untouchedChoreEditor(t)
+	reviewChoreCommand(t, "chore", "new", "atlas/weekly", "--template", outsideActivity)
+	return root
+}
+
+func assertOutsideReaders(t *testing.T, root string, h http.Handler, projectID string, wantRuns []string, problem string) string {
+	t.Helper()
+	var out, stderr bytes.Buffer
+	wantCode := 0
+	if problem != "" {
+		wantCode = 1
+	}
+	if code := Run([]string{"project", "activity", projectID, "--source", "outside"}, &out, &stderr); code != wantCode {
+		t.Fatalf("CLI exit=%d want=%d: %s", code, wantCode, &stderr)
+	}
+	var cli activity.Result
+	if err := json.Unmarshal(out.Bytes(), &cli); err != nil {
+		t.Fatal(err)
+	}
+	raw := json.RawMessage(fmt.Sprintf(`{"project":%q,"source":"outside"}`, projectID))
+	shared, err := testCatalogRead(root, "project_activity")(t.Context(), raw)
+	registered := shared.(activity.Result)
+	for _, got := range []activity.Result{cli, registered} {
+		var ids []string
+		for _, entry := range got.Entries {
+			ids = append(ids, entry.Run)
+		}
+		if !slices.Equal(ids, wantRuns) || got.OutsideIncomplete != (problem != "") {
+			t.Fatalf("outside rows=%v, incomplete=%v, problems=%v", ids, got.OutsideIncomplete, got.Problems)
+		}
+	}
+	rr := do(t, h, "GET", "/projects/"+projectID+"/activity?source=outside", nil)
+	page := rr.Body.String()
+	if rr.Code != http.StatusOK || strings.Count(page, "Outside summary</span>") != len(wantRuns) {
+		t.Fatalf("GET activity returned %d or unexpected rows: %s", rr.Code, page)
+	}
+	for _, id := range wantRuns {
+		if !strings.Contains(page, `aria-label="View run `+id+`"`) {
+			t.Errorf("page lacks outside publication %s", id)
+		}
+	}
+	if problem == "" {
+		if err != nil || len(cli.Problems) != 0 || strings.Contains(page, "Some activity could not be read") {
+			t.Fatalf("unexpected gap: %v, %s", err, &stderr)
+		}
+	} else if err == nil || !strings.Contains(err.Error(), problem) || !strings.Contains(stderr.String(), problem) || !strings.Contains(page, problem) {
+		t.Fatalf("readers did not identify %q: %v, %s, %s", problem, err, &stderr, page)
+	}
+	return page
+}
+
+func publishActivityTestBand(t *testing.T, root, slug string) *run.Metadata {
+	t.Helper()
+	md := activityRun(t, root, "atlas", slug, trailers.Block{Chore: "atlas/weekly"})
+	tip := strings.Repeat("a", 40)
+	activityBand(t, root, md, "# "+slug+activityGate+"\n## Summary\n\nRange: "+tip+".."+tip+activityDates)
+	activityReceipt(t, root, md, run.StatusClosed, trailers.Block{Closed: "operator"})
+	return md
+}
+
+func TestProjectActivityInvalidCommittedEvidence(t *testing.T) {
+	for _, older := range []bool{false, true} {
+		t.Run(fmt.Sprintf("older=%v", older), func(t *testing.T) {
+			root := activityRecoveryJournal(t)
+			h := activityHandler(t, root)
+			var good []string
+			if older {
+				publishActivityTestBand(t, root, "known-summary")
+				good = []string{"atlas/known-summary"}
+			}
+			activityMerge(t, root, "atlas", "landing", "Independent landing", "")
+			md := publishActivityTestBand(t, root, "affected")
+			valid := append([]string{"atlas/affected"}, good...)
+			path := filepath.Join(run.Dir(md.Project, md.ID), "run.json")
+			original, err := os.ReadFile(filepath.Join(root, path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, fault := range []struct{ field, value, problem string }{
+				{"workflow", "", "workflow is required"},
+				{"status", "", "missing or invalid status"},
+				{"status", `"unknown"`, "missing or invalid status"},
+			} {
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(original, &fields); err != nil {
+					t.Fatal(err)
+				}
+				if fault.value == "" {
+					delete(fields, fault.field)
+				} else {
+					fields[fault.field] = json.RawMessage(fault.value)
+				}
+				corrupt, err := json.Marshal(fields)
+				if err != nil {
+					t.Fatal(err)
+				}
+				gittest.WriteAndCommit(t, root, path, string(corrupt), "Damage run metadata")
+				page := assertOutsideReaders(t, root, h, "atlas", good, fault.problem)
+				for _, unwanted := range []string{"The first summary is due", "next docket ride can queue", "Open outside activity run", "No published activity"} {
+					if strings.Contains(page, unwanted) {
+						t.Errorf("%s: page asserted %q with incomplete evidence", fault.field, unwanted)
+					}
+				}
+				if !strings.Contains(page, "Schedule state is unavailable") || !strings.Contains(page, "Manage chore") {
+					t.Fatal("missing schedule uncertainty or management link")
+				}
+				if fault.field == "workflow" {
+					rr := do(t, h, "GET", "/chore/atlas/weekly", nil)
+					if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "Schedule unresolved") ||
+						!strings.Contains(rr.Body.String(), `href="/chore/atlas/weekly/edit"`) {
+						t.Fatal("malformed run hid the readable chore and its edit link")
+					}
+				}
+				gittest.WriteAndCommit(t, root, path, string(original), "Restore run metadata")
+				assertOutsideReaders(t, root, h, "atlas", valid, "")
+			}
+			gittest.Run(t, root, "rm", "--", path)
+			gittest.Commit(t, root, "Lose metadata without a move receipt")
+			assertOutsideReaders(t, root, h, "atlas", good, "run.json missing from the activity snapshot")
+			gittest.WriteAndCommit(t, root, path, string(original), "Restore missing run record")
+			assertOutsideReaders(t, root, h, "atlas", valid, "")
+			activityBand(t, root, md, "# Broken gate\n\n## Gate\n\n```json\n{bad\n```\n")
+			assertOutsideReaders(t, root, h, "atlas", good, "could not read the Design gate")
+			if older {
+				rr := do(t, h, "GET", "/projects/atlas/activity?source=outside&before=affected", nil)
+				if rr.Code != 200 || !strings.Contains(rr.Body.String(), "starting point for this page could not be verified") ||
+					!strings.Contains(rr.Body.String(), `aria-label="View run atlas/known-summary"`) {
+					t.Fatal("unverifiable cursor hid known rows")
+				}
+			}
+
+			mixed := do(t, h, "GET", "/projects/atlas/activity", nil).Body.String()
+			if !strings.Contains(mixed, "Independent landing") {
+				t.Fatal("the gap hid an independently readable landing")
+			}
+			reviewChoreCommand(t, "chore", "rm", "atlas/weekly")
+			page := assertOutsideReaders(t, root, h, "atlas", good, "could not read the Design gate")
+			if !strings.Contains(page, "could not establish where the next summary should start") ||
+				strings.Contains(page, "Continue from the last summary") || strings.Contains(page, "starting with the first commit") {
+				t.Fatal("setup claimed a boundary during a partial lookup")
+			}
+			t.Log("CLI and registered reads failed without hiding known rows; Activity kept the gap, management and independent landing visible")
+		})
+	}
+}
+
+func TestProjectActivityMoveAndAddressReuse(t *testing.T) {
+	root := activityRecoveryJournal(t)
+	h := activityHandler(t, root)
+	reviewChoreCommand(t, "chore", "open", "atlas/weekly", "--park")
+	page := assertOutsideReaders(t, root, h, "atlas", nil, "")
+	if !strings.Contains(page, `href="/run/atlas/weekly">weekly</a>`) {
+		t.Fatal("outside run missing at its original address")
+	}
+	reviewChoreCommand(t, "run", "move", "atlas/weekly", "other")
+	for _, p := range []string{"atlas", "other"} {
+		if page := assertOutsideReaders(t, root, h, p, nil, ""); strings.Contains(page, "Open outside activity run") {
+			t.Fatalf("moved run counted in %s history", p)
+		}
+	}
+	reviewChoreCommand(t, "run", "move", "other/weekly", "atlas")
+	page = assertOutsideReaders(t, root, h, "atlas", nil, "")
+	if !strings.Contains(page, `href="/run/atlas/weekly">weekly</a>`) {
+		t.Fatal("return move lost the original association")
+	}
+	reviewChoreCommand(t, "run", "move", "atlas/weekly", "other")
+	rewriteEditor(t, "# Replacement\n\nOrdinary work.\n")
+	reviewChoreCommand(t, "sdlc", "new", "replacement/weekly", "--seed", "--park")
+	reviewChoreCommand(t, "run", "move", "replacement/weekly", "atlas")
+	if page := assertOutsideReaders(t, root, h, "atlas", nil, ""); strings.Contains(page, "Open outside activity run") {
+		t.Fatal("replacement inherited the old address's association")
+	}
+	md, err := run.Load(root, "atlas", "weekly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	activityBand(t, root, md, "# An ordinary Design turn"+activityGate)
+	activityReceipt(t, root, md, run.StatusClosed, trailers.Block{Closed: "operator"})
+	assertOutsideReaders(t, root, h, "atlas", nil, "")
+	activityRun(t, root, "other", "foreign-open", trailers.Block{Chore: "atlas/weekly"})
+	reviewChoreCommand(t, "run", "move", "other/foreign-open", "atlas")
+	page = assertOutsideReaders(t, root, h, "atlas", nil, "")
+	if strings.Contains(page, "Open outside activity run") {
+		t.Fatal("a mismatched open key became valid after moving")
+	}
+	out := reviewChoreCommand(t, "chore", "open", "atlas/weekly", "--park")
+	if !strings.Contains(out, "atlas/weekly-") {
+		t.Fatalf("second open did not use a dated slug: %s", out)
+	}
+	page = assertOutsideReaders(t, root, h, "atlas", nil, "")
+	if !strings.Contains(page, "Open outside activity run") || !strings.Contains(page, `href="/run/atlas/weekly-`) ||
+		strings.Contains(page, `href="/run/atlas/weekly">weekly</a>`) {
+		t.Fatal("wrong run shown after re-opening")
+	}
+	t.Log("move out, move back, occupied replacement close and fresh dated open agreed on all three readers")
+}
+
+func TestProjectActivityEditedSchedule(t *testing.T) {
+	root := activityRecoveryJournal(t)
+	h := activityHandler(t, root)
+	const key, pageURL = "atlas/weekly", "/projects/atlas/activity?source=outside"
+	compare := func(view, cliState, detailState string) {
+		t.Helper()
+		page := do(t, h, "GET", pageURL, nil)
+		detail := do(t, h, "GET", "/chore/"+key, nil)
+		check := reviewChoreCommand(t, "chore", "check", key)
+		if page.Code != 200 || detail.Code != 200 || !strings.Contains(page.Body.String(), view) ||
+			!strings.Contains(page.Body.String(), detailState) || !strings.Contains(detail.Body.String(), detailState) ||
+			!strings.Contains(check, cliState) {
+			t.Fatalf("schedule %q disagreed: %s\n%s\n%s", view, check, detail.Body.String(), page.Body.String())
+		}
+	}
+	reviewChoreCommand(t, "chore", "edit", key, "--cadence=", "--cooldown=", "--trigger=src/*.go")
+	reviewChoreCommand(t, "chore", "skip", key)
+	compare("Trigger <code>src/*.go</code>", "not due", "Not due")
+	reviewChoreCommand(t, "chore", "edit", key, "--trigger=", "--when=The public API changes", "--cooldown=1h")
+	compare("Cooldown 1h0m0s", "cooldown until", "Cooling down until")
+	reviewChoreCommand(t, "chore", "edit", key, "--cooldown=")
+	compare("When The public API changes", "judged", "Judged — review decides")
+	reviewChoreCommand(t, "chore", "edit", key, "--when=", "--cooldown=", "--once-if-missing=digital-twin")
+	page := do(t, h, "GET", pageURL, nil).Body.String()
+	if !strings.Contains(page, "Once if missing <code>digital-twin</code>") || !strings.Contains(page, "admission spent") {
+		t.Fatal("existing skip did not spend the edited one-time registration")
+	}
+	reviewChoreCommand(t, "chore", "skip", key)
+	compare("Once if missing <code>digital-twin</code>", "admission spent", "admission spent")
+	// An unspent target check sees untracked files on the detail page.
+	const second = "atlas/one-time"
+	reviewChoreCommand(t, "chore", "new", second, "--template", outsideActivity, "--cadence=", "--cooldown=", "--once-if-missing=knowledge")
+	gittest.WriteFile(t, filepath.Join(root, "projects", "atlas", "knowledge", "untracked.md"), "untracked")
+	page = do(t, h, "GET", pageURL, nil).Body.String()
+	detail := do(t, h, "GET", "/chore/"+second, nil).Body.String()
+	if !strings.Contains(page, "see chore details for the current path check") || !strings.Contains(detail, "directory has content") {
+		t.Fatal("checkout-only path inspection was not delegated to the detail")
+	}
+	t.Log("trigger, judged, cooldown and spent one-time conditions matched the chore views; the unchecked live path linked to detail")
+}
+
+func TestProjectActivityMoveAfterChoreAdoption(t *testing.T) {
+	root := activityRecoveryJournal(t)
+	h := activityHandler(t, root)
+	reviewChoreCommand(t, "chore", "edit", "atlas/weekly", "--cadence=", "--cooldown=", "--once-if-missing=digital-twin")
+	rewriteEditor(t, "# Existing owner\n\nPark before review.\n")
+	reviewChoreCommand(t, "sdlc", "new", "atlas/weekly", "--seed", "--park")
+	reviewed := activityRun(t, root, "atlas", "reviewed", trailers.Block{})
+	commitReview(t, root, reviewed, `{"status":"ready"}`)
+	applyReviewChores(root, reviewed, io.Discard)
+	if doc, err := docket.Read(root); err != nil || docket.IndexOf(doc.Entries, "atlas/weekly") < 0 {
+		t.Fatalf("review did not adopt the run: %v", err)
+	}
+	reviewChoreCommand(t, "docket", "rm", "atlas/weekly")
+	reviewChoreCommand(t, "run", "move", "atlas/weekly", "other")
+	page := assertOutsideReaders(t, root, h, "atlas", nil, "")
+	if !strings.Contains(page, "admission spent") || strings.Contains(page, "Open outside activity run") {
+		t.Fatal("move lost or misreported the recorded one-time admission")
+	}
+	if check := reviewChoreCommand(t, "chore", "check", "atlas/weekly"); !strings.Contains(check, "admission spent") {
+		t.Fatal(check)
+	}
+	reviewChoreCommand(t, "run", "move", "other/weekly", "atlas")
+	assertOutsideReaders(t, root, h, "atlas", nil, "")
+	activity := do(t, h, "GET", "/projects/atlas/activity?source=outside", nil).Body.String()
+	if !strings.Contains(activity, `Open run <a href="/run/atlas/weekly"`) || strings.Contains(activity, "Open outside activity run") {
+		t.Fatal("adopted owner should remain a schedule link")
+	}
+	t.Log("production review adopted the parked owner, a move preserved spent admission, and a move back recovered the schedule link without publishing an outside band")
+}
+
+func TestProjectActivityPartialSettingsManagement(t *testing.T) {
+	root := activityRecoveryJournal(t)
+	h := activityHandler(t, root)
+	const pageURL = "/projects/atlas/activity"
+	const detailURL = "/chore/atlas/weekly"
+	const setupURL = "/projects/atlas/chores/new?template=outside-activity"
+	activityMerge(t, root, "atlas", "landing", "Independent landing", "")
+	publishActivityTestBand(t, root, "known-summary")
+	path := "projects/atlas/project.json"
+	config := `{"id":"atlas","default_branch":"trunk","remote":"/source"}`
+	badSibling := "projects/atlas/chores/unreadable/chore.json"
+	gittest.WriteAndCommit(t, root, path, "{bad", "Damage project settings")
+	manage := func(want string) {
+		t.Helper()
+		page := do(t, h, "GET", pageURL, nil)
+		if page.Code != 200 || !strings.Contains(page.Body.String(), want) ||
+			!strings.Contains(page.Body.String(), "Independent landing") || !strings.Contains(page.Body.String(), "known-summary") ||
+			!strings.Contains(page.Body.String(), `href="`+detailURL+`">Manage summaries`) {
+			t.Fatalf("partial settings hid rows, error or management: %d %s", page.Code, page.Body.String())
+		}
+		activityPage := do(t, h, "GET", pageURL+"?source=outside", nil)
+		if activityPage.Code != 200 || !strings.Contains(activityPage.Body.String(), `href="`+detailURL+`">Manage chore`) {
+			t.Fatal("outside filter lost its management link")
+		}
+		if rr := do(t, h, "GET", setupURL, nil); rr.Code != 303 || rr.Header().Get("Location") != detailURL {
+			t.Fatalf("single installation setup redirect: %d %q", rr.Code, rr.Header().Get("Location"))
+		}
+		if rr := do(t, h, "GET", detailURL, nil); rr.Code != 200 || !strings.Contains(rr.Body.String(), `href="`+detailURL+`/edit"`) {
+			t.Fatalf("management destination returned %d: %s", rr.Code, rr.Body.String())
+		}
+		if rr := do(t, h, "GET", detailURL+"/edit", nil); rr.Code != 200 || !strings.Contains(rr.Body.String(), `name="cadence"`) {
+			t.Fatalf("edit destination returned %d: %s", rr.Code, rr.Body.String())
+		}
+	}
+	assertOutsideReaders(t, root, h, "atlas", []string{"atlas/known-summary"}, "activity settings "+path)
+	manage("activity settings " + path)
+	if rr := do(t, h, "GET", "/projects/unknown/activity", nil); rr.Code != 404 {
+		t.Fatalf("unknown project returned %d", rr.Code)
+	}
+	gittest.WriteAndCommit(t, root, path, config, "Restore project settings")
+	assertOutsideReaders(t, root, h, "atlas", []string{"atlas/known-summary"}, "")
+
+	gittest.WriteAndCommit(t, root, badSibling, "{bad", "Damage sibling chore settings")
+	manage("outside chore settings: " + badSibling)
+	spec, err := chore.LoadSpec(root, "atlas", "weekly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := url.Values{"revision": {chore.SpecRevision(spec)}, "cadence": {"14d"}, "cooldown": {spec.Cooldown}, "prompt": {spec.Prompt}}
+	if rr := do(t, h, "POST", detailURL+"/edit", edit); rr.Code != 303 || rr.Header().Get("Location") != detailURL {
+		t.Fatalf("edit with a corrupt sibling: %d %s", rr.Code, rr.Body.String())
+	}
+	saved, err := chore.LoadSpec(root, "atlas", "weekly")
+	if err != nil || saved.Cadence != "14d" || saved.Template != outsideActivity {
+		t.Fatalf("edit readback: %+v %v", saved, err)
+	}
+	if rr := do(t, h, "POST", detailURL+"/open", url.Values{}); rr.Code != 303 || !strings.HasPrefix(rr.Header().Get("Location"), "/run/atlas/weekly") {
+		t.Fatalf("opening with a corrupt sibling: %d %s", rr.Code, rr.Body.String())
+	}
+	bad, err := os.ReadFile(filepath.Join(root, badSibling))
+	if err != nil || string(bad) != "{bad" {
+		t.Fatal("the unreadable sibling was changed")
+	}
+	gittest.Run(t, root, "rm", "--", badSibling)
+	gittest.Commit(t, root, "Remove corrupt sibling")
+	if rr := do(t, h, "GET", pageURL, nil); strings.Contains(rr.Body.String(), "Some activity could not be read") {
+		t.Fatal("restoring readable settings did not recover the page")
+	}
+	t.Log("both management links and the single-install redirect reached an editable chore while the bad settings were present")
 }

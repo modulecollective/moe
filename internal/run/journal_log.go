@@ -70,6 +70,7 @@ func JournalCommits(root string) ([]JournalCommit, error) {
 }
 
 // JournalSnapshot returns the log and index from the same committed revision.
+// An index error can accompany the facts read from the remaining receipts.
 func JournalSnapshot(root string) (string, []JournalCommit, *JournalIndex, error) {
 	l, err := currentLog(root)
 	if err != nil {

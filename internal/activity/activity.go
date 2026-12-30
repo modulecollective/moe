@@ -43,13 +43,15 @@ type Query struct {
 }
 
 type Result struct {
-	Revision   string        `json:"revision"`
-	Branch     string        `json:"default_branch"`
-	Entries    []Entry       `json:"entries"`
-	Problems   []string      `json:"problems,omitempty"`
-	Chores     []chore.State `json:"-"`
-	OpenRuns   []string      `json:"-"`
-	HasOutside bool          `json:"-"`
-	Next       string        `json:"-"`
-	Stale      bool          `json:"-"`
+	Revision          string        `json:"revision"`
+	Branch            string        `json:"default_branch"`
+	Entries           []Entry       `json:"entries"`
+	Problems          []string      `json:"problems,omitempty"`
+	Chores            []chore.State `json:"-"`
+	OpenRuns          []string      `json:"-"`
+	OutsideIncomplete bool          `json:"outside_history_incomplete,omitempty"`
+	BoundaryUnclear   bool          `json:"-"`
+	HasOutside        bool          `json:"-"`
+	Next              string        `json:"-"`
+	Stale             bool          `json:"-"`
 }

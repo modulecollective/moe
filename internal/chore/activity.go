@@ -34,18 +34,29 @@ func TemplateAt(root, revision, projectID, name string) (string, error) {
 var templateAtMemo sync.Map
 
 func choreConfigAt(root, revision, path string) (choreJSON, error) {
-	var cfg choreJSON
 	body, exists, err := journal.ReadAt(root, revision, path)
 	if err != nil {
-		return cfg, err
+		return choreJSON{}, err
 	}
 	if !exists {
-		return cfg, fmt.Errorf("%s missing at %s: %w", path, revision, os.ErrNotExist)
+		return choreJSON{}, fmt.Errorf("%s missing at %s: %w", path, revision, os.ErrNotExist)
 	}
-	if err := json.Unmarshal(body, &cfg); err != nil {
-		return cfg, fmt.Errorf("%s: %w", path, err)
+	cfg, err := decodeActivityChore(body)
+	if err != nil {
+		return choreJSON{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return cfg, nil
+}
+
+func decodeActivityChore(body []byte) (choreJSON, error) {
+	var cfg *choreJSON
+	if err := json.Unmarshal(body, &cfg); err != nil {
+		return choreJSON{}, err
+	}
+	if cfg == nil {
+		return choreJSON{}, errors.New("expected a chore definition object")
+	}
+	return *cfg, nil
 }
 
 // InstalledTemplateAt finds the definitions carrying the selected template
@@ -71,12 +82,13 @@ func InstalledTemplateAt(root, revision, projectID, template string) ([]Definiti
 		name := strings.TrimSuffix(strings.TrimPrefix(path, base), "/chore.json")
 		file, ok := files[path]
 		if !ok {
+			problems = errors.Join(problems, fmt.Errorf("%s is missing from the activity snapshot", path))
 			continue
 		}
 		var cfg choreJSON
 		err := file.Err
 		if err == nil {
-			err = json.Unmarshal([]byte(file.Body), &cfg)
+			cfg, err = decodeActivityChore([]byte(file.Body))
 		}
 		if err != nil {
 			problems = errors.Join(problems, fmt.Errorf("%s: %w", path, err))
@@ -95,7 +107,9 @@ func InstalledTemplateAt(root, revision, projectID, template string) ([]Definiti
 			continue
 		}
 		d.EditedAt, err = definitionEditAt(root, revision, Dir(projectID, name))
-		problems = errors.Join(problems, err)
+		if err != nil {
+			problems = errors.Join(problems, fmt.Errorf("chore %s edit history: %w", d.Key(), err))
+		}
 		defs = append(defs, d)
 	}
 	return defs, problems

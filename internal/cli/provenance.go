@@ -122,13 +122,14 @@ func runProvenance(root, projectID, slug string) ([]serve.ProvHop, error) {
 				child: cur, kind: provReopen, source: curProject + "/" + md.ReopenOf,
 			})
 		case idx.ChoreOpens[cur].Key != "":
+			open := idx.ChoreOpens[cur]
 			edges = append(edges, provEdge{
-				child: cur, kind: provChore, source: idx.ChoreOpens[cur].Key,
+				child: cur, kind: provChore, source: open.Key,
 				// A chore run with no consent on its open commit is `moe
 				// chore open` typed by hand: the chore is still what the run
 				// is for, so it is still named, but nothing machine-authored
 				// caused it and the badge stays off.
-				agent: idx.OpenConsent[cur] != "", consent: idx.OpenConsent[cur],
+				agent: open.Consent != "", consent: open.Consent,
 			})
 		case idx.OpenConsent[cur] != "":
 			// Consent and nothing else: a machine open that names no

@@ -819,6 +819,23 @@ func parseMetadata(path string, b []byte) (*Metadata, error) {
 	return md, nil
 }
 
+// ParseSnapshotMetadata validates pinned bytes before a reader classifies
+// the run at this address as open or terminal.
+func ParseSnapshotMetadata(projectID, id string, body []byte) (*Metadata, error) {
+	path := filepath.Join(Dir(projectID, id), "run.json")
+	md, err := parseMetadata(path, body)
+	if err != nil {
+		return nil, err
+	}
+	if md.Project != projectID || md.ID != id {
+		return nil, fmt.Errorf("run: %s has mismatched project or run ID", path)
+	}
+	if !StatusAllowsPush(md.Status) && !IsTerminal(md.Status) {
+		return nil, fmt.Errorf("run: %s has missing or invalid status %q", path, md.Status)
+	}
+	return md, nil
+}
+
 // Scan walks projects/*/runs/*/run.json under root and returns every
 // run's metadata, in unspecified order. The caller does the sorting
 // and bucketing (the board, moe history). A missing or empty projects/
@@ -1145,10 +1162,14 @@ type JournalIndex struct {
 	// drove the push; an operator `moe push` stamps nothing. Same
 	// absence-is-unknown rule as OpenConsent.
 	PushConsent map[string]string
-	// ChoreOpens and ChoreAdoptions key by "<project>/<slug>". An open
-	// creates the run. Adoption adds an existing run to the docket.
+	// ChoreOpens and ChoreAdoptions follow the current occupant of a run
+	// address through moves. Each event keeps its original key and revision.
 	ChoreOpens     map[string]ChoreEvent
 	ChoreAdoptions map[string]ChoreEvent
+	// ChoreAdmitted retains the local admission receipt if its owner moves.
+	ChoreAdmitted map[string]bool
+	// VacatedRuns identifies addresses still empty after a recorded move.
+	VacatedRuns map[string]bool
 	// DocketEvents records the newest membership trailer for each qualified
 	// entry. Absence is unknown. Live membership comes from the docket.
 	DocketEvents map[string]string
@@ -1174,7 +1195,7 @@ type WorkTurnKey struct {
 
 // ChoreEvent pins a chore association to the commit that recorded it.
 type ChoreEvent struct {
-	Key, Revision string
+	Key, Revision, Consent string
 }
 
 // BuildJournalIndex walks `git log` once and indexes every MoE-Run
@@ -1201,25 +1222,37 @@ func BuildJournalIndex(root string) (*JournalIndex, error) {
 	if err != nil {
 		return nil, err
 	}
-	return l.index()
+	idx, err := l.index()
+	if err != nil {
+		return nil, err
+	}
+	return idx, nil
 }
 
 // foldJournalIndex folds a newest-first commit list into the index. Only
 // the commits the index reads — those naming a run, a chore, a quota
-// retry or a docket change — are folded, and only their malformed
-// trailers fail the fold.
+// retry or a docket change — are folded. The snapshot reader can show
+// independently readable facts alongside the first malformed receipt.
 func foldJournalIndex(commits []JournalCommit) (*JournalIndex, error) {
 	w := newJournalWalk()
+	var firstErr error
 	for i := range commits {
 		c := &commits[i]
-		if c.parseErr != nil {
-			return nil, c.parseErr
+		if firstErr == nil {
+			firstErr = c.parseErr
 		}
 		if c.parsed != nil {
 			w.fold(c.parsed)
 		}
 	}
-	return w.idx, nil
+	// Moves change which run an address names. Replay ownership from the
+	// oldest receipt so a reused address can't inherit a previous occupant.
+	for i := len(commits) - 1; i >= 0; i-- {
+		if c := commits[i].parsed; c != nil {
+			w.foldChoreOwnership(c)
+		}
+	}
+	return w.idx, firstErr
 }
 
 // journalCommit is one journal commit's trailers, parsed once and read
@@ -1231,7 +1264,7 @@ type journalCommit struct {
 	// the field, later duplicates are ignored.
 	slug, project, doc, kind         string
 	prURL, prHead, reopenOf, fromRun string
-	merged, closed                   string
+	merged, closed, movedFrom        string
 	consent, chore, choreSkipped     string
 
 	revision      string
@@ -1323,6 +1356,8 @@ func parseJournalCommit(rev string, when time.Time, ts []trailer) (c journalComm
 			setFirst(&c.closed, v)
 		case "MoE-From-Run":
 			setFirst(&c.fromRun, v)
+		case "MoE-Moved-From":
+			setFirst(&c.movedFrom, v)
 		case "MoE-PR":
 			setFirst(&c.prURL, v)
 		case "MoE-PR-Head":
@@ -1390,6 +1425,8 @@ func newJournalWalk() *journalWalk {
 			PushConsent:          make(map[string]string),
 			ChoreOpens:           make(map[string]ChoreEvent),
 			ChoreAdoptions:       make(map[string]ChoreEvent),
+			ChoreAdmitted:        make(map[string]bool),
+			VacatedRuns:          make(map[string]bool),
 			DocketEvents:         make(map[string]string),
 			ChoreTouched:         make(map[string]time.Time),
 			ChoreSkipped:         make(map[string]time.Time),
@@ -1555,18 +1592,39 @@ func (w *journalWalk) foldProvenance(c *journalCommit) {
 			idx.PushConsent[runKey] = c.consent
 		}
 	}
-	if c.chore != "" && c.project != "" {
-		event := ChoreEvent{Key: c.chore, Revision: c.revision}
-		switch c.kind {
-		case trailers.KindChoreAdopt:
-			if _, ok := idx.ChoreAdoptions[runKey]; !ok {
-				idx.ChoreAdoptions[runKey] = event
-			}
-		case trailers.KindOpen:
-			if _, ok := idx.ChoreOpens[runKey]; !ok {
-				idx.ChoreOpens[runKey] = event
+}
+
+func (w *journalWalk) foldChoreOwnership(c *journalCommit) {
+	if !projectpkg.ValidID(c.project) || !ValidID(c.slug) {
+		return
+	}
+	idx := w.idx
+	key := c.runKey()
+	event := ChoreEvent{Key: c.chore, Revision: c.revision, Consent: c.consent}
+	choreProject, _, qualifiedChore := strings.Cut(c.chore, "/")
+	localChore := qualifiedChore && choreProject == c.project
+	fromProject, fromSlug, _ := strings.Cut(c.movedFrom, "/")
+	switch {
+	case fromSlug == c.slug && fromProject != c.project && projectpkg.ValidID(fromProject):
+		for _, events := range []map[string]ChoreEvent{idx.ChoreOpens, idx.ChoreAdoptions} {
+			delete(events, key)
+			if prior, ok := events[c.movedFrom]; ok {
+				events[key] = prior
+				delete(events, c.movedFrom)
 			}
 		}
+		idx.VacatedRuns[c.movedFrom] = true
+		delete(idx.VacatedRuns, key)
+	case c.kind == trailers.KindOpen:
+		delete(idx.VacatedRuns, key)
+		delete(idx.ChoreOpens, key)
+		delete(idx.ChoreAdoptions, key)
+		if localChore {
+			idx.ChoreOpens[key] = event
+		}
+	case c.kind == trailers.KindChoreAdopt && localChore:
+		idx.ChoreAdoptions[key] = event
+		idx.ChoreAdmitted[c.chore] = true
 	}
 }
 

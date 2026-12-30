@@ -473,9 +473,9 @@ func TestOutsideActivitySetupRecovery(t *testing.T) {
 	if headSHA(t, root) != before {
 		t.Fatal("GET or Cancel wrote a definition")
 	}
-	values := url.Values{"template": {outsideActivity}, "name": {"weekly-brief"}, "cadence": {"3d"}, "cooldown": {"4d"}, "prompt": {"# Kept\r\n\r\nSecond line.\r\n"}}
+	values := url.Values{"template": {outsideActivity}, "name": {"weekly-brief"}, "cadence": {"3d"}, "cooldown": {"4d"}, "prompt": {"\r\n# Kept\r\n\r\nSecond line.\r\n"}}
 	body := post(newURL, values, http.StatusUnprocessableEntity)
-	for _, want := range []string{`name="template" value="outside-activity"`, `value="weekly-brief"`, `value="3d"`, `value="4d"`, "Second line.", "cadence", "<details open>"} {
+	for _, want := range []string{`name="template" value="outside-activity"`, `value="weekly-brief"`, `value="3d"`, `value="4d"`, "rows=\"14\">\n\n# Kept", "Second line.", "cadence", "<details open>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("refused setup lacks %q", want)
 		}
@@ -496,7 +496,7 @@ func TestOutsideActivitySetupRecovery(t *testing.T) {
 		t.Fatalf("retry: %d %q", rr.Code, rr.Header().Get("Location"))
 	}
 	spec, _ := chore.LoadSpec(root, "moe", "weekly-brief")
-	if spec.Template != outsideActivity || spec.Cadence != "18d" || spec.Prompt != "# Kept\n\nSecond line.\n" {
+	if spec.Template != outsideActivity || spec.Cadence != "18d" || spec.Prompt != "\n# Kept\n\nSecond line.\n" {
 		t.Fatalf("retry saved %+v", spec)
 	}
 	page := do(t, h, "GET", outsideURL, nil).Body.String()
