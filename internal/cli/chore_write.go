@@ -30,9 +30,8 @@ func checkChoreWorkflow(name string) error {
 	return nil
 }
 
-// choreCreate and choreUpdateChecked are the chore writer
-// behind the CLI verbs and the web form, with the workflow
-// checked against the registry first.
+// choreCreate and choreUpdateChecked check the workflow before a CLI
+// write. The web form shares creation and supplies a revision on edit.
 func choreCreate(root, projectID, name string, s chore.Spec) error {
 	if err := checkChoreWorkflow(s.Workflow); err != nil {
 		return err
