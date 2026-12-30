@@ -484,7 +484,7 @@ func TestProjectActivityInvalidCommittedEvidence(t *testing.T) {
 				}
 				gittest.WriteAndCommit(t, root, path, string(corrupt), "Damage run metadata")
 				page := assertOutsideReaders(t, root, h, "atlas", good, fault.problem)
-				for _, unwanted := range []string{"The first summary is due", "next docket ride can queue", "Open outside activity run", "No published activity"} {
+				for _, unwanted := range []string{"Due on this project's schedule", "docket ride can queue", "Open outside activity run", "No published activity"} {
 					if strings.Contains(page, unwanted) {
 						t.Errorf("%s: page asserted %q with incomplete evidence", fault.field, unwanted)
 					}

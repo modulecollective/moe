@@ -446,6 +446,7 @@ func TestOutsideActivityExplicitTemplateAndEditor(t *testing.T) {
 
 func TestOutsideActivitySetupRecovery(t *testing.T) {
 	root, h, _ := choreServer(t, "")
+	gittest.WriteAndCommit(t, root, "projects/moe/project.json", `{"id":"moe","remote":"/source","default_branch":"main"}`, "Register project for Activity")
 	newURL := "/projects/moe/chores/new"
 	templateURL := newURL + "?template=outside-activity"
 	outsideURL := "/projects/moe/activity?source=outside"
@@ -500,7 +501,7 @@ func TestOutsideActivitySetupRecovery(t *testing.T) {
 		t.Fatalf("retry saved %+v", spec)
 	}
 	page := do(t, h, "GET", outsideURL, nil).Body.String()
-	if !strings.Contains(page, "weekly-brief") || !strings.Contains(page, "next docket ride") {
+	if !strings.Contains(page, "weekly-brief") || !strings.Contains(page, "A docket ride can queue this chore when project and chore settings are readable across the register") {
 		t.Fatalf("saved chore state: %s", page)
 	}
 	rev := chore.SpecRevision(spec)
