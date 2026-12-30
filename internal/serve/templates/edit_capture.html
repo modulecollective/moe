@@ -3,7 +3,9 @@
 {{with .ErrorBanner}}<p class="error">{{.}}</p>{{end}}
 <form method="post" action="/run/{{.Project}}/{{.Slug}}/edit" class="stack">
   {{with .Revision}}<input type="hidden" name="revision" value="{{.}}">{{end}}
-  <label>Body <span class="hint">Markdown.</span><textarea name="body" rows="16" autofocus>{{.Body}}</textarea></label>
+  {{/* The HTML parser discards the first newline after the textarea tag. */}}
+  <label>Body <span class="hint">Markdown.</span><textarea name="body" rows="16" autofocus>
+{{.Body}}</textarea></label>
   <button class="btn primary" type="submit">Save</button>
 </form>
 {{template "shell_close" $.Shell}}{{end}}

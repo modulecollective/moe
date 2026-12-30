@@ -8,7 +8,9 @@
     <datalist id="known-projects">{{range .Projects}}<option value="{{.}}/"></option>{{end}}</datalist>
   </label>
   <label>{{if eq .Kind "intent"}}Body <span class="hint">Markdown. Left blank, it starts as a heading with the slug.</span>{{else}}Brief <span class="hint">Markdown: what the run is for. It becomes the design canvas; nothing starts until you start it or put it on the docket.</span>{{end}}
-    <textarea name="body" rows="12">{{.Body}}</textarea>
+    {{/* The HTML parser discards the first newline after the textarea tag. */}}
+    <textarea name="body" rows="12">
+{{.Body}}</textarea>
   </label>
   <button class="btn primary" type="submit">{{if eq .Kind "intent"}}Park intent{{else}}Open run{{end}}</button>
 </form>{{end}}

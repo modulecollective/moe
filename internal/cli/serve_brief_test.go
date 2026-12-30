@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -199,6 +200,86 @@ func TestServeBriefNewRunDesignEditSave(t *testing.T) {
 	}
 	if code, _ := getPage(t, h, "/run/tele/new-one/edit"); code != http.StatusConflict {
 		t.Fatalf("edit form past design = %d", code)
+	}
+}
+
+// The parser consumes one LF after the opening tag. The response must
+// contain that padding in addition to the complete escaped body.
+var captureTextareaRE = regexp.MustCompile(`(?s)<textarea name="body"[^>]*>(.*?)</textarea>`)
+
+func assertCaptureTextarea(t *testing.T, page, body string) {
+	t.Helper()
+	m := captureTextareaRE.FindStringSubmatch(page)
+	if m == nil {
+		t.Fatalf("missing capture textarea:\n%s", page)
+	}
+	if want := "\n" + html.EscapeString(body); m[1] != want {
+		t.Fatalf("textarea content = %q, want %q", m[1], want)
+	}
+}
+
+func TestServeCaptureTextareaPreservesLeadingBlankLines(t *testing.T) {
+	root := captureRoot(t)
+	h := reopenServer(t, root)
+	const body = "\n\n# Capture\n\nKeep & and </textarea>.\n"
+	wireBody := strings.ReplaceAll(body, "\n", "\r\n")
+
+	for _, tc := range []struct{ kind, doc string }{{"run", "design"}, {"intent", "intent"}} {
+		t.Run(tc.kind, func(t *testing.T) {
+			newPath := "/" + tc.kind + "/new"
+			slug := "capture-" + tc.kind
+			runPath := "/run/tele/" + slug
+			editPath := runPath + "/edit"
+			form := url.Values{"id": {"unknown/" + slug}, "body": {wireBody}}
+
+			rr := postPage(t, h, newPath, form)
+			if rr.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("rejected create = %d, want 422", rr.Code)
+			}
+			assertCaptureTextarea(t, rr.Body.String(), body)
+
+			form.Set("id", "tele/"+slug)
+			rr = postPage(t, h, newPath, form)
+			if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != runPath {
+				t.Fatalf("corrected create = %d %q", rr.Code, rr.Header().Get("Location"))
+			}
+
+			code, page := getPage(t, h, editPath)
+			if code != http.StatusOK {
+				t.Fatalf("edit form = %d, want 200", code)
+			}
+			assertCaptureTextarea(t, page, body)
+			revision := editRevisionRE.FindStringSubmatch(page)
+			if revision == nil {
+				t.Fatal("missing edit revision")
+			}
+
+			draft := body + "Another edit.\n"
+			rr = postPage(t, h, editPath, url.Values{
+				"body":     {strings.ReplaceAll(draft, "\n", "\r\n")},
+				"revision": {revision[1]},
+			})
+			if rr.Code != http.StatusSeeOther {
+				t.Fatalf("intervening save = %d, want 303", rr.Code)
+			}
+			head := journalHead(t, root)
+			rr = postPage(t, h, editPath, url.Values{"body": {wireBody}, "revision": {revision[1]}})
+			if rr.Code != http.StatusConflict {
+				t.Fatalf("stale save = %d, want 409", rr.Code)
+			}
+			assertCaptureTextarea(t, rr.Body.String(), body)
+			if got := editRevisionRE.FindStringSubmatch(rr.Body.String()); got == nil || got[1] != revision[1] {
+				t.Fatal("stale edit form lost its revision")
+			}
+
+			got, err := os.ReadFile(filepath.Join(root, run.ContentPath("tele", slug, tc.doc)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != draft || journalHead(t, root) != head {
+				t.Fatalf("stale save changed the journal or saved canvas, got %q", got)
+			}
+		})
 	}
 }
 
