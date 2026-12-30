@@ -799,7 +799,7 @@ to manage definitions.
 
 ```
 moe chore new  <project>/<name> [--template NAME | --blank] [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--once-if-missing PATH] [--workflow W]
-moe chore edit <project>/<name> [same flags]
+moe chore edit <project>/<name> [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--once-if-missing PATH] [--workflow W]
 moe chore rm   <project>/<name>
 ```
 
