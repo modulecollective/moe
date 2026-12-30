@@ -1,8 +1,9 @@
 {{with .Page}}{{template "shell_open" $.Shell}}
+<link rel="stylesheet" href="/static/activity.css">
 <header class="page-head">{{template "crumbs" $.Shell}}
   {{template "activity_head" .}}
 </header>
-<nav class="activity-tabs" aria-label="Activity source">{{range .Tabs}}<a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}</nav>
+<div class="activity-tabs" role="group" aria-label="Activity source">{{range .Tabs}}<a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}</div>
 {{template "activity_content" .}}
 {{template "shell_close" $.Shell}}{{end}}
 
@@ -52,10 +53,10 @@
   </ol>
   {{else if not .Invite}}<p class="empty">No activity for this source.</p>
   {{else if and (not .Setup) (not .OpenRuns)}}<p class="empty">No published activity for this source yet.</p>{{end}}
-  {{if or .Latest .Older}}<nav class="activity-links activity-paging" aria-label="Activity pages">
+  {{if or .Latest .Older}}<div class="activity-links activity-paging" role="group" aria-label="Activity pages">
     {{if .Latest}}<a class="btn" href="{{.Latest}}">Latest</a>{{end}}
     {{if .Older}}<a class="btn" href="{{.Older}}">Older activity</a>{{end}}
-  </nav>{{end}}
+  </div>{{end}}
   {{if and .Invite .HasOutside}}{{template "activity_setup" .}}{{end}}
 </div>
 {{end}}

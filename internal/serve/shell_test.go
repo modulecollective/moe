@@ -513,7 +513,7 @@ func TestTextControlsSizeFromOneRule(t *testing.T) {
 	}
 	compound := regexp.MustCompile(`[ >+~]+`)
 	control := regexp.MustCompile(`^(input|textarea|select)([^-\w]|$)|\.field([^-\w]|$)`)
-	for _, name := range []string{"style.css", "moe.css", "rail.css", "canvas.css", "diff.css", "run.css"} {
+	for _, name := range []string{"style.css", "moe.css", "rail.css", "canvas.css", "diff.css", "run.css", "activity.css"} {
 		for scope, rules := range cssScopes(t, name) {
 			for _, r := range rules {
 				if name == "style.css" && scope == "" && strings.Join(r.Selectors, ",") == "input,textarea,select" {

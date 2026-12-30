@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	projectactivity "github.com/modulecollective/moe/internal/activity"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/dash"
 	"github.com/modulecollective/moe/internal/git/gittest"
@@ -85,6 +86,9 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		GatherDash: func() ([]dash.Row, int, int, error) {
 			return []dash.Row{{Project: "alpha", Run: "fix-it", Bucket: dash.BucketActiveRuns, When: now}}, 1, 1, nil
 		},
+		ProjectActivity: func(projectactivity.Query) (projectactivity.Result, error) {
+			return projectactivity.Result{Branch: "main"}, nil
+		},
 		GatherChore: func(_, _ string) (chore.State, bool, error) {
 			return dueChoreState(), true, nil
 		},
@@ -117,6 +121,7 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 		"/lore/widget-thing",                  // doc
 		"/projects",                           // projects_index
 		"/projects/alpha",                     // project_hub
+		"/projects/alpha/activity",            // project_activity
 		"/projects/alpha/knowledge",           // library_index
 		"/usage",                              // usage report (empty state)
 		"/search?q=fix",                       // search
@@ -165,8 +170,10 @@ func TestServePagesRenderSharedHead(t *testing.T) {
 				t.Fatalf("want %d, got %d body=%s", want, rr.Code, rr.Body.String())
 			}
 			assertSharedHead(t, rr.Body.String())
-			if n := strings.Count(rr.Body.String(), `aria-current="page"`); n != 1 && path != "/search?q=fix" {
-				t.Errorf("%d current items, want 1", n)
+			_, nav, _ := strings.Cut(rr.Body.String(), `<nav class="nav" id="nav"`)
+			nav, _, _ = strings.Cut(nav, "</nav>")
+			if n := strings.Count(nav, `aria-current="page"`); n != 1 && path != "/search?q=fix" {
+				t.Errorf("%d current items in the shell navigation, want 1", n)
 			}
 			// The live response carries regions, never the shell.
 			live := httptest.NewRecorder()

@@ -1,4 +1,5 @@
 {{with .Page}}{{template "shell_open" $.Shell}}
+<link rel="stylesheet" href="/static/activity.css">
 <header class="page-head">{{template "crumbs" $.Shell}}<div class="page-head-row"><div class="page-title">
   <h1>{{if .Outside}}Set up outside activity{{else if .Create}}New chore{{else}}Edit {{.Name}}{{end}}</h1>
   {{if .Outside}}<p class="status-line">This template creates a recurring chore. Summaries stay in the private journal.</p>
@@ -7,11 +8,11 @@
 {{with .ErrorBanner}}<p class="error" role="alert">{{.}}</p>{{end}}
 {{with .Notice}}<p class="status-line">{{.}}</p>{{end}}
 {{if and .Create (not .Outside)}}
-<nav class="activity-links" aria-label="Chore starting points">
+<div class="activity-links" role="group" aria-label="Chore starting points">
   <a href="/projects/{{.Project}}/chores/new"{{if not .Selection}} aria-current="page"{{end}}>Blank chore</a>
   {{if .Manage}}<a href="{{.Manage}}">Manage outside activity</a>
   {{else}}<a href="/projects/{{.Project}}/chores/new?template=outside-activity">Outside activity</a>{{end}}
-</nav>
+</div>
 {{end}}
 {{if .Outside}}<p class="status-line">Prefilled from the shipped <code>{{.Selection}}</code> template.</p>{{end}}
 <form method="post" action="{{if .Create}}/projects/{{.Project}}/chores/new{{else}}/chore/{{.Project}}/{{.Name}}/edit{{end}}" class="stack chore-form">
