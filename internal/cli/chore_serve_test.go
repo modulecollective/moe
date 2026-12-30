@@ -97,7 +97,7 @@ func TestServeChoreCreateEditDelete(t *testing.T) {
 	if form.Code != http.StatusOK || !strings.Contains(form.Body.String(), `value="30d"`) || !strings.Contains(page.Body.String(), `/chore/moe/new/delete`) {
 		t.Fatalf("edit form: %d", form.Code)
 	}
-	rr = do(t, h, "POST", "/chore/moe/new/edit", url.Values{"cadence": {"30d"}, "cooldown": {"7d"}, "prompt": {"# new\n"}})
+	rr = do(t, h, "POST", "/chore/moe/new/edit", url.Values{"cadence": {"30d"}, "cooldown": {"7d"}, "prompt": {"# new\n"}, "revision": {chore.SpecRevision(chore.Spec{Cadence: "30d", Prompt: "# new\n"})}})
 	if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/chore/moe/new" {
 		t.Fatalf("edit: %d %s", rr.Code, rr.Body.String())
 	}

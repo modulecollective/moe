@@ -20,6 +20,7 @@ type choreSpecRequest struct {
 	Chore    string `json:"chore"`
 	Spec     string `json:"spec"`
 	Revision string `json:"revision"`
+	Template string `json:"template,omitempty"`
 }
 
 func choreSpecOperation(mode string) sharedOperation {
@@ -28,6 +29,9 @@ func choreSpecOperation(mode string) sharedOperation {
 	if mode != "rm" {
 		props["spec"] = textProperty
 		fields = append(fields, "spec")
+	}
+	if mode == "new" {
+		props["template"] = enumProperty(chore.OutsideActivity)
 	}
 	if mode != "new" {
 		props["revision"] = textProperty
@@ -49,6 +53,13 @@ func choreSpecOperation(mode string) sharedOperation {
 			}
 			if mode != "new" && q.Revision == "" {
 				return conversation.ActionResult{}, refusal.Mark(chore.ErrChanged)
+			}
+			if mode == "new" && q.Template != "" {
+				template, err := chore.NewTemplate(q.Template)
+				if err != nil {
+					return conversation.ActionResult{}, err
+				}
+				spec.Template = template.Template
 			}
 			err = chore.ApplySpec(root, q.Project, q.Chore, mode, q.Revision, spec, origin, recovering)
 			switch {

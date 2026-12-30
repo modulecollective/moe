@@ -8,7 +8,8 @@
     {{else}}<form method="post" action="/chore/{{.Project}}/{{.Name}}/open" data-slot="open"><button class="btn" type="submit" title="Opens the run now, ahead of its schedule. Starts no agent; an armed heartbeat picks it up.">Open now</button></form>{{end}}
     <form method="post" action="/chore/{{.Project}}/{{.Name}}/delete" data-slot="delete"><button class="btn danger" type="submit" title="Removes the definition in one commit. An open run carries on, and git history is the undo.">Delete</button></form>
   </div>
-</div></header>
+</div>{{with .ActivityURL}}<p><a href="{{.}}">Outside activity</a></p>{{end}}
+</header>
 <section>
   <div class="section-head"><h2>Schedule</h2></div>
   <dl class="facts">

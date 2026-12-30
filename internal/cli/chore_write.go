@@ -30,7 +30,7 @@ func checkChoreWorkflow(name string) error {
 	return nil
 }
 
-// choreCreate, choreUpdate and choreUpdateChecked are the chore writer
+// choreCreate and choreUpdateChecked are the chore writer
 // behind the CLI verbs and the web form, with the workflow
 // checked against the registry first.
 func choreCreate(root, projectID, name string, s chore.Spec) error {
@@ -38,13 +38,6 @@ func choreCreate(root, projectID, name string, s chore.Spec) error {
 		return err
 	}
 	return chore.Create(root, projectID, name, s)
-}
-
-func choreUpdate(root, projectID, name string, s chore.Spec) error {
-	if err := checkChoreWorkflow(s.Workflow); err != nil {
-		return err
-	}
-	return chore.Update(root, projectID, name, s)
 }
 
 func choreUpdateChecked(root, projectID, name string, expected, s chore.Spec) error {
@@ -101,8 +94,10 @@ func runChoreNew(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("chore new", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	flags := newChoreFlags(fs)
+	choice := fs.String("template", "", "shipped starting point ("+chore.OutsideActivity+")")
+	blank := fs.Bool("blank", false, "start from a blank definition")
 	fs.Usage = func() {
-		moePrintln(stderr, "usage: moe chore new <project>/<name> [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--once-if-missing PATH] [--workflow W]")
+		moePrintln(stderr, "usage: moe chore new <project>/<name> [--template NAME | --blank] [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--once-if-missing PATH] [--workflow W]")
 		moePrintln(stderr, "")
 		moePrintln(stderr, "Opens $EDITOR on the chore's definition, flags prefilled, and commits")
 		moePrintln(stderr, "it on save. Set trigger, cadence, when or once-if-missing. A name that")
@@ -126,9 +121,27 @@ func runChoreNew(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	s := chore.Spec{Prompt: "# " + name + "\n"}
-	template, shipped := chore.TemplateSpec(name)
-	if shipped {
-		s = template
+	var explicit bool
+	fs.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "template" })
+	if explicit && *blank {
+		moePrintln(stderr, "chore new: choose --template or --blank")
+		return 2
+	}
+	templateName := name
+	var shipped bool
+	switch {
+	case explicit:
+		templateName = *choice
+		s, err = chore.NewTemplate(templateName)
+		if err != nil {
+			moePrintf(stderr, "chore new: %v\n", err)
+			return 2
+		}
+		shipped = true
+	case !*blank:
+		if template, ok := chore.TemplateSpec(name); ok {
+			s, shipped = template, true
+		}
 	}
 	flags.apply(&s)
 	// Everything that can be refused before the operator types: the
@@ -158,9 +171,10 @@ func runChoreNew(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if shipped {
-		moePrintf(stdout, "chore new: prefilled from the shipped %s template\n", name)
+		moePrintf(stdout, "chore new: prefilled from the shipped %s template for %s/%s\n", templateName, projectID, name)
 	}
 	return choreEditorSave("chore new", projectID, name, s.Text(), "moe-chore-new-", true, func(edited chore.Spec) error {
+		edited.Template = s.Template
 		return choreCreate(root, projectID, name, edited)
 	}, "added chore", stdout, stderr)
 }

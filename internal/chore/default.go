@@ -12,6 +12,19 @@ import (
 )
 
 const SeedDigitalTwin = "seed-digital-twin"
+const OutsideActivity = "outside-activity"
+
+// NewTemplate validates an explicitly selected starting point.
+func NewTemplate(name string) (Spec, error) {
+	s, ok := TemplateSpec(name)
+	if !ok {
+		return Spec{}, invalid("unknown chore template %q", name)
+	}
+	if s.When != "" || s.OnceIfMissing != "" {
+		return Spec{}, invalid("chore template %q is installed by review", name)
+	}
+	return s, nil
+}
 
 //go:embed templates/*/*
 var templates embed.FS

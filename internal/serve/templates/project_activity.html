@@ -1,0 +1,78 @@
+{{with .Page}}{{template "shell_open" $.Shell}}
+<header class="page-head">{{template "crumbs" $.Shell}}
+  {{template "activity_head" .}}
+</header>
+<nav class="activity-tabs" aria-label="Activity source">{{range .Tabs}}<a href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}</nav>
+{{template "activity_content" .}}
+{{template "shell_close" $.Shell}}{{end}}
+
+{{define "project_activity.html:live"}}{{with .Page}}{{template "activity_head" .}}{{template "activity_content" .}}{{end}}{{end}}
+
+{{define "activity_head"}}
+<div class="page-head-row" id="project-activity-heading" data-live>
+  <div class="page-title"><h1>Activity</h1>{{if .Branch}}<p class="status-line">Changes to <code>{{.Branch}}</code></p>{{end}}</div>
+  {{if .Manage}}<a class="btn" href="{{.Manage}}">Manage summaries</a>{{end}}
+  {{if and .Setup (not .Invite)}}<a class="btn" href="{{.Setup}}">Set up outside activity</a>{{end}}
+</div>
+{{end}}
+
+{{define "activity_content"}}
+<div id="project-activity" data-live>
+  {{if .Problems}}<div class="activity-state" role="status"><strong>Some activity could not be read.</strong><ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+  {{if .OpenRuns}}<section class="activity-state">
+    <h2>Open outside activity {{if eq (len .OpenRuns) 1}}run{{else}}runs{{end}}</h2>
+    <ul>{{range .OpenRuns}}<li><a href="/run/{{$.Project}}/{{.}}">{{.}}</a></li>{{end}}</ul>
+    <p>A summary appears here when its run publishes a Design canvas and closes.</p>
+  </section>{{end}}
+  {{if and .Invite (not .HasOutside)}}{{template "activity_setup" .}}{{end}}
+  {{if .Stale}}<p class="empty">This activity page has moved. Return to Latest for the current timeline.</p>
+  {{else if .Rows}}<ol class="activity-timeline" aria-label="Published activity">
+    {{range .Rows}}<li class="activity-item{{if .Quiet}} activity-quiet{{end}}" id="activity-{{.Slug}}">
+      <time datetime="{{.Instant}}">{{.Date}}</time>
+      <div class="activity-entry">
+        <h2>{{.Title}}</h2>
+        {{if .Prose}}<div class="prose">{{.Prose}}</div>{{else if .Excerpt}}<p>{{.Excerpt}}</p>{{end}}
+        <div class="activity-evidence">
+          {{if eq .Source "outside"}}
+          <span>Outside summary</span>
+          {{if .Range}}<details class="activity-range" id="activity-range-{{.Slug}}">
+            <summary><code>{{.Short}}</code><span class="sr-only"> · Covered range for {{.Run}}</span></summary>
+            <div class="activity-range-content">
+              <dl><dt>From · <time datetime="{{.Range.FromDate}}">{{.Range.FromDate}}</time></dt><dd><code>{{.Range.From}}</code></dd>
+              <dt>To · <time datetime="{{.Range.ToDate}}">{{.Range.ToDate}}</time></dt><dd><code>{{.Range.To}}</code></dd></dl>
+              <div class="activity-links"><span data-copy="{{.FullRange}}" data-copy-label="Copy range" data-copy-text="true"></span><a href="{{.DesignURL}}">Design canvas</a></div>
+            </div>
+          </details>
+          {{else}}<span>Range unavailable</span><a href="{{.DesignURL}}">Design canvas</a>{{end}}
+          {{else}}<span>MoE merge</span><code class="activity-sha" title="{{.Landing}}">{{.Short}}</code>{{end}}
+          <a href="{{.RunURL}}" aria-label="View run {{.Run}}">View run</a>
+        </div>
+      </div>
+    </li>{{end}}
+  </ol>
+  {{else if not .Invite}}<p class="empty">No activity for this source.</p>
+  {{else if and (not .Setup) (not .OpenRuns)}}<p class="empty">No published activity for this source yet.</p>{{end}}
+  {{if or .Latest .Older}}<nav class="activity-links activity-paging" aria-label="Activity pages">
+    {{if .Latest}}<a class="btn" href="{{.Latest}}">Latest</a>{{end}}
+    {{if .Older}}<a class="btn" href="{{.Older}}">Older activity</a>{{end}}
+  </nav>{{end}}
+  {{if and .Invite .HasOutside}}{{template "activity_setup" .}}{{end}}
+</div>
+{{end}}
+
+{{define "activity_setup"}}
+    {{range .Chores}}<section class="activity-state">
+      <h2>{{.Name}}</h2>
+      {{if .Due}}<p>{{if not $.HasOutside}}The first summary is due. {{end}}The next docket ride can queue this chore.</p>
+      {{else if .OpenRun}}{{if not $.OpenRuns}}<p>Open run <a href="{{.OpenRunURL}}">{{.OpenRun}}</a>.</p>{{end}}
+      {{else}}<p>{{.Waiting}}.</p>{{end}}
+      <div class="activity-links"><a class="btn" href="/chore/{{.Project}}/{{.Name}}">Manage chore<span class="sr-only"> {{.Name}}</span></a><span class="muted">Cadence {{.Cadence}} · Cooldown {{.Cooldown}}</span></div>
+    </section>{{end}}
+    {{if .Setup}}<section class="activity-state">
+      {{if .HasOutside}}<h2>Continue from the last summary</h2><p>Published summaries stay in the private journal after the chore is removed.</p>
+      {{else if .Problems}}<h2>Outside summary setup</h2><p>The journal lookup could not establish where the next summary should start.</p>
+      {{else if .OpenRuns}}<h2>Set up future summaries</h2><p>The open run can still publish its summary in the private journal.</p>
+      {{else}}<h2>Bring earlier work into the journal</h2><p>Summarise work that reached {{if .Branch}}<code>{{.Branch}}</code>{{else}}the default branch{{end}} outside MoE, starting with the first commit. Summaries stay in the private journal. The chore can update the twin and knowledge too.</p>{{end}}
+      <div class="activity-links"><a class="btn primary" href="{{.Setup}}">Set up outside activity</a><span class="muted">Weekly by default</span></div>
+    </section>{{end}}
+{{end}}

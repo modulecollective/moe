@@ -126,6 +126,8 @@ journal activity in that project and workflow.
   ship route. Supply a Git remote URL (including SCP-style SSH) or an absolute
   local repository path.
 - `moe project list` lists registered projects with their ship route.
+- `moe project activity <project> [--source all|moe|outside]` reads published
+  project history as JSON. See [Project Activity](#project-activity).
 - `moe project ship <id> [pr|merge]` reads or sets how a finished run lands in
   the project. See [Ship Route](#ship-route).
 - `moe docket [list]`, `moe docket add <project>/<slug> [--before
@@ -742,6 +744,15 @@ sdlc stage's per-turn commit picks up `projects/<project>/hooks`, `chores`,
 `knowledge`, and `digital-twin`, so `moe sdlc design → build → close` is the
 journaled route with no push involved.
 
+### Project Activity
+
+`moe project activity <project>` reads one committed journal revision and
+defaults to `--source all`. Entries contain the qualified run, publication
+time and revision, and repository-relative canvas path. MoE merges include
+the recorded landing ID. Outside summaries include the covered commit IDs and
+source dates when available. A failed or incomplete read exits nonzero. Use the
+reported canvas at its publication revision to resolve an unclear range.
+
 ### Chore definitions
 
 A chore lives at `projects/<project>/chores/<name>/`, holding a parseable
@@ -756,6 +767,8 @@ no schedule, and omitted or zero `cooldown` imposes no cooldown:
   whitespace, and counts a changed submodule pointer at the submodule's path.
   `*` matches every merge, including an empty PR.
 - `workflow` — workflow to open; defaults to `sdlc`.
+- `template` — optional creation metadata. An `outside-activity` marker
+  associates new runs with the project’s summary history. Edits retain it.
 - `cooldown` — minimum duration between completed chore runs.
 - `cadence` — stale-by-time duration. When both `cadence` and `cooldown` are
   positive, `cadence` must be at least `cooldown`.
@@ -785,13 +798,16 @@ Each definition change makes one commit (`Add|Edit|Remove chore
 to manage definitions.
 
 ```
-moe chore new  <project>/<name> [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--once-if-missing PATH] [--workflow W]
+moe chore new  <project>/<name> [--template NAME | --blank] [--trigger G] [--cadence D] [--cooldown D] [--when TEXT] [--once-if-missing PATH] [--workflow W]
 moe chore edit <project>/<name> [same flags]
 moe chore rm   <project>/<name>
 ```
 
-`new` opens `$EDITOR` on the text form below, flags prefilled; a name that
-matches a [shipped template](workflows.md#shipped-templates) starts from it.
+`new` opens `$EDITOR` on the text form below. Use `--template outside-activity`
+to select that starting point for any name. By default a name that matches a
+[shipped template](workflows.md#shipped-templates) starts from it. Use
+`--blank` to bypass that lookup. Field flags override prefilled values and
+the editor supplies the saved text.
 `edit` with flags sets exactly those fields (an empty value clears one) and
 opens nothing; with none it opens the editor. A refused save keeps the edited
 text in a temp file and prints its path. Creation checks both definition paths

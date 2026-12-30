@@ -33,6 +33,7 @@ type Definition struct {
 	// nominates the chore through its gate when it holds.
 	When          string
 	OnceIfMissing string
+	Template      string `json:",omitempty"`
 	Prompt        string
 	EditedAt      time.Time
 }
@@ -333,20 +334,25 @@ func lastDefinitionEdit(root, rel string) time.Time {
 	if err != nil {
 		// No readable HEAD — nothing to key on. Fall through to the
 		// walk, which fails to the zero time as it always has.
-		t, _ := walkDefinitionEdit(root, rel)
+		t, _ := walkDefinitionEdit(root, "HEAD", rel)
 		return t
 	}
+	t, _ := definitionEditAt(root, head, rel)
+	return t
+}
+
+func definitionEditAt(root, head, rel string) (time.Time, error) {
 	editMemo.Lock()
 	defer editMemo.Unlock()
 	e := advanceEditMemo(root, head)
 	if t, ok := e.edits[rel]; ok {
-		return t
+		return t, nil
 	}
-	t, err := walkDefinitionEdit(root, rel)
+	t, err := walkDefinitionEdit(root, head, rel)
 	if err == nil {
 		e.edits[rel] = t
 	}
-	return t
+	return t, err
 }
 
 // advanceEditMemo returns the root's entry at head, carrying the recorded
@@ -417,8 +423,8 @@ type editMemoEntry struct {
 // successful walk returning the zero time — exact for this HEAD, so the
 // memo keeps it. Only a failed git invocation returns an error, which
 // the memo declines to store so a transient failure retries next call.
-func walkDefinitionEdit(root, rel string) (time.Time, error) {
-	out, err := git.Output(root, "log", "-1", "--format=%ct", "--", rel)
+func walkDefinitionEdit(root, head, rel string) (time.Time, error) {
+	out, err := git.Output(root, "log", "-1", "--format=%ct", head, "--", rel)
 	if err != nil {
 		return time.Time{}, err
 	}

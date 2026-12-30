@@ -69,6 +69,16 @@ func JournalCommits(root string) ([]JournalCommit, error) {
 	return l.commits, nil
 }
 
+// JournalSnapshot returns the log and index from the same committed revision.
+func JournalSnapshot(root string) (string, []JournalCommit, *JournalIndex, error) {
+	l, err := currentLog(root)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	idx, err := l.index()
+	return l.head, l.commits, idx, err
+}
+
 // commitLog is one root's commit list at head, with the journal index
 // folded from it on first request. A log is never modified once built:
 // an advance builds a new one, so a holder of the old list keeps a
@@ -117,7 +127,11 @@ func currentLog(root string) (*commitLog, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &commitLog{commits: commits}, nil
+		l := &commitLog{commits: commits}
+		if len(commits) > 0 {
+			l.head = commits[0].SHA
+		}
+		return l, nil
 	}
 	logMemo.Lock()
 	defer logMemo.Unlock()
@@ -151,7 +165,7 @@ func currentLog(root string) (*commitLog, error) {
 // readCommits reads every commit in rev (a head or an old..new range),
 // newest first in topological order.
 func readCommits(root, rev string) ([]JournalCommit, error) {
-	out, err := git.Output(root,
+	out, err := git.OutputLocal(root,
 		"log", "--topo-order",
 		"--format=%H%x00%ct%x00%(trailers:only,unfold)%x1e", rev,
 	)

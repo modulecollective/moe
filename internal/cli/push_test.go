@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modulecollective/moe/internal/activity"
 	"github.com/modulecollective/moe/internal/git"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/project"
@@ -204,6 +205,10 @@ func TestPushMergeFFAdvancesOriginAndMarksMerged(t *testing.T) {
 	mergeBody := gittest.Output(t, f.root, "log", "-1", "--format=%B", "HEAD~1")
 	if !strings.Contains(mergeBody, "MoE-Merged: "+f.tipSHA) {
 		t.Fatalf("MoE-Merged trailer missing tip SHA on HEAD~1:\n%s", mergeBody)
+	}
+	feed, err := projectActivity(f.root, activity.Query{Project: f.projectID, Source: activity.MoE})
+	if err != nil || len(feed.Entries) != 1 || feed.Entries[0].Landing != f.tipSHA {
+		t.Fatalf("direct push activity: %+v %v", feed, err)
 	}
 	// An operator's own `moe sdlc push` is not a machine turn, so the
 	// merge record must not wear the machine marker.

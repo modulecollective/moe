@@ -22,7 +22,6 @@ published lore are read-only. See `moe-bureaucracy` for filing updates.
 | Normal transcript and saved prompt | `documents/<stage>/thread-<agent>.jsonl` and `documents/<stage>/prompt-<agent>.md` under the run |
 | Failed attempt | `diagnostics/<stage>/<attempt-id>/` under the run |
 | Intent | `projects/<p>/runs/<slug>/documents/intent/content.md` |
-| Outside-activity band (source range and summary of default-branch work MoE did not land) | `projects/<p>/runs/outside-activity*/documents/design/content.md` |
 | Knowledge | `projects/{{.Project}}/knowledge/index.md` and flat `topics/` |
 | Twin | `projects/<p>/digital-twin/` |
 | Portable lore | `lore/<slug>.md` |
@@ -47,6 +46,18 @@ git show "$revision:$canvas_path"
 
 Here `canvas_path` is the returned repository-relative path. Cite the
 commit and path together. This works with serve stopped.
+
+For published outside summaries, use the project activity index with serve
+running or stopped:
+
+```sh
+MOE_HOME='{{.BureaucracyRoot}}' moe project activity {{.Project}} --source outside
+```
+
+The index returns JSON in newest-first journal order with the covered source
+range and the canvas path at `publication_revision`. A missing range leaves
+the canvas available for inspection. A failed command or a nonempty
+`problems` list means the lookup is incomplete.
 
 Journal slices in the session repository:
 

@@ -3,12 +3,13 @@ package serve
 import (
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
+	projectactivity "github.com/modulecollective/moe/internal/activity"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/dash"
+	"github.com/modulecollective/moe/internal/git"
 )
 
 // choreVM backs the chore detail page (GET /chore/{project}/{name}). It
@@ -20,9 +21,10 @@ import (
 // offers edit, plus "open now" when no run is open: the open commit
 // only, which an armed heartbeat rides on its next tick.
 type choreVM struct {
-	Project  string
-	Name     string
-	Workflow string
+	Project     string
+	Name        string
+	Workflow    string
+	ActivityURL string
 
 	Trigger  string
 	Cadence  string
@@ -70,6 +72,9 @@ func newChoreVM(now time.Time, st chore.State) choreVM {
 		Due:           st.Due,
 		Reasons:       st.ReasonString(),
 		LastCompleted: dash.HumanAgo(now, st.LastCompleted),
+	}
+	if d.Template == chore.OutsideActivity {
+		vm.ActivityURL = activityURL(d.Project, projectactivity.Outside, "")
 	}
 	if st.OpenRun != "" {
 		vm.OpenRun = st.OpenRun
@@ -145,28 +150,19 @@ type choreFormVM struct {
 	// project's chores/new route; otherwise it edits Name.
 	Create bool
 	chore.Spec
-	ErrorBanner string
-	// Template is the shipped template the form was prefilled from.
-	// Templates are the ones a blank new form offers.
-	Template  string
-	Templates []string
+	ErrorBanner, Notice, Revision string
+	Selection, Manage, Cancel     string
+	InvalidTemplate               bool
 }
 
-// offeredChoreTemplates are the shipped templates the new-chore form
-// can start from: review-only ones are installed by a review, and a
-// name the project already defines has nothing left to create.
-func (s *server) offeredChoreTemplates(project string) []string {
-	var names []string
-	for _, name := range chore.TemplateNames() {
-		d, err := chore.DefaultDefinition(project, name)
-		if err != nil || d.ReviewOnly() {
-			continue
-		}
-		if _, err := chore.LoadSpec(s.opts.Root, project, name); errors.Is(err, chore.ErrNotFound) {
-			names = append(names, name)
-		}
+func (vm choreFormVM) Outside() bool { return vm.Selection == chore.OutsideActivity }
+
+func (s *server) installedOutsideChores(projectID string) ([]chore.Definition, error) {
+	head, err := git.HEAD(s.opts.Root)
+	if err != nil {
+		return nil, err
 	}
-	return names
+	return chore.InstalledTemplateAt(s.opts.Root, head, projectID, chore.OutsideActivity)
 }
 
 func choreFormSpec(r *http.Request) chore.Spec {
@@ -187,31 +183,52 @@ func (s *server) handleChoreNewForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	vm := choreFormVM{Project: project, Create: true}
-	offered := s.offeredChoreTemplates(project)
-	if name := r.URL.Query().Get("template"); name != "" {
-		if !slices.Contains(offered, name) {
-			http.Error(w, "no shipped template "+name+" to add to "+project, http.StatusNotFound)
+	vm := choreFormVM{Project: project, Create: true, Cancel: "/projects/" + project}
+	choice := r.URL.Query().Get("template")
+	if choice != "" {
+		spec, err := chore.NewTemplate(choice)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}
-		vm.Name, vm.Template = name, name
-		vm.Spec, _ = chore.TemplateSpec(name)
-	} else {
-		vm.Templates = offered
+		vm.Name, vm.Selection, vm.Spec = choice, choice, spec
+	}
+	if choice == "" || vm.Outside() {
+		defs, err := s.installedOutsideChores(project)
+		if err != nil {
+			vm.Notice = "Could not check installed outside activity chores."
+		}
+		switch len(defs) {
+		case 0:
+		case 1:
+			vm.Manage = "/chore/" + project + "/" + defs[0].Name
+		default:
+			vm.Manage = activityURL(project, projectactivity.Outside, "")
+		}
+	}
+	if vm.Outside() {
+		vm.Cancel = activityURL(project, projectactivity.Outside, "")
+		if vm.Manage != "" {
+			http.Redirect(w, r, vm.Manage, http.StatusSeeOther)
+			return
+		}
+		if _, err := chore.LoadSpec(s.opts.Root, project, choice); !errors.Is(err, chore.ErrNotFound) {
+			vm.Name = ""
+			vm.Notice = "This name is already in use or could not be checked. Choose another chore name."
+		}
 	}
 	s.renderChoreForm(w, r, vm)
 }
 
-// handleChoreNewSubmit registers a chore and lands on its page. The
-// route hangs off the project, not /chore/{project}/new, which would
-// shadow a chore named "new".
+// handleChoreNewSubmit registers a chore. The project-level route leaves
+// /chore/{project}/new free for a chore named "new".
 func (s *server) handleChoreNewSubmit(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("project")
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	vm := choreFormVM{Project: project, Name: strings.TrimSpace(r.FormValue("name")), Create: true, Spec: choreFormSpec(r)}
+	vm := choreFormVM{Project: project, Name: r.PostFormValue("name"), Create: true, Spec: choreFormSpec(r), Selection: r.PostFormValue("template"), Cancel: "/projects/" + project}
 	if err := s.requireKnownProject(project); err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
@@ -220,11 +237,28 @@ func (s *server) handleChoreNewSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "chore writes not configured (Options.CreateChore is nil)", http.StatusInternalServerError)
 		return
 	}
-	if err := s.opts.CreateChore(project, vm.Name, vm.Spec); err != nil {
+	if vm.Outside() {
+		vm.Cancel = activityURL(project, projectactivity.Outside, "")
+	}
+	if vm.Selection != "" {
+		template, err := chore.NewTemplate(vm.Selection)
+		if err != nil {
+			vm.InvalidTemplate = true
+			s.renderChoreFormError(w, r, vm, err)
+			return
+		}
+		vm.Spec.Template = template.Template
+	}
+	name := strings.TrimSpace(vm.Name)
+	if err := s.opts.CreateChore(project, name, vm.Spec); err != nil {
 		s.renderChoreFormError(w, r, vm, err)
 		return
 	}
-	http.Redirect(w, r, "/chore/"+project+"/"+vm.Name, http.StatusSeeOther)
+	if vm.Outside() {
+		http.Redirect(w, r, activityURL(project, projectactivity.Outside, ""), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/chore/"+project+"/"+name, http.StatusSeeOther)
 }
 
 func (s *server) handleChoreEditForm(w http.ResponseWriter, r *http.Request) {
@@ -238,7 +272,7 @@ func (s *server) handleChoreEditForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "chore edit: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderChoreForm(w, r, choreFormVM{Project: project, Name: name, Spec: spec})
+	s.renderChoreForm(w, r, choreFormVM{Project: project, Name: name, Spec: spec, Revision: chore.SpecRevision(spec), Cancel: "/chore/" + project + "/" + name})
 }
 
 func (s *server) handleChoreEditSubmit(w http.ResponseWriter, r *http.Request) {
@@ -251,8 +285,8 @@ func (s *server) handleChoreEditSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "chore writes not configured (Options.UpdateChore is nil)", http.StatusInternalServerError)
 		return
 	}
-	vm := choreFormVM{Project: project, Name: name, Spec: choreFormSpec(r)}
-	err := s.opts.UpdateChore(project, name, vm.Spec)
+	vm := choreFormVM{Project: project, Name: name, Spec: choreFormSpec(r), Revision: r.PostFormValue("revision"), Cancel: "/chore/" + project + "/" + name}
+	err := s.opts.UpdateChore(project, name, vm.Revision, vm.Spec)
 	if errors.Is(err, chore.ErrNotFound) {
 		http.Error(w, "no such chore: "+project+"/"+name, http.StatusNotFound)
 		return

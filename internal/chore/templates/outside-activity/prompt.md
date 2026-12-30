@@ -1,30 +1,32 @@
 # Summarise outside activity
 
-This run records one band of activity on the project's default branch
-that did not land through MoE. Its design canvas is the band. The run
-closes at design and ships no source change.
+Record work that reached the project's default branch outside MoE.
+In the materialised `moe-context` skill, use the project activity lookup
+with source `outside` and exclude the current run. Start at the newest
+earlier summary's endpoint, even after a quiet check. Inspect its canvas
+at the reported publication revision if the endpoint is unclear.
+Only a successful lookup with no prior summary starts at the root
+commit and includes the work it introduced. If the lookup fails or the endpoint
+remains unclear, name the gap in the canvas and leave the Design gate
+blocked.
 
-The canvas opens with the source range the band covers as
-`<from>..<to>`: full commit SHAs on the default branch, each with its
-commit date. The range starts where the newest earlier band ended.
-Earlier bands are the design canvases of this project's
-`outside-activity*` runs. With no earlier band the range starts at the
-root commit. `<to>` is the default branch tip as fetched in this stage's
-source clone.
+The endpoint is the default branch tip fetched in this stage's source
+clone. Leave a short headline, the normal Design gate, and a `## Summary`
+section beginning with the following line. Use full commit IDs and
+source commit dates. Equal endpoints are valid.
 
-The body summarises the range as bands of activity: the themes, what
-changed for someone reading the project later, why where the history
-says, and who was involved. It is not a per-commit log.
+```
+Range: <full-from>..<full-to> (YYYY-MM-DD to YYYY-MM-DD)
+```
 
-Work MoE landed in the range is left out, and named by run slug only
-where outside work built on it. The journal records each landing's tip
-as a `MoE-Merged: <sha>` trailer. A commit that cannot be attributed
-counts as outside.
+Summarise the themes, what changed, who was involved, and why where the
+history says. Omit work MoE landed, naming those runs only when outside
+work built on them. The journal records landings as `MoE-Merged: <sha>`.
+Work that cannot be attributed to MoE counts as outside. If the covered
+range held no outside changes, use the headline **No outside changes**
+and record the range checked, with any explanation.
 
-Where the range changed what the project's `digital-twin/` or
-`knowledge/` say, edit them in place in this turn. An edit too large
-for the turn is filed as a new run.
-
-End the turn with the design gate set to `{"status":"close"}`, whether
-or not the range held outside activity. A range with none still gets a
-canvas naming the tip that was checked.
+Update the project's `digital-twin/` and `knowledge/` where the range
+changed what they say. File any larger edits as a new run. Publish the
+summary and any updates by stamping the Design gate
+`{"status":"close"}`. The run closes at Design and ships no source change.

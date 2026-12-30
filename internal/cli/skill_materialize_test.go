@@ -285,9 +285,9 @@ func TestMaterializeMoeContextSkillWorkRootCodexOnly(t *testing.T) {
 		}
 	}
 
-	// Where the outside-activity chore's bands live.
-	if band := "projects/<p>/runs/outside-activity*/documents/design/content.md"; !strings.Contains(got, band) {
-		t.Errorf("rendered skill lacks the band glob %q", band)
+	// Outside summaries are looked up by project and source.
+	if band := "MOE_HOME='" + root + "' moe project activity tele --source outside"; !strings.Contains(got, band) {
+		t.Errorf("rendered skill lacks the activity command %q", band)
 	}
 
 	// No claude copy under workRoot — claude discovers via sessionCwd.

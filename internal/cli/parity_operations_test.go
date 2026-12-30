@@ -160,14 +160,14 @@ func TestRegisteredChoreDeletionAndRunMoveHaveDurableReceipts(t *testing.T) {
 		}
 	}
 	const spec = "cadence: 30d\n---\n# Original chore\n\nKeep the prompt.\n"
-	act("chore_new", "tele/due", choreSpecRequest{Project: "tele", Chore: "due", Spec: spec}, "created")
+	act("chore_new", "tele/due", choreSpecRequest{Project: "tele", Chore: "due", Spec: spec, Template: chore.OutsideActivity}, "created")
 	current, err := chore.LoadSpec(root, "tele", "due")
-	if err != nil || current.Cadence != "30d" {
+	if err != nil || current.Cadence != "30d" || current.Template != chore.OutsideActivity {
 		t.Fatalf("chore definition: %+v %v", current, err)
 	}
 	act("chore_edit", "tele/due", choreSpecRequest{Project: "tele", Chore: "due", Revision: chore.SpecRevision(current), Spec: "cadence: 40d\n---\n"}, "edited")
 	current, err = chore.LoadSpec(root, "tele", "due")
-	if err != nil || current.Prompt != "" {
+	if err != nil || current.Prompt != "" || current.Template != chore.OutsideActivity {
 		t.Fatalf("deleted prompt: %+v %v", current, err)
 	}
 	act("chore_skip", "tele/due", choreTargetRequest{"tele", "due"}, "skipped")

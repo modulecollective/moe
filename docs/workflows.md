@@ -721,49 +721,45 @@ definitions](reference.md#chore-definitions).
 
 ### Shipped templates
 
-The binary carries the text of two chores. A template is only a starting point:
-once installed it is an ordinary definition under the project's `chores/`
-directory, which you can edit, skip or remove like any other.
+The binary carries two starting points for project chores. Once installed, the
+definition lives in the project's `chores/` directory and can be edited,
+skipped or removed like any other.
 
 - `seed-digital-twin` drafts a missing digital twin. A passing review installs
-  it; see [Chores, reviews and a red
-  branch](#chores-reviews-and-a-red-branch).
+  it. See [Chores, reviews and a red branch](#chores-reviews-and-a-red-branch).
 - `outside-activity` summarises work that reached the project's default branch
-  without a MoE run. Nothing installs it. Add it to a project that other hands
-  also change.
+  through contributors, bots, or commits that predate project registration.
+  Install it using **Outside activity** on the new-chore form or by selecting
+  the template in the CLI.
 
-`moe chore new <project>/<name>` with a template's name opens the editor on the
-template instead of a blank form and says so; flags still override single
-fields. The web new-chore form links each template the project can still add.
+#### Project Activity
 
-#### Outside activity
+Open **Activity** next to **Usage** on the project page. **All** shows recorded
+MoE merges and published outside summaries together, in newest-first journal
+order. Use **MoE merges** or **Outside activity** to filter. **Older activity**
+continues from the last visible run. Open a summary's range for the full
+commit IDs, source dates, a copy control, and its Design canvas.
 
-The journal explains a project through the work MoE ran. Commits that arrive
-another way, such as history from before the project was registered, your own
-commits by hand, a collaborator's or a bot's, have no account there, and
-nothing brings the digital twin back in line after them.
+Select **Set up outside activity** to start from the shipped prompt. Choose a
+local name, cadence and cooldown, and edit the Markdown before adding the
+chore. The CLI opens the same starting point in your editor.
 
 ```sh
-moe chore new my-project/outside-activity
+moe chore new my-project/weekly-brief --template outside-activity --cadence 14d
 ```
 
-The template is a seven-day cadence with a seven-day cooldown. A chore that has
-never completed is due at once, so the first run covers everything from the
-root commit: the import. Each later run starts where the previous one ended.
+The cadence and cooldown both default to seven days. The first run is due
+immediately and imports from the root commit. Later runs start at the previous
+summary's endpoint, including after a quiet check or after removing and
+reinstalling the chore under another name. Cadence and cooldown follow the
+local chore name. A docket ride can queue a due chore, or you can open it early
+with `moe chore open --now my-project/weekly-brief`.
 
-Each run writes one band. Its design canvas opens with the source range it
-covers and summarises the outside work in that range by theme, not by commit,
-leaving out what MoE landed. The same turn edits the project's digital twin and
-knowledge where the range changed what they say, and then closes the run at
-design, so a band never reaches build and ships no source change. A week with
-no outside work still closes with a canvas naming the tip it checked. The close
-is the completion the next cadence counts from.
-
-A band is written by an ordinary docket ride; neither `moe sync` nor `moe
-serve` writes one. After a known burst of outside work, `moe chore open --now
-my-project/outside-activity` takes a band early. Bands are the design canvases
-of the project's `outside-activity*` runs, oldest first by slug after the
-undated first one.
+The run summarises outside work by theme, updates the twin and knowledge when
+needed, then closes at Design. Quiet checks still record the tip checked.
+The private journal retains published summaries after chore removal.
+[Read the same published history from the CLI](reference.md#project-activity)
+with serve running or stopped.
 
 ## Docket
 

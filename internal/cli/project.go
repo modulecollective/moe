@@ -23,6 +23,7 @@ func init() {
 		Summary: "list registered projects",
 		Run:     runProjectList,
 	})
+	g.Register(&command{Shared: []sharedOperation{projectActivityOperation}, Name: "activity", Summary: "read published project activity", Run: runProjectActivity})
 	g.Register(&command{Shared: []sharedOperation{projectShipOperation},
 		Name:    "ship",
 		Summary: "read or set how a project's finished runs land (pr/merge)",

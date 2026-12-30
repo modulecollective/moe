@@ -50,6 +50,7 @@ import (
 	"sync"
 	"time"
 
+	projectactivity "github.com/modulecollective/moe/internal/activity"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/conversation"
 	"github.com/modulecollective/moe/internal/dash"
@@ -262,6 +263,9 @@ type Options struct {
 	// route returns 500 for staged runs (intent closes don't need it).
 	CloseRun func(project, run string, journalWrite func(func() error) error) error
 
+	// ProjectActivity reads one published page of the project journal.
+	ProjectActivity func(projectactivity.Query) (projectactivity.Result, error)
+
 	// GatherChore returns the computed state of one chore for the chore
 	// detail page. ok=false means no chore by that project/name. The cli
 	// wrapper closes this over gatherChoreStates so serve stays free of
@@ -274,7 +278,7 @@ type Options struct {
 	// *chore.InvalidError or chore.errExists / chore.ErrNotFound. Delete
 	// needs no registry and calls chore.Remove directly.
 	CreateChore func(project, name string, s chore.Spec) error
-	UpdateChore func(project, name string, s chore.Spec) error
+	UpdateChore func(project, name, revision string, s chore.Spec) error
 
 	// OpenChore opens the chore's run now — due-ness and cooldown
 	// waived, an already-open run still refused — and returns its id.
@@ -744,6 +748,8 @@ func (s *server) registerRoutes() {
 	s.router.HandleFunc("GET /usage", s.handleUsage)
 	s.router.HandleFunc("GET /projects", s.handleProjectsIndex)
 	s.router.HandleFunc("GET /projects/{project}", s.handleProjectHub)
+	s.router.HandleFunc("GET /projects/{project}/activity", s.handleProjectActivity)
+	s.router.HandleFunc("GET /projects/{project}/activity/{slug}/{revision}/image/{name}", s.handleActivityImage)
 	// The heartbeat's per-project brake: it writes config and starts
 	// nothing, like every other route here.
 	s.router.HandleFunc("POST /projects/{project}/ship", s.handleProjectShip)

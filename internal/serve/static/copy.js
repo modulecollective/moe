@@ -82,7 +82,13 @@
       if (scope.matches && scope.matches(MARK)) marks.unshift(scope);
       for (const el of marks) {
         if (el.querySelector('.icon-btn')) continue;
-        el.appendChild(button(() => el.getAttribute('data-copy'), el.getAttribute('data-copy-label') || 'Copy'));
+        const label = el.getAttribute('data-copy-label') || 'Copy';
+        const control = button(() => el.getAttribute('data-copy'), label);
+        if (el.getAttribute('data-copy-text') === 'true') {
+          control.classList.add('copy-with-label');
+          control.appendChild(doc.createTextNode(label));
+        }
+        el.appendChild(control);
       }
     }
     return { copyText, button, decorateCode, decorateCopy };

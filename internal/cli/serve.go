@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/modulecollective/moe/internal/activity"
 	"github.com/modulecollective/moe/internal/chore"
 	"github.com/modulecollective/moe/internal/clonereclaim"
 	"github.com/modulecollective/moe/internal/conversation"
@@ -323,6 +324,7 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 		},
 		// GatherChore picks the named chore out of the per-project state
 		// gather. Keeps the workflow registry on the cli side of the seam.
+		ProjectActivity: func(q activity.Query) (activity.Result, error) { return projectActivity(root, q) },
 		GatherChore: func(project, name string) (chore.State, bool, error) {
 			states, err := gatherChoreStates(root, project)
 			if err != nil {
@@ -336,7 +338,12 @@ func serveOptions(root string, stdout, stderr io.Writer) serve.Options {
 			return chore.State{}, false, nil
 		},
 		CreateChore: func(project, name string, s chore.Spec) error { return choreCreate(root, project, name, s) },
-		UpdateChore: func(project, name string, s chore.Spec) error { return choreUpdate(root, project, name, s) },
+		UpdateChore: func(project, name, revision string, s chore.Spec) error {
+			if err := checkChoreWorkflow(s.Workflow); err != nil {
+				return err
+			}
+			return chore.UpdateRevision(root, project, name, revision, s)
+		},
 		// OpenChore is `moe chore open --now` with no tail: the open
 		// commit, and nothing spawned.
 		OpenChore: func(project, name string) (string, error) {

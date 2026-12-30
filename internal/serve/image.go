@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/modulecollective/moe/internal/atomicfile"
 	"github.com/modulecollective/moe/internal/lore"
@@ -65,12 +66,16 @@ func (s *server) serveImage(w http.ResponseWriter, r *http.Request, dir *os.Root
 		http.NotFound(w, r)
 		return
 	}
+	writeImage(w, r, name, kind, info.ModTime(), body)
+}
+
+func writeImage(w http.ResponseWriter, r *http.Request, name, kind string, modified time.Time, body []byte) {
 	h := w.Header()
 	h.Set("Content-Type", kind)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("Cache-Control", "no-cache")
-	http.ServeContent(w, r, name, info.ModTime(), bytes.NewReader(body))
+	http.ServeContent(w, r, name, modified, bytes.NewReader(body))
 }
 
 // serveImageUnder serves name from the directory rel beneath base, opened

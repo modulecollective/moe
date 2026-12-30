@@ -30,6 +30,7 @@ type Spec struct {
 	// Omit the new field on older definitions so action receipts keep
 	// the same JSON fingerprint across an upgrade.
 	OnceIfMissing string `json:",omitempty"`
+	Template      string `json:",omitempty"`
 }
 
 var (
@@ -74,6 +75,7 @@ type choreJSON struct {
 	Cooldown      string `json:"cooldown,omitempty"`
 	When          string `json:"when,omitempty"`
 	OnceIfMissing string `json:"once_if_missing,omitempty"`
+	Template      string `json:"template,omitempty"`
 }
 
 // LoadSpec reads a chore's definition as written. A missing chore.json
@@ -126,7 +128,11 @@ func loadSpec(projectID, name string, read func(string) ([]byte, error)) (Spec, 
 	if err := json.Unmarshal(b, &cj); err != nil {
 		return Spec{}, fmt.Errorf("chore %s/%s: parse chore.json: %w", projectID, name, err)
 	}
-	return Spec{Trigger: cj.Trigger, Workflow: cj.Workflow, Cadence: cj.Cadence, Cooldown: cj.Cooldown, When: cj.When, OnceIfMissing: cj.OnceIfMissing, Prompt: string(prompt)}, nil
+	return cj.spec(string(prompt)), nil
+}
+
+func (cj choreJSON) spec(prompt string) Spec {
+	return Spec{Trigger: cj.Trigger, Workflow: cj.Workflow, Cadence: cj.Cadence, Cooldown: cj.Cooldown, When: cj.When, OnceIfMissing: cj.OnceIfMissing, Template: cj.Template, Prompt: prompt}
 }
 
 // parse turns the wire strings into a Definition, without EditedAt and
@@ -134,7 +140,7 @@ func loadSpec(projectID, name string, read func(string) ([]byte, error)) (Spec, 
 func (s Spec) parse(projectID, name string) (Definition, error) {
 	d := Definition{
 		Project: projectID, Name: name, Workflow: DefaultWorkflow,
-		Trigger: s.Trigger, When: strings.TrimSpace(s.When), OnceIfMissing: s.OnceIfMissing, Prompt: s.Prompt,
+		Trigger: s.Trigger, When: strings.TrimSpace(s.When), OnceIfMissing: s.OnceIfMissing, Template: s.Template, Prompt: s.Prompt,
 	}
 	if d.OnceIfMissing != "" && (s.Cadence != "" || s.Cooldown != "") {
 		return d, fmt.Errorf("chore %s: once_if_missing is exclusive with when, trigger, cadence and cooldown", d.Key())
@@ -325,6 +331,11 @@ func UpdateChecked(root, projectID, name string, expected, s Spec) error {
 	return write(root, projectID, name, &expected, s, false, choreEffect{})
 }
 
+// UpdateRevision is UpdateChecked for a form carrying a wire revision.
+func UpdateRevision(root, projectID, name, revision string, s Spec) error {
+	return write(root, projectID, name, nil, s, false, choreEffect{revision: revision, requireRevision: true})
+}
+
 // Remove commits the deletion of the chore's definition. Its completed
 // runs and skips stay in the journal under its key.
 func Remove(root, projectID, name string) error {
@@ -333,13 +344,18 @@ func Remove(root, projectID, name string) error {
 
 // SpecRevision fingerprints the definition's wire values and prompt.
 func SpecRevision(s Spec) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(s.text(s.OnceIfMissing != ""))))
+	text := s.text(s.OnceIfMissing != "")
+	if s.Template != "" {
+		text = "template: " + s.Template + "\n" + text
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(text)))
 }
 
 type choreEffect struct {
-	bound       trailers.Block
-	revision    string
-	recoverOnly bool
+	bound           trailers.Block
+	revision        string
+	recoverOnly     bool
+	requireRevision bool
 }
 
 func ApplySpec(root, projectID, name, mode, revision string, s Spec, origin *actionorigin.Origin, recoverOnly bool) error {
@@ -351,7 +367,7 @@ func ApplySpec(root, projectID, name, mode, revision string, s Spec, origin *act
 		return err
 	}
 	bound.ConversationTarget = "chore/" + projectID + "/" + name
-	effect := choreEffect{bound, revision, recoverOnly}
+	effect := choreEffect{bound: bound, revision: revision, recoverOnly: recoverOnly}
 	if mode == "rm" {
 		return remove(root, projectID, name, effect)
 	}
@@ -419,6 +435,11 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 	if err := s.Check(projectID, name); err != nil {
 		return err
 	}
+	if create && s.Template != "" {
+		if _, err := NewTemplate(s.Template); err != nil {
+			return err
+		}
+	}
 	requestedPrompt := s.Prompt
 	s = s.normalized()
 	rel := Dir(projectID, name)
@@ -451,7 +472,7 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 		// Keep an untouched blank prompt, but honor a replacement that clears it.
 		promptChanged := requestedPrompt != cur.Prompt && s.Prompt != cur.Prompt
 		if !create {
-			if (expected != nil && previous != expected.normalized()) || (effect.revision != "" && effect.revision != SpecRevision(cur)) {
+			if (expected != nil && previous != expected.normalized()) || ((effect.requireRevision || effect.revision != "") && effect.revision != SpecRevision(cur)) {
 				return refusal.Mark(fmt.Errorf("chore %s: %w", key, ErrChanged))
 			}
 			// Same definition, so leave the files as they are. Without this
@@ -459,6 +480,7 @@ func write(root, projectID, name string, expected *Spec, s Spec, create bool, ef
 			// it in our layout and commit — and any commit touching the
 			// directory reads as "definition changed" and makes a mechanical
 			// chore due.
+			s.Template = previous.Template
 			if previous == s && !promptChanged {
 				return nil
 			}
@@ -486,7 +508,7 @@ func encodeSpec(s Spec) ([]byte, error) {
 	// file would.
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(choreJSON{Trigger: s.Trigger, Workflow: s.Workflow, Cadence: s.Cadence, Cooldown: s.Cooldown, When: s.When, OnceIfMissing: s.OnceIfMissing}); err != nil {
+	if err := enc.Encode(choreJSON{Trigger: s.Trigger, Workflow: s.Workflow, Cadence: s.Cadence, Cooldown: s.Cooldown, When: s.When, OnceIfMissing: s.OnceIfMissing, Template: s.Template}); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil

@@ -166,6 +166,15 @@ func OutputInput(dir string, body []byte, args ...string) (string, error) {
 	return string(stdout), nil
 }
 
+// OutputInputLocal reads with stdin and disables partial-clone lazy fetches.
+func OutputInputLocal(dir string, body []byte, args ...string) (string, error) {
+	stdout, stderr, err := execGitLimited(context.Background(), dir, args, false, false, readRetryCap, 0, body, "GIT_NO_LAZY_FETCH=1")
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(stderr)))
+	}
+	return string(stdout), nil
+}
+
 // SparseIncluded reports which of the supplied paths match the worktree's
 // sparse checkout rules. NUL framing preserves literal Git paths.
 func SparseIncluded(dir string, paths []string) ([]string, error) {

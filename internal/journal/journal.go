@@ -103,7 +103,7 @@ func ReadAt(root, commit, path string) (body []byte, exists bool, err error) {
 	if e.Mode != "100644" && e.Mode != "100755" {
 		return nil, false, refuse(path, "not a regular file at %s", commit)
 	}
-	out, err := git.Output(root, "cat-file", "blob", e.OID)
+	out, err := git.OutputLocal(root, "cat-file", "blob", e.OID)
 	return []byte(out), err == nil, err
 }
 
@@ -266,7 +266,7 @@ func indexEntries(root string, paths []string) (map[string]indexEntry, error) {
 }
 
 func treeEntries(root, commit string, paths []string) (map[string]entry, error) {
-	out, err := git.Output(root, append([]string{"ls-tree", "-z", commit, "--"}, literal(paths)...)...)
+	out, err := git.OutputLocal(root, append([]string{"ls-tree", "-z", commit, "--"}, literal(paths)...)...)
 	if err != nil {
 		return nil, err
 	}

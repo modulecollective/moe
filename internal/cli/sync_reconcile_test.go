@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modulecollective/moe/internal/activity"
 	"github.com/modulecollective/moe/internal/git/gittest"
 	"github.com/modulecollective/moe/internal/run"
 	"github.com/modulecollective/moe/internal/sandbox"
@@ -271,10 +272,14 @@ func (f *reconcileFixture) reload() *run.Metadata {
 // SHA, remote branch delete is issued, sandbox is gone.
 func TestReconcileTransitionsMerged(t *testing.T) {
 	f := newReconcileFixture(t, run.StatusPushed)
+	const landing = "abc1234deadbeefaaaaaaaaaaaaaaaaaaaaaaaaa"
 	spy := fakeGh(t, map[string]string{
-		f.prURL: `{"state":"MERGED","mergeCommit":{"oid":"abc1234deadbeef"}}`,
+		f.prURL: `{"state":"MERGED","mergeCommit":{"oid":"` + landing + `"}}`,
 	})
-
+	before, err := projectActivity(f.root, activity.Query{Project: f.projectID, Source: activity.MoE})
+	if err != nil || len(before.Entries) != 0 {
+		t.Fatalf("pending PR activity: %+v %v", before, err)
+	}
 	probeLockDuringGh(t, f.root)
 	var stdout, stderr bytes.Buffer
 	if err := reconcilePushedRuns(f.root, "" /*all projects*/, reconcileVia{}, &stdout, &stderr); err != nil {
@@ -286,7 +291,7 @@ func TestReconcileTransitionsMerged(t *testing.T) {
 		t.Fatalf("status: want merged, got %s", md.Status)
 	}
 	body := lastCommitMessage(t, f.root)
-	if !strings.Contains(body, "MoE-Merged: abc1234deadbeef") {
+	if !strings.Contains(body, "MoE-Merged: "+landing) {
 		t.Fatalf("merge trailer missing:\n%s", body)
 	}
 	if !strings.HasPrefix(body, "Sync "+f.projectID+"/"+f.runID+" — merged\n") {
@@ -298,6 +303,10 @@ func TestReconcileTransitionsMerged(t *testing.T) {
 	want := "fix-it: pushed -> merged (abc1234)\n"
 	if stdout.String() != want {
 		t.Fatalf("stdout: want %q, got %q", want, stdout.String())
+	}
+	after, err := projectActivity(f.root, activity.Query{Project: f.projectID, Source: activity.MoE})
+	if err != nil || len(after.Entries) != 1 || after.Entries[0].Landing != landing {
+		t.Fatalf("reconciled PR activity: %+v %v", after, err)
 	}
 	if sandbox.Exists(f.root, f.projectID, f.runID) {
 		t.Fatalf("sandbox should be removed")
