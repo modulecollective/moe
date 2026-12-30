@@ -267,9 +267,9 @@ type Options struct {
 	ProjectActivity func(projectactivity.Query) (projectactivity.Result, error)
 
 	// GatherChore returns the computed state of one chore for the chore
-	// detail page. ok=false means no chore by that project/name. The cli
-	// wrapper closes this over gatherChoreStates so serve stays free of
-	// the workflow registry. Absent means the chore page returns 500.
+	// detail page. ok=false means no chore by that project/name. The CLI
+	// loads the named definition independently of its siblings. Absent
+	// means the chore page returns 500.
 	GatherChore func(project, name string) (state chore.State, ok bool, err error)
 
 	// CreateChore and UpdateChore write a chore definition through the
